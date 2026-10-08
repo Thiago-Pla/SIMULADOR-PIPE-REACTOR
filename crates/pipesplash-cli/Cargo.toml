@@ -1,0 +1,9 @@
+[package]
+name = "pipesplash-cli"
+description = "Ejecutable de línea de comandos: escalón, barrido de histéresis y Ziegler–Nichols"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+pipesplash-core = { path = "../pipesplash-core" }

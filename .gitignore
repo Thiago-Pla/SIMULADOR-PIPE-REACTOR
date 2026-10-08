@@ -1,0 +1,3 @@
+/target
+*.csv
+!docs/resultados/.gitkeep

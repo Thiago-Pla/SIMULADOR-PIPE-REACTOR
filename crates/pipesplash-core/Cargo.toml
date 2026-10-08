@@ -1,0 +1,11 @@
+[package]
+name = "pipesplash-core"
+description = "Núcleo de PipeSplash: modelo CSTR, simulación, PID e instrumentación"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# Sin dependencias externas en este sprint.
+# Opcional, solo si la cátedra aprueba:
+#   [dev-dependencies] ode_solvers = "..."   (test de referencia Dopri5)
+[dependencies]
