@@ -60,6 +60,32 @@ impl Pcg32 {
     }
 }
 
+use std::f64::consts::PI;
+
+/// Transforma un par de valores uniformes en [0.0, 1.0) en dos valores normales estándar N(0, 1) independientes.
+///
+/// Protege numéricamente contra `ln(0)` utilizando `1.0 - u1`.
+pub fn box_muller(u1: f64, u2: f64) -> (f64, f64) {
+    // Definimos u1' = 1.0 - u1 para evitar ln(0).
+    // Como u1 pertenece a [0.0, 1.0), u1' estará estrictamente en (0.0, 1.0].
+    let u1_prime = 1.0 - u1;
+
+    // Calculamos el radio R de las coordenadas polares
+    let r = (-2.0 * u1_prime.ln()).sqrt();
+
+    // Calculamos el ángulo theta
+    let theta = 2.0 * PI * u2;
+
+    // Calculamos simultáneamente el seno y el coseno (es más rápido que llamarlos por separado)
+    let (sin_theta, cos_theta) = theta.sin_cos();
+
+    // Proyectamos a coordenadas cartesianas
+    let z0 = r * cos_theta;
+    let z1 = r * sin_theta;
+
+    (z0, z1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -114,5 +140,35 @@ mod tests {
             (mean - 0.5).abs() < 0.015,
             "La media empírica {mean} difiere demasiado de 0.5"
         );
+    }
+
+    #[test]
+    fn test_box_muller_known_values() {
+        // Con u1 = 0.5 (u1' = 0.5) y u2 = 0.0:
+        // R = sqrt(-2 * ln(0.5)) = sqrt(2 * ln(2)) ~= 1.1774100225154747
+        // theta = 2 * PI * 0.0 = 0 -> cos(0) = 1, sin(0) = 0
+        let (z0, z1) = box_muller(0.5, 0.0);
+        let expected_r = (-2.0 * (0.5_f64).ln()).sqrt();
+        assert!((z0 - expected_r).abs() < 1e-12);
+        assert!(z1.abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_box_muller_avoids_ln_zero() {
+        // u1 = 0.0 podría provocar ln(0) = -inf si no se protege
+        let (z0, z1) = box_muller(0.0, 0.5);
+        assert!(z0.is_finite(), "z0 debe ser finito cuando u1 = 0.0");
+        assert!(z1.is_finite(), "z1 debe ser finito cuando u1 = 0.0");
+    }
+
+    #[test]
+    fn test_box_muller_radius_identity() {
+        // Propiedad geométrica: z0^2 + z1^2 == R^2 == -2 * ln(1.0 - u1)
+        let u1 = 0.3;
+        let u2 = 0.7;
+        let (z0, z1) = box_muller(u1, u2);
+        let expected_r2 = -2.0 * (1.0 - u1).ln();
+        let calculated_r2 = z0 * z0 + z1 * z1;
+        assert!((calculated_r2 - expected_r2).abs() < 1e-12);
     }
 }
