@@ -1,5 +1,3 @@
-// crates/core/src/instrumentation/first_order.rs
-
 /// Bloque dinámico de primer orden: tau * dy/dt + y = u.
 ///
 /// Resuelto analíticamente con discretización exacta:

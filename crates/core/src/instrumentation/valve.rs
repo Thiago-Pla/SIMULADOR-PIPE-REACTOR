@@ -34,6 +34,22 @@ impl Valve {
     pub fn position_pct(&self) -> f64 {
         self.dynamics.value()
     }
+
+    /// Retorna el caudal actual fj [m^3 / s] correspondiente a la posición de apertura.
+    pub fn flow(&self) -> f64 {
+        self.fj_min + (self.fj_max - self.fj_min) * (self.position_pct() / 100.0)
+    }
+}
+
+use crate::traits::Actuator;
+
+impl Actuator for Valve {
+    /// Aplica un comando de apertura `cmd` [%] durante un paso `dt` [s] y retorna el caudal efectivo `fj` [m^3 / s].
+    fn step(&mut self, cmd: f64, dt: f64) -> f64 {
+        let cmd_sat = Self::clamp_cmd(cmd);
+        self.dynamics.step(cmd_sat, dt);
+        self.flow()
+    }
 }
 
 #[cfg(test)]
@@ -68,4 +84,58 @@ mod tests {
         let valve_ok = Valve::new(tau_test, fj_min_test, fj_max_test, 55.0);
         assert_eq!(valve_ok.position_pct(), 55.0);
     }
+
+    #[test]
+    fn test_valve_actuator_limits() {
+        // Válvula de prueba con tau = 0.5 s, fj en [0.001, 0.05] m^3/s
+        let mut valve = Valve::new(0.5, 0.001, 0.05, 50.0);
+
+        // Simulamos comando extremo negativo durante tiempo suficiente (10 s)
+        let mut fj = 0.0;
+        for _ in 0..100 {
+            fj = valve.step(-50.0, 0.1);
+        }
+        assert!(valve.position_pct().abs() < 1e-6);
+        assert!((fj - 0.001).abs() < 1e-6);
+
+        // Simulamos comando extremo superior (150 %)
+        for _ in 0..100 {
+            fj = valve.step(150.0, 0.1);
+        }
+        assert!((valve.position_pct() - 100.0).abs() < 1e-6);
+        assert!((fj - 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_valve_actuator_step_response_at_tau() {
+        let tau = 2.0;
+        let fj_min = 0.0;
+        let fj_max = 0.1;
+        let mut valve = Valve::new(tau, fj_min, fj_max, 0.0);
+
+        let dt = 0.05;
+        let mut t = 0.0;
+        let mut fj = 0.0;
+
+        // Simulamos hasta t = tau ante escalón a 100 %
+        while t < tau - 1e-9 {
+            fj = valve.step(100.0, dt);
+            t += dt;
+        }
+
+        // En t = tau, la posición debe alcanzar el 63.212 % y el caudal proporcional
+        let expected_pct = 100.0 * (1.0 - (-1.0_f64).exp());
+        assert!((valve.position_pct() - expected_pct).abs() < 1e-4);
+
+        let expected_fj = fj_min + (fj_max - fj_min) * (expected_pct / 100.0);
+        assert!((fj - expected_fj).abs() < 1e-6);
+    }
+
+    #[test]
+    fn test_valve_flow_getter() {
+        let valve = Valve::new(1.0, 0.01, 0.05, 50.0);
+        // A 50 % de apertura, caudal debe ser el promedio exacto: 0.03 m^3/s
+        assert!((valve.flow() - 0.03).abs() < 1e-6);
+    }
 }
+
