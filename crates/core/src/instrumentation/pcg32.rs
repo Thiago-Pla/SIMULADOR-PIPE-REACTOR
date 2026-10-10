@@ -3,6 +3,7 @@
 pub struct Pcg32 {
     state: u64,
     inc: u64,
+    cached_gaussian: Option<f64>,
 }
 
 impl Pcg32 {
@@ -11,6 +12,7 @@ impl Pcg32 {
         let mut rng = Self {
             state: 0,
             inc: (stream << 1) | 1,
+            cached_gaussian: None,
         };
 
         // Primer avance de estado
@@ -86,9 +88,29 @@ pub fn box_muller(u1: f64, u2: f64) -> (f64, f64) {
     (z0, z1)
 }
 
+use crate::traits::NoiseSource;
+
+impl NoiseSource for Pcg32 {
+    /// Genera una muestra de ruido con distribución normal estándar N(0, 1).
+    ///
+    /// Alterna entre entregar un valor cacheado y computar un nuevo par mediante Box-Muller.
+    fn sample(&mut self) -> f64 {
+        if let Some(val) = self.cached_gaussian.take() {
+            val
+        } else {
+            let u1 = self.next_f64();
+            let u2 = self.next_f64();
+            let (z0, z1) = box_muller(u1, u2);
+            self.cached_gaussian = Some(z1);
+            z0
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::traits::NoiseSource;
 
     #[test]
     fn test_pcg32_reference_vector() {
@@ -170,5 +192,34 @@ mod tests {
         let expected_r2 = -2.0 * (1.0 - u1).ln();
         let calculated_r2 = z0 * z0 + z1 * z1;
         assert!((calculated_r2 - expected_r2).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_pcg32_noise_source_reproducibility() {
+        let mut rng1 = Pcg32::new(777, 10);
+        let mut rng2 = Pcg32::new(777, 10);
+        for _ in 0..1_000 {
+            assert_eq!(rng1.sample(), rng2.sample());
+        }
+    }
+    #[test]
+    fn test_pcg32_noise_source_statistics() {
+        let mut rng = Pcg32::new(42, 1);
+        let n = 10_000;
+        let samples: Vec<f64> = (0..n).map(|_| rng.sample()).collect();
+        let mean = samples.iter().sum::<f64>() / (n as f64);
+        let variance = samples.iter().map(|x| (x - mean).powi(2)).sum::<f64>() / ((n - 1) as f64);
+        let std_dev = variance.sqrt();
+        // 1. Media teórica = 0. Error estándar con N=10000 es sigma / sqrt(N) = 1 / 100 = 0.01.
+        // Tolerancia de 0.035 (~3.5 errores estándar).
+        assert!(
+            mean.abs() < 0.035,
+            "La media empírica {mean} difiere demasiado de 0"
+        );
+        // 2. Desviación estándar teórica = 1.0. Debe estar dentro del 5 % de 1 (0.95 <= std_dev <= 1.05).
+        assert!(
+            (std_dev - 1.0).abs() < 0.05,
+            "El desvío estándar empírico {std_dev} no está dentro del 5 % de 1.0"
+        );
     }
 }
