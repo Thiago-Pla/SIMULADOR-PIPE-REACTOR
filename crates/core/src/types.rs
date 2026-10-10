@@ -1,3 +1,5 @@
+use std::ops::{Add, Mul};
+
 /// Estado dinámico del CSTR (4 variables de estado)
 /// Unidades en Sistema Internacional (SI):
 /// - ca, cb: Concentración molar [mol / m^3]
@@ -10,6 +12,35 @@ pub struct State {
     pub t: f64,
     pub tj: f64,
 }
+
+impl Add for State {
+    type Output = Self;
+
+    #[inline]
+    fn add(self, rhs: Self) -> Self {
+        Self {
+            ca: self.ca + rhs.ca,
+            cb: self.cb + rhs.cb,
+            t: self.t + rhs.t,
+            tj: self.tj + rhs.tj,
+        }
+    }
+}
+
+impl Mul<f64> for State {
+    type Output = Self;
+
+    #[inline]
+    fn mul(self, rhs: f64) -> Self {
+        Self {
+            ca: self.ca * rhs,
+            cb: self.cb * rhs,
+            t: self.t * rhs,
+            tj: self.tj * rhs,
+        }
+    }
+}
+
 
 /// Entradas manipuladas y perturbaciones al reactor
 /// Unidades:
