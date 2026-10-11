@@ -1,0 +1,186 @@
+use core::model::*;
+use core::*;
+
+
+/// Modelo isotérmico simplificado que fuerza temperatura fija T para contrastar
+/// con la solución analítica cuadrática exacta.
+struct IsothermalCstrModel {
+    model: CstrModel,
+    fixed_t: f64,
+}
+
+impl Dynamics for IsothermalCstrModel {
+    fn deriv(&self, x: &State, u: &Inputs) -> State {
+        let mut deriv = self.model.deriv(
+            &State {
+                ca: x.ca,
+                cb: x.cb,
+                t: self.fixed_t,
+                tj: self.fixed_t,
+            },
+            u,
+        );
+        deriv.t = 0.0;
+        deriv.tj = 0.0;
+        deriv
+    }
+}
+
+#[test]
+fn test_reference_params_validation() {
+    let params = ReactorParams::reference();
+    assert!(params.validate().is_ok());
+
+    let mut invalid_params = params.clone();
+    invalid_params.volumen_reactor = -1.0;
+    assert!(invalid_params.validate().is_err());
+}
+
+#[test]
+fn test_symmetry_ca_cb() {
+    let model = CstrModel::with_reference_params();
+    let u = ReactorParams::default_reference_inputs();
+    let state = State::new(1500.0, 1500.0, 310.0, 300.0);
+    let deriv = model.deriv(&state, &u);
+    assert!((deriv.ca - deriv.cb).abs() < 1e-14);
+}
+
+/// Tarea A: Test de estado estacionario analítico a T fija (cuadrática con CA0 = CB0).
+/// El simulador converge a ese valor con error relativo < 10^-6, y deriv ≈ 0 en ese punto.
+#[test]
+fn test_analytical_steady_state_convergence() {
+    let model = CstrModel::with_reference_params();
+    let u = ReactorParams::default_reference_inputs();
+    let fixed_t = 320.0; // K
+
+    let ca_expected = analytical_steady_state_ca(&model.params, u.f, u.ca0, fixed_t);
+    assert!(ca_expected > 0.0 && ca_expected < u.ca0);
+
+    let iso_model = IsothermalCstrModel {
+        model: model.clone(),
+        fixed_t,
+    };
+
+    // Estado inicial perturbado
+    let mut x = State::new(u.ca0, u.cb0, fixed_t, fixed_t);
+    let dt = 0.1; // 0.1 s según especificación
+    let total_time_s = 1500.0; // 15 tiempos de residencia (tau = 100 s)
+    let total_steps = (total_time_s / dt) as usize;
+
+    for _ in 0..total_steps {
+        x = rk4_step(&iso_model, &x, &u, dt);
+    }
+
+    // 1. Verificar error relativo < 10^-6
+    let rel_error = (x.ca - ca_expected).abs() / ca_expected;
+    assert!(
+        rel_error < 1.0e-6,
+        "Error relativo {} supera 10^-6 (ca_sim = {}, ca_expected = {})",
+        rel_error,
+        x.ca,
+        ca_expected
+    );
+
+    // 2. Verificar que la derivada en ese punto es prácticamente cero (|deriv| < 10^-6)
+    let deriv = iso_model.deriv(&x, &u);
+    assert!(
+        deriv.ca.abs() < 1.0e-6,
+        "La derivada dCa/dt en el estado estacionario ({}) no es ≈ 0",
+        deriv.ca
+    );
+}
+
+/// Tarea A: Test de balances de materia y energía en régimen estacionario.
+#[test]
+fn test_conservation_laws_at_steady_state() {
+    let model = CstrModel::with_reference_params();
+    let u = ReactorParams::default_reference_inputs();
+
+    let steady_states = find_steady_states(&model, &u);
+    assert!(
+        !steady_states.is_empty(),
+        "Debe haber al menos un estado estacionario"
+    );
+
+    for ss in &steady_states {
+        let (res_a, res_b, res_reac, res_jkt) = conservation_residuals(&model, ss, &u);
+
+        // Residuos molares en régimen permanente
+        assert!(
+            res_a.abs() < 1.0e-6,
+            "Residuo de masa A ({}) debe ser < 10^-6",
+            res_a
+        );
+        assert!(
+            res_b.abs() < 1.0e-6,
+            "Residuo de masa B ({}) debe ser < 10^-6",
+            res_b
+        );
+
+        // Residuos térmicos en régimen permanente (potencia en W)
+        assert!(
+            res_reac.abs() < 1.0e-3,
+            "Residuo térmico en reactor ({}) debe ser < 10^-3 W",
+            res_reac
+        );
+        assert!(
+            res_jkt.abs() < 1.0e-3,
+            "Residuo térmico en chaqueta ({}) debe ser < 10^-3 W",
+            res_jkt
+        );
+    }
+}
+
+/// Tarea A: Encontrar los puntos estacionarios múltiples para que B sepa qué barrer.
+/// Valida que existan 3 estados estacionarios para Fj = 0.005 m³/s (5 L/s).
+#[test]
+fn test_multiplicity_and_hysteresis_points() {
+    let model = CstrModel::with_reference_params();
+    let u = ReactorParams::default_reference_inputs();
+
+    let states = find_steady_states(&model, &u);
+    assert_eq!(
+        states.len(),
+        3,
+        "Deben existir 3 estados estacionarios (ignición, inestable, extinción)"
+    );
+
+    let t_cold = states[0].t;
+    let t_unstable = states[1].t;
+    let t_hot = states[2].t;
+
+    assert!(
+        t_cold < t_unstable && t_unstable < t_hot,
+        "Las temperaturas deben cumplir T_frio < T_inestable < T_caliente"
+    );
+
+    // Verificamos rangos físicos esperados
+    // Estado frío (extinto): ~305.9 K
+    assert!(
+        (t_cold - 305.9).abs() < 1.5,
+        "T frío inesperado: {}",
+        t_cold
+    );
+    // Estado intermedio inestable: ~322.7 K
+    assert!(
+        (t_unstable - 322.7).abs() < 1.5,
+        "T inestable inesperado: {}",
+        t_unstable
+    );
+    // Estado caliente (ignitado): ~356.3 K
+    assert!(
+        (t_hot - 356.3).abs() < 1.5,
+        "T caliente inesperado: {}",
+        t_hot
+    );
+
+    // Las concentraciones de salida deben reflejar alta conversión en caliente y baja en frío
+    assert!(
+        states[0].ca > 1500.0,
+        "En estado frío debe haber baja conversión"
+    );
+    assert!(
+        states[2].ca < 600.0,
+        "En estado caliente debe haber alta conversión"
+    );
+}
