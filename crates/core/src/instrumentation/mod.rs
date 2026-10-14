@@ -9,3 +9,6 @@ pub use valve::Valve;
 
 pub mod delay_line;
 pub use delay_line::DelayLine;
+
+pub mod sensor;
+pub use sensor::Sensor;
