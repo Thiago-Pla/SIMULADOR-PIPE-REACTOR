@@ -5,6 +5,7 @@ pub mod sim;
 pub mod traits;
 pub mod types;
 
-pub use sim::Plant;
+pub use model::{CstrModel, ReactorParams};
+pub use sim::{rk4_step, Plant};
 pub use traits::*;
 pub use types::*;
