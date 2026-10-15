@@ -138,4 +138,3 @@ mod tests {
         assert!((valve.flow() - 0.03).abs() < 1e-6);
     }
 }
-

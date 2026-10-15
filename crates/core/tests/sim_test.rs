@@ -1,4 +1,4 @@
-use core::sim::{rk4_step, Plant};
+use core::sim::{Plant, rk4_step};
 use core::traits::{Actuator, Dynamics, Sensor};
 use core::types::{Inputs, State};
 
@@ -76,7 +76,12 @@ impl Dynamics for MockThermalDynamics {
 fn test_rk4_exponential_decay_single_step() {
     let sys = ExponentialDecay;
     let u = dummy_inputs();
-    let x0 = State { ca: 1.0, cb: 0.0, t: 0.0, tj: 0.0 };
+    let x0 = State {
+        ca: 1.0,
+        cb: 0.0,
+        t: 0.0,
+        tj: 0.0,
+    };
     let dt: f64 = 0.1;
 
     let x1 = rk4_step(&sys, &x0, &u, dt);
@@ -90,7 +95,12 @@ fn test_rk4_exponential_decay_single_step() {
 fn test_rk4_order_of_convergence() {
     let sys = ExponentialDecay;
     let u = dummy_inputs();
-    let x0 = State { ca: 1.0, cb: 0.0, t: 0.0, tj: 0.0 };
+    let x0 = State {
+        ca: 1.0,
+        cb: 0.0,
+        t: 0.0,
+        tj: 0.0,
+    };
     let t_final: f64 = 2.0;
 
     let run_sim = |dt: f64| -> f64 {
@@ -120,7 +130,12 @@ fn test_rk4_order_of_convergence() {
 fn test_rk4_linear_two_state_system() {
     let sys = LinearTwoStateSystem;
     let u = dummy_inputs();
-    let mut x = State { ca: 1.0, cb: 0.0, t: 0.0, tj: 0.0 };
+    let mut x = State {
+        ca: 1.0,
+        cb: 0.0,
+        t: 0.0,
+        tj: 0.0,
+    };
     let dt: f64 = 0.05;
     let t_target: f64 = 1.0;
     let steps = (t_target / dt).round() as usize;
@@ -141,7 +156,12 @@ fn test_plant_step_execution_and_data_flow() {
     let model = MockThermalDynamics;
     let valve = MockActuator { scale: 0.5 };
     let sensor = MockSensor { offset: 1.5 };
-    let initial_state = State { ca: 0.0, cb: 0.0, t: 10.0, tj: 0.0 };
+    let initial_state = State {
+        ca: 0.0,
+        cb: 0.0,
+        t: 10.0,
+        tj: 0.0,
+    };
     let base_inputs = dummy_inputs();
 
     let mut plant = Plant::new(model, valve, sensor, initial_state, base_inputs);

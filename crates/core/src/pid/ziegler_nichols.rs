@@ -233,21 +233,27 @@ mod tests {
     fn test_find_ku_pu_relay_on_fopdt() {
         let mut plant = FirstOrderPlusDeadTime::new(1.0, 5.0, 2.0, 0.0);
 
-        let critical =
-            ZieglerNichols::find_ku_pu_relay(&mut plant, 10.0, 10.0, 5.0, 0.1, 100.0)
-                .expect("Relé no encontró oscilaciones en FOPDT");
+        let critical = ZieglerNichols::find_ku_pu_relay(&mut plant, 10.0, 10.0, 5.0, 0.1, 100.0)
+            .expect("Relé no encontró oscilaciones en FOPDT");
 
-        assert!(critical.ku > 0.5 && critical.ku < 10.0, "Ku={}", critical.ku);
-        assert!(critical.pu > 4.0 && critical.pu < 12.0, "Pu={}", critical.pu);
+        assert!(
+            critical.ku > 0.5 && critical.ku < 10.0,
+            "Ku={}",
+            critical.ku
+        );
+        assert!(
+            critical.pu > 4.0 && critical.pu < 12.0,
+            "Pu={}",
+            critical.pu
+        );
     }
 
     #[test]
     fn test_find_ku_pu_relay_on_second_order() {
         let mut plant = SecondOrderSystem::new(1.0, 1.0, 0.2, 0.0);
 
-        let critical =
-            ZieglerNichols::find_ku_pu_relay(&mut plant, 5.0, 5.0, 2.0, 0.05, 80.0)
-                .expect("Relé no encontró oscilaciones en segundo orden");
+        let critical = ZieglerNichols::find_ku_pu_relay(&mut plant, 5.0, 5.0, 2.0, 0.05, 80.0)
+            .expect("Relé no encontró oscilaciones en segundo orden");
 
         assert!(critical.ku > 0.1 && critical.ku < 20.0);
         assert!(critical.pu > 1.0 && critical.pu < 15.0);
@@ -280,9 +286,6 @@ mod tests {
         }
 
         let error = (pv - target_sp).abs();
-        assert!(
-            error < 1.0,
-            "Error final {error} (PV={pv}, SP={target_sp})"
-        );
+        assert!(error < 1.0, "Error final {error} (PV={pv}, SP={target_sp})");
     }
 }

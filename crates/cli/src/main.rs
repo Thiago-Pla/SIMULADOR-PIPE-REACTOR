@@ -1,7 +1,7 @@
-use std::env;
 use core::sim::Plant;
 use core::traits::{Actuator, Dynamics, Sensor};
 use core::types::{Inputs, State};
+use std::env;
 
 /// Modelo dinámico sintético no lineal con comportamiento tipo S-curve (Semana 2).
 /// Contiene una fuente de generación de calor fuertemente no lineal (Arrhenius simplificada)
@@ -12,15 +12,15 @@ impl Dynamics for SyntheticHysteresisReactor {
     fn deriv(&self, x: &State, u: &Inputs) -> State {
         // Tasa no lineal inspirada en Arrhenius: f(T) = k0 * exp(-E / T)
         let rate = 5.0 * (-120.0 / (x.t + 1e-3)).exp() * x.ca;
-        
+
         let d_ca = (u.ca0 - x.ca) * 0.1 - rate;
         let d_cb = (u.cb0 - x.cb) * 0.1 + rate;
-        
+
         // Balance de energía: calor de reacción - enfriamiento por refrigerante fj
         let heat_reaction = 80.0 * rate;
         let heat_removal = (1.5 + 15.0 * u.fj) * (x.t - u.tj0);
         let heat_convection = 0.1 * (u.t0 - x.t);
-        
+
         let d_t = heat_convection + heat_reaction - heat_removal;
         let d_tj = (u.tj0 - x.tj) * 0.2 + 0.05 * (x.t - x.tj);
 
@@ -73,8 +73,20 @@ fn run_step_response() {
     let total_time: f64 = 60.0;
     let steps = (total_time / dt).round() as usize;
 
-    let initial_state = State { ca: 10.0, cb: 0.0, t: 350.0, tj: 300.0 };
-    let base_inputs = Inputs { f: 1.0, ca0: 10.0, cb0: 0.0, t0: 350.0, fj: 0.0, tj0: 290.0 };
+    let initial_state = State {
+        ca: 10.0,
+        cb: 0.0,
+        t: 350.0,
+        tj: 300.0,
+    };
+    let base_inputs = Inputs {
+        f: 1.0,
+        ca0: 10.0,
+        cb0: 0.0,
+        t0: 350.0,
+        fj: 0.0,
+        tj0: 290.0,
+    };
 
     let mut plant = Plant::new(
         SyntheticHysteresisReactor,
@@ -108,8 +120,20 @@ fn run_hysteresis_sweep() {
     let sweep_duration: f64 = 100.0;
     let steps_per_ramp = (sweep_duration / dt).round() as usize;
 
-    let initial_state = State { ca: 10.0, cb: 0.0, t: 370.0, tj: 300.0 };
-    let base_inputs = Inputs { f: 1.0, ca0: 10.0, cb0: 0.0, t0: 350.0, fj: 0.0, tj0: 290.0 };
+    let initial_state = State {
+        ca: 10.0,
+        cb: 0.0,
+        t: 370.0,
+        tj: 300.0,
+    };
+    let base_inputs = Inputs {
+        f: 1.0,
+        ca0: 10.0,
+        cb0: 0.0,
+        t0: 350.0,
+        fj: 0.0,
+        tj0: 290.0,
+    };
 
     let mut plant = Plant::new(
         SyntheticHysteresisReactor,
@@ -156,7 +180,10 @@ fn main() {
         "hysteresis" => run_hysteresis_sweep(),
         "step" => run_step_response(),
         _ => {
-            eprintln!("Modo no reconocido: '{}'. Modos válidos: 'step', 'hysteresis'", mode);
+            eprintln!(
+                "Modo no reconocido: '{}'. Modos válidos: 'step', 'hysteresis'",
+                mode
+            );
             std::process::exit(1);
         }
     }

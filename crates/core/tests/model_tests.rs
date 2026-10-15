@@ -1,7 +1,6 @@
 use core::model::*;
 use core::*;
 
-
 /// Modelo isotérmico simplificado que fuerza temperatura fija T para contrastar
 /// con la solución analítica cuadrática exacta.
 struct IsothermalCstrModel {
