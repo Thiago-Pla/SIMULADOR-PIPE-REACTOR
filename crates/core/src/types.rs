@@ -13,6 +13,14 @@ pub struct State {
     pub tj: f64,
 }
 
+impl State {
+    #[inline]
+    #[must_use]
+    pub const fn new(ca: f64, cb: f64, t: f64, tj: f64) -> Self {
+        Self { ca, cb, t, tj }
+    }
+}
+
 impl Add for State {
     type Output = Self;
 
@@ -41,7 +49,6 @@ impl Mul<f64> for State {
     }
 }
 
-
 /// Entradas manipuladas y perturbaciones al reactor
 /// Unidades:
 /// - f:   Caudal de alimentación [m^3 / s]
@@ -58,4 +65,19 @@ pub struct Inputs {
     pub t0: f64,
     pub fj: f64,
     pub tj0: f64,
+}
+
+impl Inputs {
+    #[inline]
+    #[must_use]
+    pub const fn new(f: f64, ca0: f64, cb0: f64, t0: f64, fj: f64, tj0: f64) -> Self {
+        Self {
+            f,
+            ca0,
+            cb0,
+            t0,
+            fj,
+            tj0,
+        }
+    }
 }
