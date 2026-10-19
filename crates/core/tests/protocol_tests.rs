@@ -27,26 +27,34 @@ fn test_client_msg_fijar_parametro_roundtrip() {
 }
 
 #[test]
-fn client_msg_fijar_parametro_serializa_y_deserializa() {
+fn test_client_msg_fijar_parametro_serializa_y_deserializa() {
     let msg = ClientMsg::FijarParametro {
         nombre: "kp".to_string(),
         valor: 2.5,
         seq: 42,
     };
 
-    let json: String = msg.to_json();
+    let json = msg.to_json();
 
-    assert!(json.contains(r#""tipo":"fijar_parametro""#));
-    assert!(json.contains(r#""nombre":"kp""#));
-    assert!(json.contains(r#""valor":2.5"#));
-    assert!(json.contains(r#""seq":42"#));
+    let esperado = serde_json::json!({
+        "tipo": "fijar_parametro",
+        "nombre": "kp",
+        "valor": 2.5,
+        "seq": 42
+    });
+
+    let recibido: serde_json::Value = serde_json::from_str(&json).expect("JSON inválido");
+
+
+    assert_eq!(recibido, esperado);
 
     let decoded = ClientMsg::from_json(&json).expect("Debe decodificar FijarParametro");
+
     assert_eq!(msg, decoded);
 }
 
 #[test]
-fn client_msg_modo_serializa_y_deserializa() {
+fn test_client_msg_modo_serializa_y_deserializa() {
     let msg_auto = ClientMsg::Modo { automatico: true };
     let json_auto = msg_auto.to_json();
 
@@ -58,7 +66,7 @@ fn client_msg_modo_serializa_y_deserializa() {
 }
 
 #[test]
-fn client_msg_perturbar_serializa_y_deserializa() {
+fn test_client_msg_perturbar_serializa_y_deserializa() {
     let msg = ClientMsg::Perturbar {
         nombre: "T0_minus_10".to_string(),
     };
@@ -71,7 +79,7 @@ fn client_msg_perturbar_serializa_y_deserializa() {
 }
 
 #[test]
-fn client_msg_reloj_serializa_y_deserializa() {
+fn test_client_msg_reloj_serializa_y_deserializa() {
     let msg_pausa = ClientMsg::Reloj {
         accion: AccionReloj::Pausar,
     };
@@ -86,7 +94,7 @@ fn client_msg_reloj_serializa_y_deserializa() {
 }
 
 #[test]
-fn server_msg_telemetria_serializa_y_deserializa() {
+fn test_server_msg_telemetria_serializa_y_deserializa() {
     let msg = ServerMsg::Telemetria {
         t_sim: 12.5,
         temp_real: 350.2,
@@ -103,7 +111,7 @@ fn server_msg_telemetria_serializa_y_deserializa() {
 }
 
 #[test]
-fn server_msg_parametro_cambiado_serializa_y_deserializa() {
+fn test_server_msg_parametro_cambiado_serializa_y_deserializa() {
     let msg = ServerMsg::ParametroCambiado {
         nombre: "consigna".to_string(),
         valor: 345.0,
@@ -118,7 +126,7 @@ fn server_msg_parametro_cambiado_serializa_y_deserializa() {
 }
 
 #[test]
-fn server_msg_snapshot_serializa_y_deserializa() {
+fn test_server_msg_snapshot_serializa_y_deserializa() {
     let msg = ServerMsg::Snapshot {
         estado: EstadoSala {
             t_sim: 100.0,
@@ -141,7 +149,7 @@ fn server_msg_snapshot_serializa_y_deserializa() {
 }
 
 #[test]
-fn server_msg_error_serializa_y_deserializa() {
+fn test_server_msg_error_serializa_y_deserializa() {
     let msg = ServerMsg::Error {
         motivo: "Parámetro 'kp' fuera de rango [0.0, 100.0]".to_string(),
     };
@@ -155,7 +163,7 @@ fn server_msg_error_serializa_y_deserializa() {
 // Tests de Errores Controlados (Sin pánicos)
 
 #[test]
-fn client_msg_rechaza_json_invalido() {
+fn test_client_msg_rechaza_json_invalido() {
     let bad_json = "{ tipo: unirse, sala: ";
     let result = ClientMsg::from_json(bad_json);
     assert!(
@@ -165,7 +173,7 @@ fn client_msg_rechaza_json_invalido() {
 }
 
 #[test]
-fn client_msg_rechaza_mensaje_sin_tipo() {
+fn test_client_msg_rechaza_mensaje_sin_tipo() {
     let json_no_type = r#"{"sala":"lab1","nombre":"Tomas"}"#;
     let result = ClientMsg::from_json(json_no_type);
     assert_eq!(
@@ -176,7 +184,7 @@ fn client_msg_rechaza_mensaje_sin_tipo() {
 }
 
 #[test]
-fn client_msg_rechaza_tipo_desconocido() {
+fn test_client_msg_rechaza_tipo_desconocido() {
     let json_unknown = r#"{"tipo":"destruir_reactor","fuerza":100}"#;
     let result = ClientMsg::from_json(json_unknown);
     assert_eq!(
@@ -187,7 +195,7 @@ fn client_msg_rechaza_tipo_desconocido() {
 }
 
 #[test]
-fn client_msg_rechaza_campo_obligatorio_ausente() {
+fn test_client_msg_rechaza_campo_obligatorio_ausente() {
     let json_missing_valor = r#"{"tipo":"fijar_parametro","nombre":"kp"}"#;
     let result = ClientMsg::from_json(json_missing_valor);
     assert!(
@@ -197,7 +205,7 @@ fn client_msg_rechaza_campo_obligatorio_ausente() {
 }
 
 #[test]
-fn client_msg_rechaza_tipo_de_campo_invalido() {
+fn test_client_msg_rechaza_tipo_de_campo_invalido() {
     let json_wrong_type = r#"{"tipo":"fijar_parametro","nombre":"kp","valor":"mucho","seq":1}"#;
     let result = ClientMsg::from_json(json_wrong_type);
     assert!(
@@ -207,7 +215,7 @@ fn client_msg_rechaza_tipo_de_campo_invalido() {
 }
 
 #[test]
-fn client_msg_decodifica_ejemplo_oficial_fijar_parametro() {
+fn test_client_msg_decodifica_ejemplo_oficial_fijar_parametro() {
     let official_example = r#"{"tipo":"fijar_parametro","nombre":"kp","valor":2.5,"seq":12}"#;
     let msg = ClientMsg::from_json(official_example).expect("Ejemplo del Cuadro 1 debe ser válido");
 
