@@ -45,7 +45,6 @@ fn test_client_msg_fijar_parametro_serializa_y_deserializa() {
 
     let recibido: serde_json::Value = serde_json::from_str(&json).expect("JSON inválido");
 
-
     assert_eq!(recibido, esperado);
 
     let decoded = ClientMsg::from_json(&json).expect("Debe decodificar FijarParametro");

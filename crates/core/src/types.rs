@@ -68,7 +68,6 @@ pub struct Inputs {
     pub tj0: f64,
 }
 
-
 impl Inputs {
     #[inline]
     #[must_use]
