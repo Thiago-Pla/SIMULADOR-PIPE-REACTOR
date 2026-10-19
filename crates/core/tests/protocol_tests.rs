@@ -1,17 +1,28 @@
 use core::protocol::*;
 
 #[test]
-fn client_msg_unirse_serializa_y_deserializa() {
-    let msg = ClientMsg::Unirse {
-        sala: "sala_reactores_1".to_string(),
-        nombre: "Tomas".to_string(),
+fn test_client_msg_fijar_parametro_roundtrip() {
+    let msg = ClientMsg::FijarParametro {
+        nombre: "kp".to_string(),
+        valor: 2.5,
+        seq: 42,
     };
-    let json = msg.to_json();
-    assert!(json.contains(r#""tipo":"unirse""#));
-    assert!(json.contains(r#""sala":"sala_reactores_1""#));
-    assert!(json.contains(r#""nombre":"Tomas""#));
 
-    let decoded = ClientMsg::from_json(&json).expect("Debe decodificar Unirse");
+    let json = msg.to_json();
+
+    let esperado = serde_json::json!({
+        "tipo": "fijar_parametro",
+        "nombre": "kp",
+        "valor": 2.5,
+        "seq": 42
+    });
+
+    let recibido: serde_json::Value = serde_json::from_str(&json).expect("JSON inválido");
+
+    assert_eq!(recibido, esperado);
+
+    let decoded = ClientMsg::from_json(&json).expect("Debe decodificar FijarParametro");
+
     assert_eq!(msg, decoded);
 }
 

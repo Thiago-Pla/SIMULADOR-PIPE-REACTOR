@@ -1,5 +1,4 @@
 //! Protocolo de comunicación JSON entre clientes y servidor para el simulador CSTR.
-
 use serde::{Deserialize, Serialize};
 
 /// Errores posibles al decodificar un mensaje del protocolo.
@@ -17,7 +16,6 @@ pub enum ProtocolError {
     InvalidFieldType(String),
 }
 
-/// Acción a ejecutar sobre el reloj de simulación.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum AccionReloj {
@@ -26,12 +24,10 @@ pub enum AccionReloj {
     Factor { valor: f64 },
 }
 
-/// Mensajes enviados desde un cliente hacia el servidor.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "tipo", rename_all = "snake_case")]
 pub enum ClientMsg {
     Unirse {
-        // A DEFINIR COMO VA A FUNCIONAR EL FORMATO DE UNIRSE A OTRA SALA
         sala: String,
         nombre: String,
     },
@@ -92,26 +88,64 @@ pub enum ServerMsg {
     },
 }
 
+const KNOWN_CLIENT_TYPES: &[&str] = &["unirse", "fijar_parametro", "modo", "perturbar", "reloj"];
+const KNOWN_SERVER_TYPES: &[&str] = &["snapshot", "telemetria", "parametro_cambiado", "error"];
+
+fn map_serde_error(err: &serde_json::Error) -> ProtocolError {
+    let msg = err.to_string();
+
+    if msg.contains("missing field") {
+        ProtocolError::MissingField(msg)
+    } else if msg.contains("invalid type") {
+        ProtocolError::InvalidFieldType(msg)
+    } else {
+        ProtocolError::InvalidJson(msg)
+    }
+}
+
+fn validation(json_str: &str, known_types: &[&str]) -> Result<serde_json::Value, ProtocolError> {
+    let validation: serde_json::Value =
+        serde_json::from_str(json_str).map_err(|e| ProtocolError::InvalidJson(e.to_string()))?;
+
+    let obj = validation
+        .as_object()
+        .ok_or_else(|| ProtocolError::InvalidJson("Se esperaba un objeto JSON".to_string()))?;
+
+    let tipo_validation = obj.get("tipo").ok_or(ProtocolError::MissingType)?;
+
+    let tipo_str = tipo_validation.as_str().ok_or_else(|| {
+        ProtocolError::InvalidFieldType("El campo 'tipo' debe ser un string".to_string())
+    })?;
+
+    if !known_types.contains(&tipo_str) {
+        return Err(ProtocolError::UnknownType(tipo_str.to_string()));
+    }
+
+    Ok(validation)
+}
+
 impl ClientMsg {
     /// Codifica el mensaje del cliente a formato JSON string.
     pub fn to_json(&self) -> String {
-        unimplemented!()
+        serde_json::to_string(self).expect("ClientMsg siempre es serializable a JSON")
     }
 
-    /// Decodifica un string JSON a ClientMsg con errores controlados.
-    pub fn from_json(_json_str: &str) -> Result<Self, ProtocolError> {
-        unimplemented!()
+    pub fn from_json(json_str: &str) -> Result<Self, ProtocolError> {
+        let validation = validation(json_str, KNOWN_CLIENT_TYPES)?;
+        serde_json::from_value(validation).map_err(|e| map_serde_error(&e))
     }
 }
 
 impl ServerMsg {
     /// Codifica el mensaje del servidor a formato JSON string.
     pub fn to_json(&self) -> String {
-        unimplemented!()
+        serde_json::to_string(self).expect("ServerMsg siempre es serializable a JSON")
     }
 
-    /// Decodifica un string JSON a ServerMsg con errores controlados.
-    pub fn from_json(_json_str: &str) -> Result<Self, ProtocolError> {
-        unimplemented!()
+    /// Decodifica un string JSON a ServerMsg con validación y errores controlados.
+    pub fn from_json(json_str: &str) -> Result<Self, ProtocolError> {
+        let validation = validation(json_str, KNOWN_SERVER_TYPES)?;
+
+        serde_json::from_value(validation).map_err(|e| map_serde_error(&e))
     }
 }
