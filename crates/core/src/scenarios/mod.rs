@@ -1,17 +1,15 @@
 //! Definición de escenarios de simulación (arranque, servo, regulatorio)
 use crate::types::{Inputs, State};
-use serde::{Deserialize, Serialize};
 
 /// Tipo de escenario
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TipoEscenario {
     Arranque,
     Servo,
     Regulatorio,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct Escenario {
     pub tipo: TipoEscenario,
     pub descripcion: String,
@@ -24,8 +22,7 @@ pub struct Escenario {
     pub td: f64,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "tipo", rename_all = "snake_case")]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Perturbacion {
     // perturbarciones posible del sistema
     TemperaturaAlimentacion { delta_k: f64 },

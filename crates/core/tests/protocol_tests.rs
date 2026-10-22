@@ -1,54 +1,37 @@
 use core::protocol::*;
 
 #[test]
-fn test_client_msg_fijar_parametro_roundtrip() {
-    let msg = ClientMsg::FijarParametro {
-        nombre: "kp".to_string(),
-        valor: 2.5,
-        seq: 42,
+fn client_msg_unirse_serializa_y_deserializa() {
+    let msg = ClientMsg::Unirse {
+        sala: "sala_reactores_1".to_string(),
+        nombre: "Tomas".to_string(),
     };
 
     let json = msg.to_json();
+    assert!(json.contains(r#""tipo":"unirse""#));
+    assert!(json.contains(r#""sala":"sala_reactores_1""#));
+    assert!(json.contains(r#""nombre":"Tomas""#));
 
-    let esperado = serde_json::json!({
-        "tipo": "fijar_parametro",
-        "nombre": "kp",
-        "valor": 2.5,
-        "seq": 42
-    });
-
-    let recibido: serde_json::Value = serde_json::from_str(&json).expect("JSON inválido");
-
-    assert_eq!(recibido, esperado);
-
-    let decoded = ClientMsg::from_json(&json).expect("Debe decodificar FijarParametro");
-
+    let decoded = ClientMsg::from_json(&json).expect("Debe decodificar Unirse");
     assert_eq!(msg, decoded);
 }
 
 #[test]
-fn test_client_msg_fijar_parametro_serializa_y_deserializa() {
+fn client_msg_fijar_parametro_serializa_y_deserializa() {
     let msg = ClientMsg::FijarParametro {
         nombre: "kp".to_string(),
         valor: 2.5,
         seq: 42,
     };
 
-    let json = msg.to_json();
+    let json: String = msg.to_json();
 
-    let esperado = serde_json::json!({
-        "tipo": "fijar_parametro",
-        "nombre": "kp",
-        "valor": 2.5,
-        "seq": 42
-    });
-
-    let recibido: serde_json::Value = serde_json::from_str(&json).expect("JSON inválido");
-
-    assert_eq!(recibido, esperado);
+    assert!(json.contains(r#""tipo":"fijar_parametro""#));
+    assert!(json.contains(r#""nombre":"kp""#));
+    assert!(json.contains(r#""valor":2.5"#));
+    assert!(json.contains(r#""seq":42"#));
 
     let decoded = ClientMsg::from_json(&json).expect("Debe decodificar FijarParametro");
-
     assert_eq!(msg, decoded);
 }
 
@@ -226,4 +209,41 @@ fn test_client_msg_decodifica_ejemplo_oficial_fijar_parametro() {
             seq: 12,
         }
     );
+}
+
+#[test]
+fn test_json_escapes_y_unicode() {
+    let msg = ClientMsg::Unirse {
+        sala: "sala\"con\\comillas\ny\tsaltos".to_string(),
+        nombre: "Tomás Ñandú 🧪".to_string(),
+    };
+    let json = msg.to_json();
+    let decoded = ClientMsg::from_json(&json).expect("Debe soportar caracteres unicode y escapes");
+    assert_eq!(msg, decoded);
+}
+
+#[test]
+fn test_json_claves_duplicadas_gana_ultima() {
+    let json = r#"{"tipo":"fijar_parametro","nombre":"kp","valor":1.0,"valor":3.5,"seq":10}"#;
+    let msg = ClientMsg::from_json(json).expect("Debe decodificar con claves duplicadas");
+    assert_eq!(
+        msg,
+        ClientMsg::FijarParametro {
+            nombre: "kp".to_string(),
+            valor: 3.5,
+            seq: 10,
+        }
+    );
+}
+
+#[test]
+fn test_client_msg_rechaza_numero_invalido_en_campo_u64() {
+    // seq debe ser entero sin signo, si mandan negativo o con decimales debe fallar controlado
+    let json_seq_negativo = r#"{"tipo":"fijar_parametro","nombre":"kp","valor":2.5,"seq":-5}"#;
+    let result = ClientMsg::from_json(json_seq_negativo);
+    assert!(matches!(result, Err(ProtocolError::InvalidFieldType(_))));
+
+    let json_seq_float = r#"{"tipo":"fijar_parametro","nombre":"kp","valor":2.5,"seq":12.34}"#;
+    let result2 = ClientMsg::from_json(json_seq_float);
+    assert!(matches!(result2, Err(ProtocolError::InvalidFieldType(_))));
 }

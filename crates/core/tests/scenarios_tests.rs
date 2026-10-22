@@ -64,15 +64,6 @@ fn test_escenario_regulatorio_consistencia() {
 }
 
 #[test]
-fn test_escenario_serializacion_json_roundtrip() {
-    let esc = Escenario::servo();
-    let json = serde_json::to_string(&esc).expect("Escenario debe ser serializable a JSON");
-    let deserialized: Escenario =
-        serde_json::from_str(&json).expect("Escenario debe deserializarse");
-    assert_eq!(esc, deserialized);
-}
-
-#[test]
 fn test_buscar_perturbacion_por_nombre() {
     assert!(Perturbacion::buscar_por_nombre("T0_minus_10").is_some());
     assert!(Perturbacion::buscar_por_nombre("T0_plus_10").is_some());
