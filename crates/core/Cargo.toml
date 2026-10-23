@@ -2,8 +2,6 @@
 name = "core"
 version.workspace = true
 edition.workspace = true
-
-[dependencies]
 #Sin dependencias externas en Sprint 1 (Rust puro / std)
 
 [dev-dependencies]
