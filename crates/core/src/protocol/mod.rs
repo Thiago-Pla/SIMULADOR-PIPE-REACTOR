@@ -1,5 +1,4 @@
-mod json;
-use json::{Fields, Json};
+use common::json::{Fields, Json};
 
 const KNOWN_CLIENT_TYPES: &[&str] = &["unirse", "fijar_parametro", "modo", "perturbar", "reloj"];
 const KNOWN_SERVER_TYPES: &[&str] = &["snapshot", "telemetria", "parametro_cambiado", "error"];

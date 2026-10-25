@@ -1,7 +1,7 @@
 /// Valor JSON. Los números conservan su texto original para no perder
 /// precisión en enteros grandes (`u64`).
 #[derive(Debug, Clone, PartialEq)]
-pub(crate) enum Json {
+pub enum Json {
     Null,
     Bool(bool),
     Number(String),
@@ -10,14 +10,14 @@ pub(crate) enum Json {
     Obj(Vec<(String, Json)>),
 }
 
-pub(crate) type Fields = Vec<(String, Json)>;
+pub type Fields = Vec<(String, Json)>;
 
 impl Json {
-    pub(crate) fn parse(src: &str) -> Result<Json, String> {
+    pub fn parse(src: &str) -> Result<Json, String> {
         Parser::parse(src)
     }
 
-    pub(crate) fn from_f64(v: f64) -> Json {
+    pub fn from_f64(v: f64) -> Json {
         if v.is_finite() {
             // {:?} siempre produce un número JSON válido (1.0, 1e-7, ...) y evitar NaN, inf, -inf
             Json::Number(format!("{:?}", v))
@@ -26,11 +26,11 @@ impl Json {
         }
     }
 
-    pub(crate) fn from_u64(v: u64) -> Json {
+    pub fn from_u64(v: u64) -> Json {
         Json::Number(v.to_string())
     }
 
-    pub(crate) fn string(s: &str) -> Json {
+    pub fn string(s: &str) -> Json {
         Json::Str(s.to_string())
     }
 
@@ -65,7 +65,7 @@ impl Json {
         }
     }
 
-    pub(crate) fn to_string(&self) -> String {
+    pub fn to_string(&self) -> String {
         let mut a_string = String::new();
         self.write(&mut a_string);
         a_string
