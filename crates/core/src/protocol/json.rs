@@ -64,11 +64,13 @@ impl Json {
             }
         }
     }
+}
 
-    pub(crate) fn to_string(&self) -> String {
+impl std::fmt::Display for Json {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut a_string = String::new();
         self.write(&mut a_string);
-        a_string
+        f.write_str(&a_string)
     }
 }
 

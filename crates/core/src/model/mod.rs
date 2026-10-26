@@ -79,6 +79,134 @@ impl ReactorParams {
         }
         Ok(())
     }
+
+    /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius:
+    /// $$k(T) = k_0 \cdot \exp\left(-\frac{E_a}{R \cdot T}\right)$$
+    #[inline]
+    #[must_use]
+    pub fn reaction_rate_constant(&self, temp_k: f64) -> f64 {
+        let t: f64 = temp_k.max(1.0);
+        self.factor_preexponencial_k0 * (-self.energia_activacion_sobre_r / t).exp()
+    }
+
+    /// Velocidad intrínseca de reacción de segundo orden:
+    /// $$r = k(T) \cdot C_A \cdot C_B \quad [\mathrm{mol}/(\mathrm{m}^3\cdot\mathrm{s})]$$
+    #[inline]
+    #[must_use]
+    pub fn reaction_rate(&self, ca: f64, cb: f64, temp_k: f64) -> f64 {
+        let ca_eff = ca.max(0.0);
+        let cb_eff = cb.max(0.0);
+        let k = self.reaction_rate_constant(temp_k);
+        k * ca_eff * cb_eff
+    }
+}
+
+/// Entrada de fluido de proceso a una celda individual.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CellFeed {
+    /// Caudal volumétrico entrante \[`m³/s`\].
+    pub f: f64,
+    /// Concentración entrante de A \[`mol/m³`\].
+    pub ca0: f64,
+    /// Concentración entrante de B \[`mol/m³`\].
+    pub cb0: f64,
+    /// Temperatura del fluido entrante \[`K`\].
+    pub t0: f64,
+}
+
+impl CellFeed {
+    #[inline]
+    #[must_use]
+    pub const fn new(f: f64, ca0: f64, cb0: f64, t0: f64) -> Self {
+        Self { f, ca0, cb0, t0 }
+    }
+}
+
+/// Parámetros dimensionales y de intercambio térmico de una celda individual.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CellGeometry {
+    /// Volumen del líquido en la celda \[`m³`\].
+    pub v_cell: f64,
+    /// Volumen del refrigerante asignado a la celda \[`m³`\].
+    pub v_j_cell: f64,
+    /// Coeficiente de transferencia térmica por área asignado a la celda \[`W/K`\].
+    pub ua_cell: f64,
+}
+
+impl CellGeometry {
+    #[inline]
+    #[must_use]
+    pub const fn new(v_cell: f64, v_j_cell: f64, ua_cell: f64) -> Self {
+        Self {
+            v_cell,
+            v_j_cell,
+            ua_cell,
+        }
+    }
+}
+
+/// Calcula las derivadas temporales $(\frac{dC_A}{dt}, \frac{dC_B}{dt}, \frac{dT}{dt}, \frac{dT_j}{dt})$
+/// de una celda o tanque agitado con volumen $V_{\mathrm{cell}}$ y camisa $V_{j,\mathrm{cell}}$.
+///
+/// Esta función pura es el núcleo físico reutilizado por `CstrModel` ($F > 0$, una celda),
+/// `BatchModel` ($F = 0$) y cada celda del `PfrModel` ($N$ celdas en cascada).
+#[must_use]
+pub fn single_cell_derivatives(
+    params: &ReactorParams,
+    x: &State,
+    feed: CellFeed,
+    geom: CellGeometry,
+    fj: f64,
+    tj_in: f64,
+) -> State {
+    let r = params.reaction_rate(x.ca, x.cb, x.t);
+
+    // Balances de materia para A y B:
+    // Convección (si f > 0) menos consumo químico por reacción
+    let conv_factor = if geom.v_cell > 0.0 {
+        feed.f / geom.v_cell
+    } else {
+        0.0
+    };
+    let dca_dt = conv_factor * (feed.ca0 - x.ca) - r;
+    let dcb_dt = conv_factor * (feed.cb0 - x.cb) - r;
+
+    // Balance de energía del reactor:
+    // Q_gen = (-Delta H_r) * r / (rho * Cp)
+    let heat_generation =
+        (-params.entalpia_reaccion / (params.densidad_proceso * params.cp_proceso)) * r;
+
+    // Pérdida o ganancia de calor hacia la camisa:
+    let heat_loss_to_jacket = if geom.v_cell > 0.0 {
+        (geom.ua_cell / (params.densidad_proceso * params.cp_proceso * geom.v_cell)) * (x.t - x.tj)
+    } else {
+        0.0
+    };
+
+    // Convección térmica del fluido de entrada:
+    let inflow_cooling = conv_factor * (feed.t0 - x.t);
+    let dt_dt = inflow_cooling + heat_generation - heat_loss_to_jacket;
+
+    // Balance de energía en la camisa refrigerante:
+    let jacket_exchange = if geom.v_j_cell > 0.0 {
+        (geom.ua_cell / (params.densidad_refrigerante * params.cp_refrigerante * geom.v_j_cell))
+            * (x.t - x.tj)
+    } else {
+        0.0
+    };
+    let jacket_flow = if geom.v_j_cell > 0.0 {
+        (fj / geom.v_j_cell) * (tj_in - x.tj)
+    } else {
+        0.0
+    };
+    let dtj_dt = jacket_flow + jacket_exchange;
+
+    State {
+        ca: dca_dt,
+        cb: dcb_dt,
+        t: dt_dt,
+        tj: dtj_dt,
+    }
 }
 
 /// Modelo físico y cinético del reactor CSTR continuo.
@@ -103,19 +231,17 @@ impl CstrModel {
     }
 
     /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius
+    #[inline]
     #[must_use]
     pub fn reaction_rate_constant(&self, temp_k: f64) -> f64 {
-        let t: f64 = temp_k.max(1.0);
-        self.params.factor_preexponencial_k0 * (-self.params.energia_activacion_sobre_r / t).exp()
+        self.params.reaction_rate_constant(temp_k)
     }
 
     /// Velocidad intrínseca de reacción $r = k(T) \cdot C_A \cdot C_B$ \[`mol/(m³·s)`\].
+    #[inline]
     #[must_use]
     pub fn reaction_rate(&self, ca: f64, cb: f64, temp_k: f64) -> f64 {
-        let ca_eff: f64 = ca.max(0.0);
-        let cb_eff: f64 = cb.max(0.0);
-        let k: f64 = self.reaction_rate_constant(temp_k);
-        k * ca_eff * cb_eff
+        self.params.reaction_rate(ca, cb, temp_k)
     }
 
     /// Calcula la generación de calor $Q_g(T)$ y la remoción de calor $Q_r(T)$ para el diagrama de van Heerden.
@@ -162,38 +288,13 @@ impl Dynamics for CstrModel {
     /// - $\frac{dT}{dt} = \frac{F}{V}(T_0 - T) + \frac{-\Delta H}{\rho c_p} r - \frac{UA}{\rho c_p V}(T - T_j)$
     /// - $\frac{dT_j}{dt} = \frac{F_j}{V_j}(T_{j0} - T_j) + \frac{UA}{\rho_j c_{pj} V_j}(T - T_j)$
     fn deriv(&self, x: &State, u: &Inputs) -> State {
-        let r = self.reaction_rate(x.ca, x.cb, x.t);
-
-        let dca_dt = (u.f / self.params.volumen_reactor) * (u.ca0 - x.ca) - r;
-        let dcb_dt = (u.f / self.params.volumen_reactor) * (u.cb0 - x.cb) - r;
-
-        let heat_generation = (-self.params.entalpia_reaccion
-            / (self.params.densidad_proceso * self.params.cp_proceso))
-            * r;
-        let heat_loss_to_jacket = (self.params.coef_transferencia_ua
-            / (self.params.densidad_proceso
-                * self.params.cp_proceso
-                * self.params.volumen_reactor))
-            * (x.t - x.tj);
-        let inflow_cooling = (u.f / self.params.volumen_reactor) * (u.t0 - x.t);
-
-        let dt_dt = inflow_cooling + heat_generation - heat_loss_to_jacket;
-
-        let jacket_exchange = (self.params.coef_transferencia_ua
-            / (self.params.densidad_refrigerante
-                * self.params.cp_refrigerante
-                * self.params.volumen_refrigerante))
-            * (x.t - x.tj);
-        let jacket_flow = (u.fj / self.params.volumen_refrigerante) * (u.tj0 - x.tj);
-
-        let dtj_dt = jacket_flow + jacket_exchange;
-
-        State {
-            ca: dca_dt,
-            cb: dcb_dt,
-            t: dt_dt,
-            tj: dtj_dt,
-        }
+        let feed = CellFeed::new(u.f, u.ca0, u.cb0, u.t0);
+        let geom = CellGeometry::new(
+            self.params.volumen_reactor,
+            self.params.volumen_refrigerante,
+            self.params.coef_transferencia_ua,
+        );
+        single_cell_derivatives(&self.params, x, feed, geom, u.fj, u.tj0)
     }
 }
 
