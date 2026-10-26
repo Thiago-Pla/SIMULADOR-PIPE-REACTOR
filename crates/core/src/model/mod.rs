@@ -1,6 +1,6 @@
 use crate::traits::Dynamics;
 use crate::types::{
-    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, State,
+    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, PfrState, State,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -426,6 +426,31 @@ impl PfrModel {
     #[must_use]
     pub fn reaction_rate(&self, ca: f64, cb: f64, temp_k: f64) -> f64 {
         self.params.reaction_rate(ca, cb, temp_k)
+    }
+}
+
+impl Dynamics<PfrState> for PfrModel {
+    /// Evalúa el campo de derivadas del reactor tubular de flujo pistón discretizado en 20 celdas.
+    ///
+    /// Para la celda 0, la alimentación es la corriente externa `(u.ca0, u.cb0, u.t0)`.
+    /// Para cada celda $i > 0$, la alimentación es la salida de la celda $i-1$.
+    /// Todas las celdas comparten el caudal volumétrico `u.f` y la refrigeración `(u.fj, u.tj0)`.
+    fn deriv(&self, x: &PfrState, u: &Inputs) -> PfrState {
+        let geom = self.cell_geometry();
+        let mut d_cells = [State::new(0.0, 0.0, 0.0, 0.0); PFR_CELLS];
+
+        for (i, d_cell) in d_cells.iter_mut().enumerate() {
+            let (ca_in, cb_in, t_in) = if i == 0 {
+                (u.ca0, u.cb0, u.t0)
+            } else {
+                (x.cells[i - 1].ca, x.cells[i - 1].cb, x.cells[i - 1].t)
+            };
+
+            let feed = CellFeed::new(u.f, ca_in, cb_in, t_in);
+            *d_cell = single_cell_derivatives(&self.params, &x.cells[i], feed, geom, u.fj, u.tj0);
+        }
+
+        PfrState { cells: d_cells }
     }
 }
 
