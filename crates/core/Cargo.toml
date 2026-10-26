@@ -6,6 +6,3 @@ edition.workspace = true
 
 [dev-dependencies]
 #Dependencias solo para assertions o tests si fueran necesarias
-
-[dependencies]
-common = { path = "../common" }

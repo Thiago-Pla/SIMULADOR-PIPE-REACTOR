@@ -1,3 +1,5 @@
+use std::fmt;
+
 /// Valor JSON. Los números conservan su texto original para no perder
 /// precisión en enteros grandes (`u64`).
 #[derive(Debug, Clone, PartialEq)]
@@ -64,11 +66,13 @@ impl Json {
             }
         }
     }
+}
 
-    pub fn to_string(&self) -> String {
-        let mut a_string = String::new();
-        self.write(&mut a_string);
-        a_string
+impl fmt::Display for Json {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = String::new();
+        self.write(&mut out);
+        write!(f, "{}", out)
     }
 }
 
