@@ -418,3 +418,76 @@ fn test_batch_matches_cstr_with_zero_flow() {
         );
     }
 }
+
+#[test]
+fn test_batch_phase_valid_transitions_and_rejections() {
+    let mut model = BatchModel::with_reference_params();
+    assert_eq!(model.phase, BatchPhase::Idle);
+
+    // 1. Intentos inválidos desde Idle:
+    let err_start = model.apply_op(BatchOp::StartReaction).unwrap_err();
+    assert_eq!(err_start.current, BatchPhase::Idle);
+    assert_eq!(err_start.op, BatchOp::StartReaction);
+
+    let err_drain = model.apply_op(BatchOp::Drain).unwrap_err();
+    assert_eq!(err_drain.current, BatchPhase::Idle);
+    assert_eq!(err_drain.op, BatchOp::Drain);
+
+    // El estado sigue siendo Idle
+    assert_eq!(model.phase, BatchPhase::Idle);
+
+    // 2. Transición válida: Idle -> Charge -> Charging
+    assert_eq!(
+        model.apply_op(BatchOp::Charge).unwrap(),
+        BatchPhase::Charging
+    );
+    assert_eq!(model.phase, BatchPhase::Charging);
+
+    // Intentos inválidos desde Charging:
+    assert!(model.apply_op(BatchOp::Charge).is_err());
+    assert!(model.apply_op(BatchOp::Drain).is_err());
+
+    // 3. Transición válida: Charging -> StartReaction -> Reacting
+    assert_eq!(
+        model.apply_op(BatchOp::StartReaction).unwrap(),
+        BatchPhase::Reacting
+    );
+    assert_eq!(model.phase, BatchPhase::Reacting);
+
+    // Intentos inválidos desde Reacting:
+    assert!(model.apply_op(BatchOp::Charge).is_err());
+    assert!(model.apply_op(BatchOp::StartReaction).is_err());
+
+    // 4. Transición válida: Reacting -> Drain -> Draining
+    assert_eq!(
+        model.apply_op(BatchOp::Drain).unwrap(),
+        BatchPhase::Draining
+    );
+    assert_eq!(model.phase, BatchPhase::Draining);
+
+    // Intentos inválidos desde Draining:
+    assert!(model.apply_op(BatchOp::StartReaction).is_err());
+    assert!(model.apply_op(BatchOp::Drain).is_err());
+
+    // 5. Finalizar descarga: Draining -> finish_drain -> Idle
+    assert_eq!(model.finish_drain().unwrap(), BatchPhase::Idle);
+    assert_eq!(model.phase, BatchPhase::Idle);
+
+    // 6. Ciclo con recarga inmediata: Idle -> Charge -> StartReaction -> Drain -> Charge
+    assert_eq!(
+        model.apply_op(BatchOp::Charge).unwrap(),
+        BatchPhase::Charging
+    );
+    assert_eq!(
+        model.apply_op(BatchOp::StartReaction).unwrap(),
+        BatchPhase::Reacting
+    );
+    assert_eq!(
+        model.apply_op(BatchOp::Drain).unwrap(),
+        BatchPhase::Draining
+    );
+    assert_eq!(
+        model.apply_op(BatchOp::Charge).unwrap(),
+        BatchPhase::Charging
+    );
+}
