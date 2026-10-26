@@ -491,3 +491,101 @@ fn test_batch_phase_valid_transitions_and_rejections() {
         BatchPhase::Charging
     );
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Paso 11 — PFR celda a celda vs. recurrencia analítica (error relativo < 1e-6)
+// ──────────────────────────────────────────────────────────────────────────────
+
+/// Wrapper local que fuerza dT/dt = 0 y dTj/dt = 0 en cada celda del PFR,
+/// para validar la concentración contra la recurrencia analítica isotérmica
+/// sin modificar la API de producción de `PfrModel`.
+struct IsothermalPfrModel {
+    model: core::model::PfrModel,
+}
+
+impl core::traits::Dynamics<core::types::PfrState> for IsothermalPfrModel {
+    fn deriv(&self, x: &core::types::PfrState, u: &core::types::Inputs) -> core::types::PfrState {
+        let mut d = self.model.deriv(x, u);
+        for cell in d.cells.iter_mut() {
+            cell.t = 0.0;
+            cell.tj = 0.0;
+        }
+        d
+    }
+}
+
+/// Recurrencia analítica exacta para un CSTR de segundo orden A+B→P con CA0=CB0=C0.
+///
+/// Balance en estado estacionario en la celda i (volumen V_cell, caudal F):
+///   0 = F·(C[i-1] - C[i]) - k·C[i]²·V_cell
+/// Con α = k·V_cell/F = k·τ/N, la raíz positiva es:
+///   C[i] = (−1 + √(1 + 4α·C[i−1])) / (2α)
+fn pfr_recurrence(c0: f64, alpha: f64, n: usize) -> Vec<f64> {
+    let mut c = vec![c0; n + 1];
+    for i in 1..=n {
+        c[i] = (-1.0 + (1.0 + 4.0 * alpha * c[i - 1]).sqrt()) / (2.0 * alpha);
+    }
+    c
+}
+
+#[test]
+fn test_pfr_celda_a_celda_vs_recurrencia_analitica() {
+    use core::sim;
+    use core::types::{PFR_CELLS, PfrState};
+
+    // ── Parámetros ────────────────────────────────────────────────────────────
+    // Usamos entalpia_reaccion = 0 para que el sistema sea genuinamente
+    // isotérmico sin necesitar el wrapper (el wrapper es una segunda red de
+    // seguridad; con ΔH=0 las derivadas de T ya son ~0 de por sí).
+    let mut params = core::model::ReactorParams::reference();
+    params.entalpia_reaccion = 0.0;
+
+    let u = core::model::ReactorParams::default_reference_inputs();
+    // CA0 = CB0 = 2000 mol/m³, F = 0.01 m³/s, V = 1.0 m³ → τ = 100 s
+    let c0 = u.ca0; // = 2000.0 mol/m³
+    let t_fixed = u.t0; // 300 K — temperatura de operación fija
+
+    let pfr_raw = core::model::PfrModel { params };
+    let model = IsothermalPfrModel { model: pfr_raw };
+
+    // ── Estado inicial: todas las celdas con la concentración de alimentación ─
+    let x0 = PfrState {
+        cells: [State::new(c0, c0, t_fixed, t_fixed); PFR_CELLS],
+    };
+
+    // ── Integración hasta estado estacionario ─────────────────────────────────
+    // τ_total = V/F = 100 s; simulamos 20·τ = 2000 s con dt = 0.1 s
+    let dt = 0.1_f64;
+    let steps = 20_000_usize; // 20·τ = 2000 s
+    let mut x = x0;
+    for _ in 0..steps {
+        x = sim::rk4_step(&model, &x, &u, dt);
+    }
+
+    // ── Cálculo de k en T_fixed usando los params de referencia ───────────────
+    // k(T) = k0 · exp(−Ea/R / T)
+    let k = params_k(&model.model.params, t_fixed);
+
+    // α = k · (V/N) / F = k · τ / N
+    let v_cell = model.model.params.volumen_reactor / PFR_CELLS as f64;
+    let alpha = k * v_cell / u.f;
+
+    // ── Recurrencia analítica ─────────────────────────────────────────────────
+    let c_analitica = pfr_recurrence(c0, alpha, PFR_CELLS);
+
+    // ── Comparar celda a celda ────────────────────────────────────────────────
+    for i in 0..PFR_CELLS {
+        let c_sim = x.cells[i].ca;
+        let c_ref = c_analitica[i + 1]; // índice 0 es C0 (alimentación)
+        let err_rel = (c_sim - c_ref).abs() / c_ref;
+        assert!(
+            err_rel < 1e-6,
+            "Celda {i}: c_sim={c_sim:.6}, c_ref={c_ref:.6}, error_rel={err_rel:.2e} ≥ 1e-6"
+        );
+    }
+}
+
+/// Devuelve la constante cinética k(T) = k0 · exp(−Ea/R / T).
+fn params_k(p: &core::model::ReactorParams, t: f64) -> f64 {
+    p.factor_preexponencial_k0 * (-p.energia_activacion_sobre_r / t).exp()
+}
