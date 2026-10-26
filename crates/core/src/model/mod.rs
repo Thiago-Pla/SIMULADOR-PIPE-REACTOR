@@ -1,5 +1,5 @@
 use crate::traits::Dynamics;
-use crate::types::{Inputs, State};
+use crate::types::{BatchOp, BatchPhase, Inputs, InvalidBatchTransition, State};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReactorParams {
@@ -309,21 +309,40 @@ impl Dynamics for CstrModel {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchModel {
     pub params: ReactorParams,
+    pub phase: BatchPhase,
 }
 
 impl BatchModel {
-    /// Crea un nuevo modelo Batch con los parámetros especificados.
+    /// Crea un nuevo modelo Batch con los parámetros especificados en fase `Idle`.
     #[must_use]
     pub const fn new(params: ReactorParams) -> Self {
-        Self { params }
+        Self {
+            params,
+            phase: BatchPhase::Idle,
+        }
     }
 
-    /// Crea un nuevo modelo Batch con los parámetros de referencia.
+    /// Crea un nuevo modelo Batch con los parámetros de referencia en fase `Idle`.
     #[must_use]
     pub const fn with_reference_params() -> Self {
         Self {
             params: ReactorParams::reference(),
+            phase: BatchPhase::Idle,
         }
+    }
+
+    /// Aplica una operación del lote a la máquina de estados.
+    pub fn apply_op(&mut self, op: BatchOp) -> Result<BatchPhase, InvalidBatchTransition> {
+        let next = self.phase.apply_op(op)?;
+        self.phase = next;
+        Ok(next)
+    }
+
+    /// Finaliza la descarga del tanque pasando a `Idle`.
+    pub fn finish_drain(&mut self) -> Result<BatchPhase, InvalidBatchTransition> {
+        let next = self.phase.finish_drain()?;
+        self.phase = next;
+        Ok(next)
     }
 
     /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius
