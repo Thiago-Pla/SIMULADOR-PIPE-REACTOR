@@ -298,6 +298,63 @@ impl Dynamics for CstrModel {
     }
 }
 
+/// Modelo físico y cinético del reactor Batch (discontinuo por lotes).
+///
+/// Un reactor Batch es un recipiente cerrado donde ocurre la reacción sin flujo
+/// de entrada ni salida ($F = 0$). Sus ecuaciones dinámicas son:
+/// - $\frac{dC_A}{dt} = -r$
+/// - $\frac{dC_B}{dt} = -r$
+/// - $\frac{dT}{dt} = \frac{-\Delta H_r}{\rho C_p} r - \frac{UA}{V \rho C_p} (T - T_j)$
+/// - $\frac{dT_j}{dt} = \frac{F_j}{V_j}(T_{j0} - T_j) + \frac{UA}{\rho_j C_{pj} V_j}(T - T_j)$
+#[derive(Debug, Clone, PartialEq)]
+pub struct BatchModel {
+    pub params: ReactorParams,
+}
+
+impl BatchModel {
+    /// Crea un nuevo modelo Batch con los parámetros especificados.
+    #[must_use]
+    pub const fn new(params: ReactorParams) -> Self {
+        Self { params }
+    }
+
+    /// Crea un nuevo modelo Batch con los parámetros de referencia.
+    #[must_use]
+    pub const fn with_reference_params() -> Self {
+        Self {
+            params: ReactorParams::reference(),
+        }
+    }
+
+    /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius
+    #[inline]
+    #[must_use]
+    pub fn reaction_rate_constant(&self, temp_k: f64) -> f64 {
+        self.params.reaction_rate_constant(temp_k)
+    }
+
+    /// Velocidad intrínseca de reacción $r = k(T) \cdot C_A \cdot C_B$ \[`mol/(m³·s)`\].
+    #[inline]
+    #[must_use]
+    pub fn reaction_rate(&self, ca: f64, cb: f64, temp_k: f64) -> f64 {
+        self.params.reaction_rate(ca, cb, temp_k)
+    }
+}
+
+impl Dynamics for BatchModel {
+    /// Evalúa las derivadas temporales del reactor Batch forzando caudal $F = 0$.
+    fn deriv(&self, x: &State, u: &Inputs) -> State {
+        // En Batch no hay corriente de entrada/salida (f = 0.0)
+        let feed = CellFeed::new(0.0, 0.0, 0.0, 0.0);
+        let geom = CellGeometry::new(
+            self.params.volumen_reactor,
+            self.params.volumen_refrigerante,
+            self.params.coef_transferencia_ua,
+        );
+        single_cell_derivatives(&self.params, x, feed, geom, u.fj, u.tj0)
+    }
+}
+
 /// Calcula el estado estacionario analítico para la concentración $C_A$ a una temperatura fija $T$.
 #[must_use]
 pub fn analytical_steady_state_ca(params: &ReactorParams, f: f64, ca0: f64, temp_k: f64) -> f64 {
