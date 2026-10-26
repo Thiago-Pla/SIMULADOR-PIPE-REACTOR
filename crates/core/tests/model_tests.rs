@@ -350,3 +350,71 @@ fn test_batch_isothermal_unequal_initial_concentrations() {
         "La concentración de B debe haber disminuido"
     );
 }
+
+#[test]
+fn test_batch_matches_cstr_with_zero_flow() {
+    let params = ReactorParams::reference();
+    let batch = BatchModel::new(params.clone());
+    let cstr = CstrModel::new(params);
+
+    // Entradas con caudal f = 0.0 para el CSTR
+    let u_cstr_zero_f = Inputs::new(0.0, 2000.0, 1500.0, 305.0, 0.005, 290.0);
+    // Para el Batch, f se fuerza internamente a 0.0
+    let u_batch = Inputs::new(999.0, 2000.0, 1500.0, 305.0, 0.005, 290.0);
+
+    // Probamos en múltiples puntos de estado (frío, tibio, caliente)
+    let test_states = [
+        State::new(2000.0, 1500.0, 295.0, 290.0),
+        State::new(1000.0, 500.0, 330.0, 310.0),
+        State::new(200.0, 100.0, 370.0, 340.0),
+    ];
+
+    for s in &test_states {
+        let deriv_batch = batch.deriv(s, &u_batch);
+        let deriv_cstr = cstr.deriv(s, &u_cstr_zero_f);
+
+        assert!(
+            (deriv_batch.ca - deriv_cstr.ca).abs() < 1e-15,
+            "dCA/dt difiere entre Batch y CSTR con F=0"
+        );
+        assert!(
+            (deriv_batch.cb - deriv_cstr.cb).abs() < 1e-15,
+            "dCB/dt difiere entre Batch y CSTR con F=0"
+        );
+        assert!(
+            (deriv_batch.t - deriv_cstr.t).abs() < 1e-15,
+            "dT/dt difiere entre Batch y CSTR con F=0"
+        );
+        assert!(
+            (deriv_batch.tj - deriv_cstr.tj).abs() < 1e-15,
+            "dTj/dt difiere entre Batch y CSTR con F=0"
+        );
+    }
+
+    // Integramos ambos durante varios pasos y verificamos que sus trayectorias coinciden exactamente
+    let mut state_batch = test_states[0];
+    let mut state_cstr = test_states[0];
+    let dt = 0.1;
+
+    for _ in 0..100 {
+        state_batch = sim::rk4_step(&batch, &state_batch, &u_batch, dt);
+        state_cstr = sim::rk4_step(&cstr, &state_cstr, &u_cstr_zero_f, dt);
+
+        assert!(
+            (state_batch.ca - state_cstr.ca).abs() < 1e-12,
+            "CA divergió entre Batch y CSTR F=0"
+        );
+        assert!(
+            (state_batch.cb - state_cstr.cb).abs() < 1e-12,
+            "CB divergió entre Batch y CSTR F=0"
+        );
+        assert!(
+            (state_batch.t - state_cstr.t).abs() < 1e-12,
+            "T divergió entre Batch y CSTR F=0"
+        );
+        assert!(
+            (state_batch.tj - state_cstr.tj).abs() < 1e-12,
+            "Tj divergió entre Batch y CSTR F=0"
+        );
+    }
+}
