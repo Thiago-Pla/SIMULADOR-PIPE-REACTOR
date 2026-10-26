@@ -25,6 +25,30 @@ impl Dynamics for IsothermalCstrModel {
     }
 }
 
+/// Modelo Batch forzado a condición isotérmica fijando dT/dt = 0 y dTj/dt = 0
+/// para validar contra soluciones analíticas exactas de cinética química.
+struct IsothermalBatchModel {
+    model: BatchModel,
+    fixed_t: f64,
+}
+
+impl Dynamics for IsothermalBatchModel {
+    fn deriv(&self, x: &State, u: &Inputs) -> State {
+        let mut deriv = self.model.deriv(
+            &State {
+                ca: x.ca,
+                cb: x.cb,
+                t: self.fixed_t,
+                tj: self.fixed_t,
+            },
+            u,
+        );
+        deriv.t = 0.0;
+        deriv.tj = 0.0;
+        deriv
+    }
+}
+
 #[test]
 fn test_reference_params_validation() {
     let params = ReactorParams::reference();
@@ -221,5 +245,53 @@ fn test_batch_stoichiometric_invariant() {
         state.ca < ca0 - 50.0,
         "La reacción debe haber avanzado: CA final={}",
         state.ca
+    );
+}
+
+#[test]
+fn test_batch_isothermal_equal_initial_concentrations() {
+    let fixed_t = 310.0;
+    let base_model = BatchModel::with_reference_params();
+    let k = base_model.reaction_rate_constant(fixed_t);
+    let model = IsothermalBatchModel {
+        model: base_model,
+        fixed_t,
+    };
+
+    let u = Inputs::new(0.0, 0.0, 0.0, 0.0, 0.0, 290.0);
+    let ca0 = 2000.0;
+    let mut state = State::new(ca0, ca0, fixed_t, fixed_t);
+
+    let dt: f64 = 0.05;
+    let total_time: f64 = 60.0;
+    let steps = (total_time / dt).round() as usize;
+
+    let mut t = 0.0;
+    for _ in 0..steps {
+        state = sim::rk4_step(&model, &state, &u, dt);
+        t += dt;
+
+        // Solución analítica exacta de segundo orden: 1/CA - 1/CA0 = k*t => CA = 1 / (1/CA0 + k*t)
+        let exact_ca = 1.0 / ((1.0 / ca0) + k * t);
+
+        let rel_error = (state.ca - exact_ca).abs() / exact_ca;
+        assert!(
+            rel_error < 1e-6,
+            "Error relativo superó 1e-6 en t={t} s: sim={}, analitico={}, err_rel={}",
+            state.ca,
+            exact_ca,
+            rel_error
+        );
+        // Además CA debe ser igual a CB
+        assert!(
+            (state.ca - state.cb).abs() < 1e-12,
+            "CA y CB deben ser iguales en todo instante"
+        );
+    }
+
+    // Comprobamos conversión apreciable al final de la corrida
+    assert!(
+        state.ca < 1850.0,
+        "La concentración debió disminuir según la cinética"
     );
 }
