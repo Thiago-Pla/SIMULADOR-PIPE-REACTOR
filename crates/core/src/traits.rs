@@ -1,8 +1,8 @@
 use crate::types::{Inputs, State};
 
 /// Representa el sistema dinámico continuo dx/dt = f(x, u)
-pub trait Dynamics {
-    fn deriv(&self, x: &State, u: &Inputs) -> State;
+pub trait Dynamics<S: StateVector = State> {
+    fn deriv(&self, x: &S, u: &Inputs) -> S;
 }
 
 /// Actuador (válvula con dinámica de primer orden y límites de apertura)
@@ -24,4 +24,15 @@ pub trait NoiseSource {
 /// Controlador de proceso (ej. PID discreto con anti-windup)
 pub trait Controller {
     fn update(&mut self, pv: f64, sp: f64, dt: f64) -> f64;
+}
+
+/// Vector de estado sobre el que puede operar un integrador (RK4, Step Doubling).
+pub trait StateVector: Clone + Copy {
+    fn add(&self, other: &Self) -> Self;
+
+    fn scale(&self, factor: f64) -> Self;
+
+    fn norm_inf_diff(&self, other: &Self) -> f64;
+
+    fn clamp_physical(&mut self);
 }

@@ -1,4 +1,8 @@
+use crate::traits::StateVector;
 use std::ops::{Add, Mul};
+
+pub const T_MIN_K: f64 = 1.0;
+pub const PFR_CELLS: usize = 20;
 
 /// Estado dinámico del CSTR (4 variables de estado)
 /// Unidades en Sistema Internacional (SI):
@@ -79,5 +83,150 @@ impl Inputs {
             fj,
             tj0,
         }
+    }
+}
+
+impl StateVector for State {
+    #[inline]
+    fn add(&self, other: &Self) -> Self {
+        Self {
+            ca: self.ca + other.ca,
+            cb: self.cb + other.cb,
+            t: self.t + other.t,
+            tj: self.tj + other.tj,
+        }
+    }
+
+    #[inline]
+    fn scale(&self, factor: f64) -> Self {
+        Self {
+            ca: self.ca * factor,
+            cb: self.cb * factor,
+            t: self.t * factor,
+            tj: self.tj * factor,
+        }
+    }
+
+    fn norm_inf_diff(&self, other: &Self) -> f64 {
+        (self.ca - other.ca)
+            .abs()
+            .max((self.cb - other.cb).abs())
+            .max((self.t - other.t).abs())
+            .max((self.tj - other.tj).abs())
+    }
+
+    fn clamp_physical(&mut self) {
+        self.ca = self.ca.max(0.0);
+        self.cb = self.cb.max(0.0);
+        self.t = self.t.max(T_MIN_K);
+        self.tj = self.tj.max(T_MIN_K);
+    }
+}
+
+/// Estado completo del PFR: 20 celdas axiales, cada una con sus 4 variables
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PfrState {
+    pub cells: [State; PFR_CELLS],
+}
+
+impl PfrState {
+    #[must_use]
+    pub const fn uniform(cell: State) -> Self {
+        Self {
+            cells: [cell; PFR_CELLS],
+        }
+    }
+}
+
+impl StateVector for PfrState {
+    fn add(&self, other: &Self) -> Self {
+        let mut out = *self;
+        for (o, b) in out.cells.iter_mut().zip(other.cells.iter()) {
+            *o = StateVector::add(&*o, b);
+        }
+        out
+    }
+    fn scale(&self, factor: f64) -> Self {
+        let mut out = *self;
+        for o in out.cells.iter_mut() {
+            *o = StateVector::scale(&*o, factor);
+        }
+        out
+    }
+    fn norm_inf_diff(&self, other: &Self) -> f64 {
+        self.cells
+            .iter()
+            .zip(other.cells.iter())
+            .map(|(a, b)| a.norm_inf_diff(b))
+            .fold(0.0, f64::max)
+    }
+    fn clamp_physical(&mut self) {
+        for c in self.cells.iter_mut() {
+            c.clamp_physical();
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReactorKind {
+    Cstr,
+    Batch,
+    Pfr,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchPhase {
+    Idle,
+    Charging,
+    Reacting,
+    Draining,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BatchOp {
+    Charge,
+    StartReaction,
+    Drain,
+}
+/// Resultado de un paso de integración con control de error.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StepResult<S: StateVector> {
+    pub state: S,
+    pub error_est: f64,
+    pub substeps_taken: u32,
+    /// true si hubo que subdividir o igual no se alcanzó la tolerancia.
+    pub stiffness_warning: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn state_vector_operations() {
+        let a = State::new(1.0, 2.0, 3.0, 4.0);
+        let b = State::new(0.5, 0.5, 0.5, 0.5);
+        assert_eq!(StateVector::add(&a, &b), State::new(1.5, 2.5, 3.5, 4.5));
+        assert_eq!(StateVector::scale(&a, 2.0), State::new(2.0, 4.0, 6.0, 8.0));
+        assert_eq!(a.norm_inf_diff(&b), 3.5);
+    }
+
+    #[test]
+    fn clamp_physical_removes_negatives_and_zero_kelvin() {
+        let mut s = State::new(-5.0, -1.0, -10.0, 0.0);
+        s.clamp_physical();
+        assert_eq!(s, State::new(0.0, 0.0, T_MIN_K, T_MIN_K));
+
+        let mut p = PfrState::uniform(State::new(-1.0, 1.0, 0.0, 300.0));
+        p.clamp_physical();
+        assert!(p.cells.iter().all(|c| c.ca == 0.0 && c.t == T_MIN_K));
+    }
+
+    #[test]
+    fn pfr_state_vector_norm_is_worst_cell() {
+        let a = PfrState::uniform(State::new(1.0, 1.0, 300.0, 300.0));
+        let mut b = a;
+        b.cells[PFR_CELLS - 1].t += 7.0;
+        assert_eq!(a.norm_inf_diff(&b), 7.0);
     }
 }
