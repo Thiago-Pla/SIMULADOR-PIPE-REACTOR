@@ -183,3 +183,43 @@ fn test_multiplicity_and_hysteresis_points() {
         "En estado caliente debe haber alta conversión"
     );
 }
+
+#[test]
+fn test_batch_stoichiometric_invariant() {
+    let model = BatchModel::with_reference_params();
+    let u = Inputs::new(0.0, 0.0, 0.0, 0.0, 0.005, 290.0);
+
+    // Condición inicial: CA0 != CB0 para verificar que la diferencia se conserva
+    let ca0 = 2000.0;
+    let cb0 = 1200.0;
+    let initial_diff = ca0 - cb0; // 800.0 mol/m^3
+
+    let mut state = State::new(ca0, cb0, 310.0, 300.0);
+    let dt: f64 = 0.05;
+    let total_time: f64 = 50.0; // 1000 pasos
+    let steps = (total_time / dt).round() as usize;
+
+    for _ in 0..steps {
+        // En cada instante, dCA/dt == dCB/dt == -r
+        let deriv = model.deriv(&state, &u);
+        assert!(
+            (deriv.ca - deriv.cb).abs() < 1e-14,
+            "Las derivadas dCA/dt y dCB/dt deben ser exactamente iguales"
+        );
+
+        state = sim::rk4_step(&model, &state, &u, dt);
+
+        let current_diff = state.ca - state.cb;
+        assert!(
+            (current_diff - initial_diff).abs() < 1e-11,
+            "El invariante CA - CB se desvió: diff={current_diff}, esperado={initial_diff}"
+        );
+    }
+
+    // Aseguramos que la reacción efectivamente ocurrió (CA disminuyó significativamente)
+    assert!(
+        state.ca < ca0 - 50.0,
+        "La reacción debe haber avanzado: CA final={}",
+        state.ca
+    );
+}
