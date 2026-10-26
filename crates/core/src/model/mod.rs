@@ -1,5 +1,7 @@
 use crate::traits::Dynamics;
-use crate::types::{BatchOp, BatchPhase, Inputs, InvalidBatchTransition, State};
+use crate::types::{
+    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, State,
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ReactorParams {
@@ -371,6 +373,59 @@ impl Dynamics for BatchModel {
             self.params.coef_transferencia_ua,
         );
         single_cell_derivatives(&self.params, x, feed, geom, u.fj, u.tj0)
+    }
+}
+
+/// Modelo del reactor tubular de flujo pistón (PFR) discretizado en $N = 20$ celdas axiales.
+///
+/// Se modela usando el *método de las líneas* (tanques en serie):
+/// - El volumen total $V$ se divide en $N = 20$ celdas de volumen $\Delta V = V/N$.
+/// - El área de intercambio térmico y chaqueta se dividen por $N$ ($\Delta UA = UA/N$, $\Delta V_j = V_j/N$).
+/// - El vector de estado contiene 80 variables dinámicas ($20 \times 4$).
+#[derive(Debug, Clone, PartialEq)]
+pub struct PfrModel {
+    pub params: ReactorParams,
+}
+
+impl PfrModel {
+    /// Crea un nuevo modelo PFR con los parámetros especificados.
+    #[must_use]
+    pub const fn new(params: ReactorParams) -> Self {
+        Self { params }
+    }
+
+    /// Crea un nuevo modelo PFR con los parámetros de referencia.
+    #[must_use]
+    pub const fn with_reference_params() -> Self {
+        Self {
+            params: ReactorParams::reference(),
+        }
+    }
+
+    /// Retorna la geometría de una celda individual ($\Delta V = V/N$, $\Delta V_j = V_j/N$, $\Delta UA = UA/N$).
+    #[inline]
+    #[must_use]
+    pub fn cell_geometry(&self) -> CellGeometry {
+        let n = PFR_CELLS as f64;
+        CellGeometry::new(
+            self.params.volumen_reactor / n,
+            self.params.volumen_refrigerante / n,
+            self.params.coef_transferencia_ua / n,
+        )
+    }
+
+    /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius
+    #[inline]
+    #[must_use]
+    pub fn reaction_rate_constant(&self, temp_k: f64) -> f64 {
+        self.params.reaction_rate_constant(temp_k)
+    }
+
+    /// Velocidad intrínseca de reacción $r = k(T) \cdot C_A \cdot C_B$ \[`mol/(m³·s)`\].
+    #[inline]
+    #[must_use]
+    pub fn reaction_rate(&self, ca: f64, cb: f64, temp_k: f64) -> f64 {
+        self.params.reaction_rate(ca, cb, temp_k)
     }
 }
 
