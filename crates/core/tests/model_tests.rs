@@ -589,3 +589,57 @@ fn test_pfr_celda_a_celda_vs_recurrencia_analitica() {
 fn params_k(p: &core::model::ReactorParams, t: f64) -> f64 {
     p.factor_preexponencial_k0 * (-p.energia_activacion_sobre_r / t).exp()
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Paso 12 — PFR vs. flujo pistón con cota 1.1 · E_N
+// ──────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_pfr_vs_flujo_piston_cota_discretizacion() {
+    use core::sim;
+    use core::types::{PFR_CELLS, PfrState};
+
+    let mut params = core::model::ReactorParams::reference();
+    params.entalpia_reaccion = 0.0;
+
+    let u = core::model::ReactorParams::default_reference_inputs();
+    let c0 = u.ca0; // 2000.0 mol/m³
+    let t_fixed = u.t0; // 300 K
+
+    let pfr_raw = core::model::PfrModel { params };
+    let model = IsothermalPfrModel { model: pfr_raw };
+
+    let x0 = PfrState {
+        cells: [State::new(c0, c0, t_fixed, t_fixed); PFR_CELLS],
+    };
+
+    let dt = 0.1_f64;
+    let steps = 20_000_usize; // 2000 s ≈ 20·tau
+    let mut x = x0;
+    for _ in 0..steps {
+        x = sim::rk4_step(&model, &x, &u, dt);
+    }
+
+    let c_salida = x.cells[PFR_CELLS - 1].ca;
+
+    let k = params_k(&model.model.params, t_fixed);
+    let tau = model.model.params.volumen_reactor / u.f;
+    let da = k * c0 * tau;
+
+    // Solución analítica continua de flujo pistón puro (segundo orden equimolar):
+    // C_piston = C0 / (1 + Da)
+    let c_piston = c0 / (1.0 + da);
+
+    // Cota teórica de error relativo de discretización en cascada de N tanques:
+    // E_N = [Da * ln(1 + Da)] / [N * (1 + Da)]
+    let n = PFR_CELLS as f64;
+    let e_n = (da * (1.0 + da).ln()) / (n * (1.0 + da));
+
+    let err_rel = (c_salida - c_piston).abs() / c_piston;
+
+    assert!(
+        err_rel < 1.1 * e_n,
+        "Error relativo ({err_rel:.4e}) superó la cota 1.1 * E_N ({:.4e})",
+        1.1 * e_n
+    );
+}
