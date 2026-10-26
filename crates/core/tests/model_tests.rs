@@ -295,3 +295,58 @@ fn test_batch_isothermal_equal_initial_concentrations() {
         "La concentración debió disminuir según la cinética"
     );
 }
+
+#[test]
+fn test_batch_isothermal_unequal_initial_concentrations() {
+    let fixed_t = 310.0;
+    let base_model = BatchModel::with_reference_params();
+    let k = base_model.reaction_rate_constant(fixed_t);
+    let model = IsothermalBatchModel {
+        model: base_model,
+        fixed_t,
+    };
+
+    let u = Inputs::new(0.0, 0.0, 0.0, 0.0, 0.0, 290.0);
+    let ca0 = 2000.0;
+    let cb0 = 1200.0;
+    let delta0 = cb0 - ca0; // -800.0 mol/m^3
+
+    let mut state = State::new(ca0, cb0, fixed_t, fixed_t);
+
+    let dt: f64 = 0.05;
+    let total_time: f64 = 60.0;
+    let steps = (total_time / dt).round() as usize;
+
+    let mut t = 0.0;
+    for _ in 0..steps {
+        state = sim::rk4_step(&model, &state, &u, dt);
+        t += dt;
+
+        // Solución analítica exacta de segundo orden para CA0 != CB0:
+        // ln((CB * CA0) / (CA * CB0)) = (CB0 - CA0) * k * t
+        let lhs = ((state.cb * ca0) / (state.ca * cb0)).ln();
+        let rhs = delta0 * k * t;
+
+        let abs_error = (lhs - rhs).abs();
+        assert!(
+            abs_error < 1e-6,
+            "Error en relación analítica ln((CB*CA0)/(CA*CB0)) en t={t} s: lhs={lhs}, rhs={rhs}, err={abs_error}"
+        );
+
+        // Además, el invariante CA - CB = CA0 - CB0 debe mantenerse exacto
+        assert!(
+            ((state.ca - state.cb) - (ca0 - cb0)).abs() < 1e-11,
+            "El invariante CA - CB debe conservarse"
+        );
+    }
+
+    // Comprobamos que hubo conversión apreciable
+    assert!(
+        state.ca < ca0 - 50.0,
+        "La concentración de A debe haber disminuido"
+    );
+    assert!(
+        state.cb < cb0 - 50.0,
+        "La concentración de B debe haber disminuido"
+    );
+}
