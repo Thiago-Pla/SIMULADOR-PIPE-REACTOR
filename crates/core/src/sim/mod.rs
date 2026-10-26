@@ -1,30 +1,52 @@
-use crate::traits::{Actuator, Dynamics, Sensor};
+pub mod adaptive;
+pub mod room;
+
+pub use adaptive::{MAX_SUBSTEPS, rk4_adaptive, rk4_step_doubling};
+pub use room::{RoomSimulator, SimulationCheckpoint};
+
+use crate::traits::{Actuator, Dynamics, Sensor, StateVector};
 use crate::types::{Inputs, State};
 
-/// Realiza un paso de integración numérica usando Runge-Kutta 4 (RK4).
-///
-/// Evalúa el campo vectorial en 4 etapas intermedias:
-/// - k1 = f(x_n, u)
-/// - k2 = f(x_n + 0.5 * dt * k1, u)
-/// - k3 = f(x_n + 0.5 * dt * k2, u)
-/// - k4 = f(x_n + dt * k3, u)
-///
-/// Retorna: x_{n+1} = x_n + (dt / 6) * (k1 + 2*k2 + 2*k3 + k4)
-pub fn rk4_step<D: Dynamics>(system: &D, x: &State, u: &Inputs, dt: f64) -> State {
+pub fn rk4_step<S: StateVector, D: Dynamics<S>>(system: &D, x: &S, u: &Inputs, dt: f64) -> S {
+    rk4_core(system, x, u, dt, false)
+}
+
+pub fn rk4_step_safe<S: StateVector, D: Dynamics<S>>(system: &D, x: &S, u: &Inputs, dt: f64) -> S {
+    rk4_core(system, x, u, dt, true)
+}
+
+fn rk4_core<S: StateVector, D: Dynamics<S>>(
+    system: &D,
+    x: &S,
+    u: &Inputs,
+    dt: f64,
+    clamp: bool,
+) -> S {
+    // x + h * k, opcionalmente proyectado al dominio físico
+    let stage = |k: &S, h: f64| -> S {
+        let mut s = x.add(&k.scale(h));
+        if clamp {
+            s.clamp_physical();
+        }
+        s
+    };
+
     let k1 = system.deriv(x, u);
-    let x_k2 = *x + k1 * (0.5 * dt);
+    let k2 = system.deriv(&stage(&k1, 0.5 * dt), u);
+    let k3 = system.deriv(&stage(&k2, 0.5 * dt), u);
+    let k4 = system.deriv(&stage(&k3, dt), u);
 
-    let k2 = system.deriv(&x_k2, u);
-    let x_k3 = *x + k2 * (0.5 * dt);
+    let weighted_deriv = k1
+        .add(&k2.scale(2.0))
+        .add(&k3.scale(2.0))
+        .add(&k4)
+        .scale(1.0 / 6.0);
 
-    let k3 = system.deriv(&x_k3, u);
-    let x_k4 = *x + k3 * dt;
-
-    let k4 = system.deriv(&x_k4, u);
-
-    // Suma ponderada Runge-Kutta
-    let weighted_deriv = (k1 + k2 * 2.0 + k3 * 2.0 + k4) * (1.0 / 6.0);
-    *x + weighted_deriv * dt
+    let mut next = x.add(&weighted_deriv.scale(dt));
+    if clamp {
+        next.clamp_physical();
+    }
+    next
 }
 
 pub struct Plant<D: Dynamics, A: Actuator, S: Sensor> {

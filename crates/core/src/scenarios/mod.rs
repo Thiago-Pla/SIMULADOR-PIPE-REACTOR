@@ -97,8 +97,9 @@ impl Escenario {
     pub fn regulatorio() -> Self {
         Self {
             tipo: TipoEscenario::Regulatorio,
-            descripcion: "Regulatorio: reactor en su punto nominal, para evaluar rechazo de perturbaciones"
-                .to_string(),
+            descripcion:
+                "Regulatorio: reactor en su punto nominal, para evaluar rechazo de perturbaciones"
+                    .to_string(),
             estado_inicial: State {
                 ca: 1000.0,
                 cb: 1000.0,
@@ -127,7 +128,7 @@ impl Perturbacion {
             _ => None,
         }
     }
- 
+
     pub fn aplicar(&self, inputs: &mut Inputs) {
         match self {
             Perturbacion::TemperaturaAlimentacion { delta_k } => inputs.t0 += delta_k,
