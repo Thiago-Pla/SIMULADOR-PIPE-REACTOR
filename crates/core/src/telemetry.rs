@@ -133,14 +133,9 @@ impl TelemetryLog {
         // Incrementa la época para invalidar consultas delta de la línea de tiempo anterior
         self.current_epoch = self.current_epoch.saturating_add(1);
 
-        // Elimina muestras posteriores a t_restored
-        while let Some(last) = self.buffer.back() {
-            if last.t_sim > t_restored {
-                self.buffer.pop_back();
-            } else {
-                break;
-            }
-        }
+        // Búsqueda binaria O(log N) del índice de corte y truncado directo
+        let keep_count = self.buffer.partition_point(|s| s.t_sim <= t_restored);
+        self.buffer.truncate(keep_count);
     }
 
     #[must_use]
