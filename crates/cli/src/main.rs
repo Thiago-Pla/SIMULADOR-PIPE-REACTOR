@@ -1,3 +1,4 @@
+use core::model::{CstrModel, ReactorParams};
 use core::sim::Plant;
 use core::traits::{Actuator, Dynamics, Sensor};
 use core::types::{Inputs, State};
@@ -73,23 +74,18 @@ fn run_step_response() {
     let total_time: f64 = 60.0;
     let steps = (total_time / dt).round() as usize;
 
+    let base_inputs = ReactorParams::default_reference_inputs();
+    // Condición inicial en torno al estado estacionario de referencia
     let initial_state = State {
-        ca: 10.0,
-        cb: 0.0,
-        t: 350.0,
-        tj: 300.0,
-    };
-    let base_inputs = Inputs {
-        f: 1.0,
-        ca0: 10.0,
-        cb0: 0.0,
-        t0: 350.0,
-        fj: 0.0,
-        tj0: 290.0,
+        ca: 1795.5,
+        cb: 1795.5,
+        t: 305.9,
+        tj: 297.8,
     };
 
+    let model = CstrModel::with_reference_params();
     let mut plant = Plant::new(
-        SyntheticHysteresisReactor,
+        model,
         FirstOrderValve::new(1.0, 0.05),
         BasicSensor,
         initial_state,

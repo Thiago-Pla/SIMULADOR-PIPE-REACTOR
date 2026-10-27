@@ -492,10 +492,6 @@ fn test_batch_phase_valid_transitions_and_rejections() {
     );
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Paso 11 — PFR celda a celda vs. recurrencia analítica (error relativo < 1e-6)
-// ──────────────────────────────────────────────────────────────────────────────
-
 /// Wrapper local que fuerza dT/dt = 0 y dTj/dt = 0 en cada celda del PFR,
 /// para validar la concentración contra la recurrencia analítica isotérmica
 /// sin modificar la API de producción de `PfrModel`.
@@ -590,10 +586,6 @@ fn params_k(p: &core::model::ReactorParams, t: f64) -> f64 {
     p.factor_preexponencial_k0 * (-p.energia_activacion_sobre_r / t).exp()
 }
 
-// ──────────────────────────────────────────────────────────────────────────────
-// Paso 12 — PFR vs. flujo pistón con cota 1.1 · E_N
-// ──────────────────────────────────────────────────────────────────────────────
-
 #[test]
 fn test_pfr_vs_flujo_piston_cota_discretizacion() {
     use core::sim;
@@ -643,10 +635,6 @@ fn test_pfr_vs_flujo_piston_cota_discretizacion() {
         1.1 * e_n
     );
 }
-
-// ──────────────────────────────────────────────────────────────────────────────
-// Paso 13 — Convergencia espacial N = 10, 20, 40 (recurrencia analítica pura)
-// ──────────────────────────────────────────────────────────────────────────────
 
 #[test]
 fn test_pfr_convergencia_espacial_orden_uno() {
