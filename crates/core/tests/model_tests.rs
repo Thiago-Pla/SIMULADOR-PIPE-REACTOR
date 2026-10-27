@@ -643,3 +643,53 @@ fn test_pfr_vs_flujo_piston_cota_discretizacion() {
         1.1 * e_n
     );
 }
+
+// ──────────────────────────────────────────────────────────────────────────────
+// Paso 13 — Convergencia espacial N = 10, 20, 40 (recurrencia analítica pura)
+// ──────────────────────────────────────────────────────────────────────────────
+
+#[test]
+fn test_pfr_convergencia_espacial_orden_uno() {
+    let u = core::model::ReactorParams::default_reference_inputs();
+    let params = core::model::ReactorParams::reference();
+    let c0 = u.ca0; // 2000.0 mol/m³
+    let t_fixed = u.t0; // 300 K
+
+    let k = params_k(&params, t_fixed);
+    let tau = params.volumen_reactor / u.f;
+    let k_tau = k * tau;
+    let da = k * c0 * tau;
+
+    // Concentración de salida continua del PFR ideal:
+    let c_piston = c0 / (1.0 + da);
+
+    // Salida para N celdas usando la función de recurrencia pfr_recurrence:
+    // alpha = k * (V/N) / F = k_tau / N
+    let outlet_for_n = |n: usize| -> f64 {
+        let alpha = k_tau / (n as f64);
+        let c = pfr_recurrence(c0, alpha, n);
+        c[n]
+    };
+
+    let c_10 = outlet_for_n(10);
+    let c_20 = outlet_for_n(20);
+    let c_40 = outlet_for_n(40);
+
+    let err_10 = (c_10 - c_piston).abs();
+    let err_20 = (c_20 - c_piston).abs();
+    let err_40 = (c_40 - c_piston).abs();
+
+    // Verificamos que el error se reduzca aproximadamente a la mitad al duplicar N:
+    // ratio = err(N) / err(2N) ≈ 2.0 (convergencia de orden 1)
+    let ratio_10_20 = err_10 / err_20;
+    let ratio_20_40 = err_20 / err_40;
+
+    assert!(
+        (ratio_10_20 - 2.0).abs() < 0.2,
+        "Ratio err_10/err_20={ratio_10_20:.3} se desvió del orden 1 esperado (~2.0)"
+    );
+    assert!(
+        (ratio_20_40 - 2.0).abs() < 0.2,
+        "Ratio err_20/err_40={ratio_20_40:.3} se desvió del orden 1 esperado (~2.0)"
+    );
+}
