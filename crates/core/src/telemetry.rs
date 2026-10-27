@@ -2,6 +2,8 @@
 
 use std::collections::VecDeque;
 
+use crate::types::BatchPhase;
+
 // Muestra puntual de telemetría registrada por el buffer.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TelemetrySample {
@@ -11,8 +13,12 @@ pub struct TelemetrySample {
     pub temp_real: f64,
     pub temp_medida: f64,
     pub ca: f64,
+    pub cb: f64,
+    pub tj: f64,
     pub salida_pid: f64,
     pub consigna: f64,
+    pub rigidez: bool,
+    pub fase_lote: Option<BatchPhase>,
 }
 
 // Datos sin secuencia requeridos para registrar una muestra.
@@ -22,8 +28,12 @@ pub struct TelemetryData {
     pub temp_real: f64,
     pub temp_medida: f64,
     pub ca: f64,
+    pub cb: f64,
+    pub tj: f64,
     pub salida_pid: f64,
     pub consigna: f64,
+    pub rigidez: bool,
+    pub fase_lote: Option<BatchPhase>,
 }
 
 #[derive(Debug, PartialEq, Eq, Clone, Copy)]
@@ -65,8 +75,12 @@ impl TelemetryLog {
             temp_real: data.temp_real,
             temp_medida: data.temp_medida,
             ca: data.ca,
+            cb: data.cb,
+            tj: data.tj,
             salida_pid: data.salida_pid,
             consigna: data.consigna,
+            rigidez: data.rigidez,
+            fase_lote: data.fase_lote,
         };
 
         self.next_seq_id = self.next_seq_id.saturating_add(1); // suma 1 al naterior seq_id y evita overflow con saturating_add(1)
@@ -166,8 +180,12 @@ mod test {
             temp_real: 350.0 + t_sim * 0.1,
             temp_medida: 350.2 + t_sim * 0.1,
             ca: 500.0 - t_sim * 0.5,
+            cb: 450.0 - t_sim * 0.5,
+            tj: 295.0,
             salida_pid: 45.0,
             consigna: 350.0,
+            rigidez: false,
+            fase_lote: None,
         }
     }
 
@@ -417,5 +435,26 @@ mod test {
         assert_eq!(log.len(), 100_000);
         assert_eq!(log.latest().unwrap().t_sim, 100_000.0);
         assert_eq!(log.current_epoch(), 2);
+    }
+
+    #[test]
+    fn test_telemetry_batch_phase_and_stiffness() {
+        let mut log = TelemetryLog::new(5);
+        let mut data = sample_data(1.0);
+        data.cb = 320.0;
+        data.tj = 290.0;
+        data.rigidez = true;
+        data.fase_lote = Some(BatchPhase::Reacting);
+
+        let s = log.push(data);
+        assert_eq!(s.cb, 320.0);
+        assert_eq!(s.tj, 290.0);
+        assert!(s.rigidez);
+        assert_eq!(s.fase_lote, Some(BatchPhase::Reacting));
+
+        let delta = log.get_since(0, 1).expect("Consulta delta");
+        assert_eq!(delta.len(), 1);
+        assert_eq!(delta[0].fase_lote, Some(BatchPhase::Reacting));
+        assert!(delta[0].rigidez);
     }
 }
