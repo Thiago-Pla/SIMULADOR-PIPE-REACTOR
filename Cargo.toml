@@ -2,7 +2,10 @@
 members = [
     "crates/core",
     "crates/cli",
-    "crates/common"
+    "crates/common",
+    "crates/room",
+    "crates/server",
+    "crates/web",
 ]
 resolver = "2"
 
