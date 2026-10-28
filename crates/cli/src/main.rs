@@ -1,7 +1,8 @@
 use core::model::{CstrModel, ReactorParams, find_steady_states};
+use core::pid::{ControllerType, LoopProcess, TuningRule, ZieglerNichols};
 use core::sim::Plant;
 use core::traits::{Actuator, Sensor};
-use core::types::State;
+use core::types::{Inputs, State};
 use std::env;
 
 /// Válvula lineal de primer orden
@@ -36,6 +37,53 @@ struct BasicSensor;
 impl Sensor for BasicSensor {
     fn measure(&mut self, truth: f64, _dt: f64) -> f64 {
         truth
+    }
+}
+
+/// Proceso de lazo cerrado que adapta la `Plant` del `CstrModel` a la interfaz `LoopProcess`.
+///
+/// Dado que el reactor es refrigerado por camisa, un incremento de la apertura de válvula
+/// disminuye la temperatura (acción de enfriamiento). Para sintonizar con la convención estándar
+/// del relé de Åström-Hägglund (donde un comando positivo busca calentar y uno negativo enfriar),
+/// el comando a la válvula se calcula como acción directa: `valve_cmd = 2 * u_bias - u_relay`.
+struct CstrPlantProcess {
+    plant: Plant<CstrModel, FirstOrderValve, BasicSensor>,
+    u_bias: f64,
+    initial_state: State,
+    initial_inputs: Inputs,
+}
+
+impl CstrPlantProcess {
+    fn new(
+        model: CstrModel,
+        valve: FirstOrderValve,
+        sensor: BasicSensor,
+        initial_state: State,
+        initial_inputs: Inputs,
+        u_bias: f64,
+    ) -> Self {
+        let plant = Plant::new(model, valve, sensor, initial_state, initial_inputs);
+        Self {
+            plant,
+            u_bias,
+            initial_state,
+            initial_inputs,
+        }
+    }
+}
+
+impl LoopProcess for CstrPlantProcess {
+    fn step(&mut self, u_relay: f64, dt: f64) -> f64 {
+        // Enfriamiento: cuando el relé pide calentar (u_relay > u_bias) cerramos la válvula;
+        // cuando pide enfriar (u_relay < u_bias) abrimos la válvula.
+        let valve_cmd = 2.0 * self.u_bias - u_relay;
+        self.plant.step(valve_cmd, dt)
+    }
+
+    fn reset(&mut self) {
+        self.plant.state = self.initial_state;
+        self.plant.inputs = self.initial_inputs;
+        self.plant.valve = FirstOrderValve::new(1.0, 0.05);
     }
 }
 
@@ -163,6 +211,235 @@ fn run_hysteresis_sweep() {
     }
 }
 
+fn run_ziegler_tuning() {
+    let model = CstrModel::with_reference_params();
+    let base_inputs = ReactorParams::default_reference_inputs();
+    let u_bias = 10.0; // 10 % de apertura nominal (fj = 0.005 m^3/s)
+
+    // Condición inicial en torno al estado estacionario de referencia
+    let initial_state = State {
+        ca: 1795.5,
+        cb: 1795.5,
+        t: 305.89,
+        tj: 297.77,
+    };
+
+    let mut process = CstrPlantProcess::new(
+        model,
+        FirstOrderValve::new(1.0, 0.05),
+        BasicSensor,
+        initial_state,
+        base_inputs,
+        u_bias,
+    );
+
+    let sp = initial_state.t;
+    let relay_amplitude = 3.0; // % variación de la válvula: [7%, 13%]
+    let dt = 0.1;
+    let max_time = 300.0;
+
+    println!("==========================================================================");
+    println!(" Sintonización Ziegler-Nichols (Método del Relé de Åström-Hägglund)      ");
+    println!("==========================================================================");
+    println!("Punto de consigna (SP):       {:.2} K", sp);
+    println!(
+        "Apertura de polarización:     {:.1} % (fj = {:.5} m³/s)",
+        u_bias, base_inputs.fj
+    );
+    println!("Amplitud del relé (d):        ±{:.1} %", relay_amplitude);
+    println!("Paso de simulación (dt):      {:.2} s", dt);
+    println!("--------------------------------------------------------------------------");
+
+    match ZieglerNichols::find_ku_pu_relay(&mut process, sp, u_bias, relay_amplitude, dt, max_time)
+    {
+        Ok(critical) => {
+            println!("Parámetros críticos identificados:");
+            println!("  Ganancia última (Ku):       {:.2} %/K", critical.ku);
+            println!("  Período último (Pu):        {:.2} s", critical.pu);
+            println!("--------------------------------------------------------------------------");
+            println!("Reglas de sintonía recomendadas:");
+            println!("Regla               | Tipo |   Kp (%/K)   |    Ti (s)    |    Td (s)");
+            println!("--------------------+------+--------------+--------------+-------------");
+
+            let rules = [
+                (
+                    TuningRule::ClassicZieglerNichols,
+                    ControllerType::P,
+                    "ZN Clásico",
+                ),
+                (
+                    TuningRule::ClassicZieglerNichols,
+                    ControllerType::PI,
+                    "ZN Clásico",
+                ),
+                (
+                    TuningRule::ClassicZieglerNichols,
+                    ControllerType::PID,
+                    "ZN Clásico",
+                ),
+                (
+                    TuningRule::TyreusLuyben,
+                    ControllerType::PI,
+                    "Tyreus-Luyben",
+                ),
+                (
+                    TuningRule::TyreusLuyben,
+                    ControllerType::PID,
+                    "Tyreus-Luyben",
+                ),
+                (
+                    TuningRule::NoOvershoot,
+                    ControllerType::PID,
+                    "Sin sobrepaso",
+                ),
+                (
+                    TuningRule::PessenIntegral,
+                    ControllerType::PID,
+                    "Pessen Integral",
+                ),
+            ];
+
+            for (rule, ctype, name) in rules {
+                if let Ok(cfg) = ZieglerNichols::calculate_tuning(critical, rule, ctype) {
+                    let ti_str = if cfg.ti.is_infinite() {
+                        "     ∞    ".to_string()
+                    } else {
+                        format!("{:10.2}", cfg.ti)
+                    };
+                    let type_str = match ctype {
+                        ControllerType::P => "P  ",
+                        ControllerType::PI => "PI ",
+                        ControllerType::PID => "PID",
+                    };
+                    println!(
+                        "{:19} | {}  | {:12.2} | {} | {:11.2}",
+                        name, type_str, cfg.kp, ti_str, cfg.td
+                    );
+                }
+            }
+            println!("==========================================================================");
+        }
+        Err(e) => {
+            eprintln!("Error al determinar parámetros críticos: {:?}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
+fn run_ziegler_tuning() {
+    let model = CstrModel::with_reference_params();
+    let base_inputs = ReactorParams::default_reference_inputs();
+    let u_bias = 10.0; // 10 % de apertura nominal (fj = 0.005 m^3/s)
+
+    // Condición inicial en torno al estado estacionario de referencia
+    let initial_state = State {
+        ca: 1795.5,
+        cb: 1795.5,
+        t: 305.89,
+        tj: 297.77,
+    };
+
+    let mut process = CstrPlantProcess::new(
+        model,
+        FirstOrderValve::new(1.0, 0.05),
+        BasicSensor,
+        initial_state,
+        base_inputs,
+        u_bias,
+    );
+
+    let sp = initial_state.t;
+    let relay_amplitude = 3.0; // % variación de la válvula: [7%, 13%]
+    let dt = 0.1;
+    let max_time = 300.0;
+
+    println!("==========================================================================");
+    println!(" Sintonización Ziegler-Nichols (Método del Relé de Åström-Hägglund)      ");
+    println!("==========================================================================");
+    println!("Punto de consigna (SP):       {:.2} K", sp);
+    println!(
+        "Apertura de polarización:     {:.1} % (fj = {:.5} m³/s)",
+        u_bias, base_inputs.fj
+    );
+    println!("Amplitud del relé (d):        ±{:.1} %", relay_amplitude);
+    println!("Paso de simulación (dt):      {:.2} s", dt);
+    println!("--------------------------------------------------------------------------");
+
+    match ZieglerNichols::find_ku_pu_relay(&mut process, sp, u_bias, relay_amplitude, dt, max_time) {
+        Ok(critical) => {
+            println!("Parámetros críticos identificados:");
+            println!("  Ganancia última (Ku):       {:.2} %/K", critical.ku);
+            println!("  Período último (Pu):        {:.2} s", critical.pu);
+            println!("--------------------------------------------------------------------------");
+            println!("Reglas de sintonía recomendadas:");
+            println!("Regla               | Tipo |   Kp (%/K)   |    Ti (s)    |    Td (s)");
+            println!("--------------------+------+--------------+--------------+-------------");
+
+            let rules = [
+                (
+                    TuningRule::ClassicZieglerNichols,
+                    ControllerType::P,
+                    "ZN Clásico",
+                ),
+                (
+                    TuningRule::ClassicZieglerNichols,
+                    ControllerType::PI,
+                    "ZN Clásico",
+                ),
+                (
+                    TuningRule::ClassicZieglerNichols,
+                    ControllerType::PID,
+                    "ZN Clásico",
+                ),
+                (
+                    TuningRule::TyreusLuyben,
+                    ControllerType::PI,
+                    "Tyreus-Luyben",
+                ),
+                (
+                    TuningRule::TyreusLuyben,
+                    ControllerType::PID,
+                    "Tyreus-Luyben",
+                ),
+                (
+                    TuningRule::NoOvershoot,
+                    ControllerType::PID,
+                    "Sin sobrepaso",
+                ),
+                (
+                    TuningRule::PessenIntegral,
+                    ControllerType::PID,
+                    "Pessen Integral",
+                ),
+            ];
+
+            for (rule, ctype, name) in rules {
+                if let Ok(cfg) = ZieglerNichols::calculate_tuning(critical, rule, ctype) {
+                    let ti_str = if cfg.ti.is_infinite() {
+                        "     ∞    ".to_string()
+                    } else {
+                        format!("{:10.2}", cfg.ti)
+                    };
+                    let type_str = match ctype {
+                        ControllerType::P => "P  ",
+                        ControllerType::PI => "PI ",
+                        ControllerType::PID => "PID",
+                    };
+                    println!(
+                        "{:19} | {}  | {:12.2} | {} | {:11.2}",
+                        name, type_str, cfg.kp, ti_str, cfg.td
+                    );
+                }
+            }
+            println!("==========================================================================");
+        }
+        Err(e) => {
+            eprintln!("Error al determinar parámetros críticos: {:?}", e);
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     let mode = args.get(1).map(|s| s.as_str()).unwrap_or("step");
@@ -170,9 +447,10 @@ fn main() {
     match mode {
         "hysteresis" => run_hysteresis_sweep(),
         "step" => run_step_response(),
+        "ziegler" => run_ziegler_tuning(),
         _ => {
             eprintln!(
-                "Modo no reconocido: '{}'. Modos válidos: 'step', 'hysteresis'",
+                "Modo no reconocido: '{}'. Modos válidos: 'step', 'hysteresis', 'ziegler'",
                 mode
             );
             std::process::exit(1);
