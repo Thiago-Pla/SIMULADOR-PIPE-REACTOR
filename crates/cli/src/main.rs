@@ -1,38 +1,8 @@
-use core::model::{CstrModel, ReactorParams};
+use core::model::{CstrModel, ReactorParams, find_steady_states};
 use core::sim::Plant;
-use core::traits::{Actuator, Dynamics, Sensor};
-use core::types::{Inputs, State};
+use core::traits::{Actuator, Sensor};
+use core::types::State;
 use std::env;
-
-/// Modelo dinámico sintético no lineal con comportamiento tipo S-curve (Semana 2).
-/// Contiene una fuente de generación de calor fuertemente no lineal (Arrhenius simplificada)
-/// y un término de remoción de calor por camisa para exhibir biestabilidad/histéresis[cite: 1, 4].
-struct SyntheticHysteresisReactor;
-
-impl Dynamics for SyntheticHysteresisReactor {
-    fn deriv(&self, x: &State, u: &Inputs) -> State {
-        // Tasa no lineal inspirada en Arrhenius: f(T) = k0 * exp(-E / T)
-        let rate = 5.0 * (-120.0 / (x.t + 1e-3)).exp() * x.ca;
-
-        let d_ca = (u.ca0 - x.ca) * 0.1 - rate;
-        let d_cb = (u.cb0 - x.cb) * 0.1 + rate;
-
-        // Balance de energía: calor de reacción - enfriamiento por refrigerante fj
-        let heat_reaction = 80.0 * rate;
-        let heat_removal = (1.5 + 15.0 * u.fj) * (x.t - u.tj0);
-        let heat_convection = 0.1 * (u.t0 - x.t);
-
-        let d_t = heat_convection + heat_reaction - heat_removal;
-        let d_tj = (u.tj0 - x.tj) * 0.2 + 0.05 * (x.t - x.tj);
-
-        State {
-            ca: d_ca,
-            cb: d_cb,
-            t: d_t,
-            tj: d_tj,
-        }
-    }
-}
 
 /// Válvula lineal de primer orden
 struct FirstOrderValve {
@@ -110,29 +80,54 @@ fn run_step_response() {
 }
 
 fn run_hysteresis_sweep() {
+    let model = CstrModel::with_reference_params();
+
+    // Tabla analítica de estados estacionarios y multiplicidad
+    println!("# ==========================================================================");
+    println!("# Análisis analítico de estados estacionarios y multiplicidad (Van Heerden)");
+    println!("# cmd_pct | fj (m^3/s) | N_ss | T_ss (K)               | CA_ss (mol/m^3)");
+    println!("# --------+------------+------+------------------------+--------------------");
+    for &pct in &[0.0, 5.0, 10.0, 15.0, 20.0, 50.0, 100.0] {
+        let mut u_test = ReactorParams::default_reference_inputs();
+        u_test.fj = (pct / 100.0) * 0.05;
+        let ss = find_steady_states(&model, &u_test);
+        let temps = ss
+            .iter()
+            .map(|s| format!("{:.1}", s.t))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let cas = ss
+            .iter()
+            .map(|s| format!("{:.1}", s.ca))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!(
+            "# {:6.1}% | {:10.5} | {:4} | {:22} | {}",
+            pct,
+            u_test.fj,
+            ss.len(),
+            temps,
+            cas
+        );
+    }
+    println!("# ==========================================================================");
+
     let dt: f64 = 0.1;
-    // Rampa muy lenta para emular evolución cuasiestacionaria
-    // 0% -> 100% en 100 segundos y 100% -> 0% en otros 100 segundos
-    let sweep_duration: f64 = 100.0;
+    let sweep_duration: f64 = 500.0;
     let steps_per_ramp = (sweep_duration / dt).round() as usize;
 
-    let initial_state = State {
-        ca: 10.0,
-        cb: 0.0,
-        t: 370.0,
-        tj: 300.0,
-    };
-    let base_inputs = Inputs {
-        f: 1.0,
-        ca0: 10.0,
-        cb0: 0.0,
-        t0: 350.0,
-        fj: 0.0,
-        tj0: 290.0,
-    };
+    let mut base_inputs = ReactorParams::default_reference_inputs();
+    base_inputs.fj = 0.0;
+    let initial_steady = find_steady_states(&model, &base_inputs);
+    let initial_state = initial_steady.first().copied().unwrap_or(State {
+        ca: 20.3,
+        cb: 20.3,
+        t: 387.4,
+        tj: 387.4,
+    });
 
     let mut plant = Plant::new(
-        SyntheticHysteresisReactor,
+        model,
         FirstOrderValve::new(0.5, 0.05),
         BasicSensor,
         initial_state,
@@ -141,12 +136,12 @@ fn run_hysteresis_sweep() {
 
     println!("direction,valve_cmd_pct,ca,temp_k,measured_pv");
 
-    // 1. Rampa ascendente: apertura de 0% a 100%[cite: 2]
+    // 1. Rampa ascendente: apertura de 0% a 100%
     for i in 0..=steps_per_ramp {
         let cmd = (i as f64 / steps_per_ramp as f64) * 100.0;
         let measured_pv = plant.step(cmd, dt);
 
-        if i % 20 == 0 {
+        if i % 50 == 0 {
             println!(
                 "ramp_up,{:.2},{:.4},{:.2},{:.2}",
                 cmd, plant.state.ca, plant.state.t, measured_pv
@@ -154,12 +149,12 @@ fn run_hysteresis_sweep() {
         }
     }
 
-    // 2. Rampa descendente: cierre de 100% a 0%[cite: 2]
+    // 2. Rampa descendente: cierre de 100% a 0%
     for i in (0..=steps_per_ramp).rev() {
         let cmd = (i as f64 / steps_per_ramp as f64) * 100.0;
         let measured_pv = plant.step(cmd, dt);
 
-        if i % 20 == 0 {
+        if i % 50 == 0 {
             println!(
                 "ramp_down,{:.2},{:.4},{:.2},{:.2}",
                 cmd, plant.state.ca, plant.state.t, measured_pv
