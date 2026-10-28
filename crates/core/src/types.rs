@@ -188,6 +188,55 @@ pub enum BatchOp {
     StartReaction,
     Drain,
 }
+
+/// Error retornado ante una transición inválida de la máquina de estados del lote (Batch).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct InvalidBatchTransition {
+    pub current: BatchPhase,
+    pub op: BatchOp,
+}
+
+impl std::fmt::Display for InvalidBatchTransition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Operación {:?} inválida en la fase actual {:?}",
+            self.op, self.current
+        )
+    }
+}
+
+impl std::error::Error for InvalidBatchTransition {}
+
+impl BatchPhase {
+    /// Aplica una operación del lote según la máquina de estados estricta:
+    /// - Idle --Charge--> Charging
+    /// - Charging --StartReaction--> Reacting
+    /// - Reacting --Drain--> Draining
+    /// - Draining --Charge--> Charging
+    ///
+    /// Cualquier otra combinación retorna `Err(InvalidBatchTransition)` sin panics.
+    pub fn apply_op(self, op: BatchOp) -> Result<Self, InvalidBatchTransition> {
+        match (self, op) {
+            (Self::Idle, BatchOp::Charge) => Ok(Self::Charging),
+            (Self::Charging, BatchOp::StartReaction) => Ok(Self::Reacting),
+            (Self::Reacting, BatchOp::Drain) => Ok(Self::Draining),
+            (Self::Draining, BatchOp::Charge) => Ok(Self::Charging),
+            _ => Err(InvalidBatchTransition { current: self, op }),
+        }
+    }
+
+    /// Retorna a `Idle` al finalizar la descarga completa del tanque.
+    pub const fn finish_drain(self) -> Result<Self, InvalidBatchTransition> {
+        match self {
+            Self::Draining => Ok(Self::Idle),
+            _ => Err(InvalidBatchTransition {
+                current: self,
+                op: BatchOp::Drain,
+            }),
+        }
+    }
+}
 /// Resultado de un paso de integración con control de error.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StepResult<S: StateVector> {
