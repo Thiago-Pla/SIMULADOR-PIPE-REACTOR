@@ -7,7 +7,7 @@ pub mod telemetry;
 pub mod traits;
 pub mod types;
 
-pub use model::{CstrModel, ReactorParams};
+pub use model::{BatchModel, CstrModel, PfrModel, ReactorParams};
 pub use pid::{PidConfig, PidController, PidError, PidState, ZieglerNichols};
 pub use scenarios::{Escenario, Perturbacion, TipoEscenario};
 pub use sim::{
