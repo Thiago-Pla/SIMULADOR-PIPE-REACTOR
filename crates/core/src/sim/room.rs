@@ -219,6 +219,10 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     pub fn set_jacket_inlet_temp(&mut self, tj0: f64) {
         self.inputs.tj0 = tj0;
     }
+
+    pub fn pid(&self) -> &PidController {
+        &self.pid
+    }
 }
 
 #[cfg(test)]

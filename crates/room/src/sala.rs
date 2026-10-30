@@ -1,12 +1,15 @@
 //! Modulo de gestion y estado de sala para el simulador.
 
-use common::protocol::dto::{ActiveUserDto, CreateRoomRequest, ReactorType, SimSpeed};
+use common::protocol::dto::{
+    ActiveUserDto, BatchPhaseDto, CreateRoomRequest, JoinRoomRequest, JoinRoomResponse,
+    ReactorType, RoomSnapshot, SimSpeed, TelemetrySample,
+};
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
-use simulator_core::pid::PidConfig;
+use simulator_core::pid::{ControlMode, PidConfig};
 use simulator_core::sim::RoomSimulator;
 use simulator_core::telemetry::TelemetryLog;
-use simulator_core::types::{BatchPhase, PFR_CELLS, PfrState, ReactorKind, State};
+use simulator_core::types::{BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
 
 pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
 
@@ -202,6 +205,54 @@ impl RoomReactor {
             _ => None,
         }
     }
+
+    pub fn inputs(&self) -> &Inputs {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.inputs(),
+            RoomReactor::Batch { simulator, .. } => simulator.inputs(),
+            RoomReactor::Pfr { simulator } => simulator.inputs(),
+        }
+    }
+
+    pub fn pid_params(&self) -> (f64, f64, f64) {
+        let pid = match self {
+            RoomReactor::Cstr { simulator } => simulator.pid(),
+            RoomReactor::Batch { simulator, .. } => simulator.pid(),
+            RoomReactor::Pfr { simulator } => simulator.pid(),
+        };
+        let cfg = pid.config();
+        (cfg.kp, cfg.ti, cfg.td)
+    }
+
+    pub fn is_pid_auto(&self) -> bool {
+        let pid = match self {
+            RoomReactor::Cstr { simulator } => simulator.pid(),
+            RoomReactor::Batch { simulator, .. } => simulator.pid(),
+            RoomReactor::Pfr { simulator } => simulator.pid(),
+        };
+        pid.mode() == ControlMode::Auto
+    }
+
+    pub fn axial_profiles(&self) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        match self {
+            RoomReactor::Pfr { simulator } => {
+                let cells = &simulator.state().cells;
+                let ca = cells.iter().map(|c| c.ca).collect();
+                let t = cells.iter().map(|c| c.t).collect();
+                (Some(ca), Some(t))
+            }
+            _ => (None, None),
+        }
+    }
+}
+
+fn to_batch_phase_dto(phase: BatchPhase) -> BatchPhaseDto {
+    match phase {
+        BatchPhase::Idle => BatchPhaseDto::Idle,
+        BatchPhase::Charging => BatchPhaseDto::Charging,
+        BatchPhase::Reacting => BatchPhaseDto::Reacting,
+        BatchPhase::Draining => BatchPhaseDto::Draining,
+    }
 }
 
 pub struct Sala {
@@ -229,11 +280,94 @@ impl Sala {
             rewound_to_sim_time_s: None,
         }
     }
+
+    /// Genera una foto completa del estado actual de la sala.
+    pub fn snapshot(&self) -> RoomSnapshot {
+        let (kp, ti, td) = self.reactor.pid_params();
+        let inputs = self.reactor.inputs();
+        let (axial_ca, axial_t) = self.reactor.axial_profiles();
+
+        let latest_sample = if let Some(sample) = self.log.latest() {
+            TelemetrySample {
+                seq_id: sample.seq_id,
+                epoch: sample.epoch,
+                sim_time_s: sample.t_sim,
+                ca: sample.ca,
+                cb: sample.cb,
+                t_real: sample.temp_real,
+                t_measured: sample.temp_medida,
+                tj: sample.tj,
+                valve_cmd_pct: sample.salida_pid,
+                pid_sp: sample.consigna,
+                stiffness_warning: sample.rigidez,
+                batch_phase: sample.fase_lote.map(to_batch_phase_dto),
+                axial_ca,
+                axial_t,
+            }
+        } else {
+            TelemetrySample {
+                seq_id: 0,
+                epoch: self.log.current_epoch(),
+                sim_time_s: self.reactor.simulation_time_seconds(),
+                ca: self.reactor.ca_concentration(),
+                cb: self.reactor.cb_concentration(),
+                t_real: self.reactor.real_temperature_k(),
+                t_measured: self.reactor.measured_temperature_k(),
+                tj: self.reactor.jacket_temperature_k(),
+                valve_cmd_pct: self.reactor.valve_opening_percent(),
+                pid_sp: self.reactor.pid_setpoint_k(),
+                stiffness_warning: self.reactor.has_numerical_stiffness_warning(),
+                batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
+                axial_ca,
+                axial_t,
+            }
+        };
+
+        RoomSnapshot {
+            room_id: self.room_id.clone(),
+            reactor_type: self.reactor_type,
+            batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
+            epoch: self.log.current_epoch(),
+            latest_seq_id: latest_sample.seq_id,
+            sim_time_s: self.reactor.simulation_time_seconds(),
+            speed: self.speed,
+            pid_auto: self.reactor.is_pid_auto(),
+            pid_sp_k: self.reactor.pid_setpoint_k(),
+            kp,
+            ti,
+            td,
+            f: inputs.f,
+            ca0: inputs.ca0,
+            cb0: inputs.cb0,
+            t0: inputs.t0,
+            tj0: inputs.tj0,
+            latest_sample,
+            active_users: self.users.clone(),
+        }
+    }
+
+    /// Registra un usuario en la sala y devuelve la foto inicial del estado.
+    pub fn join(&mut self, req: JoinRoomRequest) -> JoinRoomResponse {
+        if let Some(user) = self.users.iter_mut().find(|u| u.user_name == req.user_name) {
+            user.role = req.role;
+        } else {
+            self.users.push(ActiveUserDto {
+                user_name: req.user_name,
+                role: req.role,
+                last_control: None,
+            });
+        }
+
+        JoinRoomResponse {
+            snapshot: self.snapshot(),
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use common::protocol::dto::Role;
 
     #[test]
     fn test_cstr_room_creation() {
@@ -271,5 +405,48 @@ mod tests {
         let sala = Sala::new("sala-pfr".to_string(), req);
         assert_eq!(sala.reactor_type, ReactorType::Pfr);
         assert_eq!(sala.reactor.current_batch_phase(), None);
+    }
+
+    #[test]
+    fn test_user_join_and_snapshot_generation() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 777,
+        };
+        let mut sala = Sala::new("sala-test".to_string(), req);
+
+        // Snapshot inicial con valores por defecto del reactor y seq_id = 0
+        let snap0 = sala.snapshot();
+        assert_eq!(snap0.latest_seq_id, 0);
+        assert_eq!(snap0.epoch, 1);
+        assert_eq!(snap0.sim_time_s, 0.0);
+        assert_eq!(snap0.latest_sample.seq_id, 0);
+        assert_eq!(snap0.latest_sample.t_real, 310.0);
+        assert!(snap0.latest_sample.axial_ca.is_none());
+        assert!(snap0.active_users.is_empty());
+
+        // Primer usuario se une
+        let join_res = sala.join(JoinRoomRequest {
+            user_name: "alumno_1".to_string(),
+            role: Role::Student,
+        });
+        assert_eq!(join_res.snapshot.active_users.len(), 1);
+        assert_eq!(join_res.snapshot.active_users[0].user_name, "alumno_1");
+        assert_eq!(join_res.snapshot.active_users[0].role, Role::Student);
+
+        // Mismo usuario se vuelve a unir con rol actualizado (no duplica)
+        let join_res2 = sala.join(JoinRoomRequest {
+            user_name: "alumno_1".to_string(),
+            role: Role::Teacher,
+        });
+        assert_eq!(join_res2.snapshot.active_users.len(), 1);
+        assert_eq!(join_res2.snapshot.active_users[0].role, Role::Teacher);
+
+        // Segundo usuario se une
+        let join_res3 = sala.join(JoinRoomRequest {
+            user_name: "alumno_2".to_string(),
+            role: Role::Student,
+        });
+        assert_eq!(join_res3.snapshot.active_users.len(), 2);
     }
 }
