@@ -163,6 +163,11 @@ impl TelemetryLog {
     pub fn is_empty(&self) -> bool {
         self.buffer.is_empty()
     }
+
+    #[must_use]
+    pub fn all_samples(&self) -> Vec<TelemetrySample> {
+        self.buffer.iter().cloned().collect()
+    }
 }
 
 #[cfg(test)]
