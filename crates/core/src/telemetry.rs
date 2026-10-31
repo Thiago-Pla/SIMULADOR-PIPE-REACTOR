@@ -163,6 +163,13 @@ impl TelemetryLog {
     pub fn is_empty(&self) -> bool {
         self.buffer.is_empty()
     }
+
+    /// Retorna una copia de todas las muestras actualmente contenidas en el buffer,
+    /// ordenadas cronológicamente de la más antigua a la más nueva.
+    #[must_use]
+    pub fn all_samples(&self) -> Vec<TelemetrySample> {
+        self.buffer.iter().cloned().collect()
+    }
 }
 
 #[cfg(test)]
@@ -451,5 +458,19 @@ mod test {
         assert_eq!(delta.len(), 1);
         assert_eq!(delta[0].fase_lote, Some(BatchPhase::Reacting));
         assert!(delta[0].rigidez);
+    }
+
+    #[test]
+    fn test_all_samples_returns_complete_ordered_history() {
+        let mut log = TelemetryLog::new(3);
+        log.push(sample_data(0.0));
+        log.push(sample_data(0.1));
+        log.push(sample_data(0.2));
+
+        let samples = log.all_samples();
+        assert_eq!(samples.len(), 3);
+        assert_eq!(samples[0].seq_id, 1);
+        assert_eq!(samples[1].seq_id, 2);
+        assert_eq!(samples[2].seq_id, 3);
     }
 }
