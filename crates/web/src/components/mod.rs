@@ -1,5 +1,3 @@
-//! Componentes de la interfaz de usuario en Yew/WASM.
-
 pub mod batch_panel;
 pub mod detail_card;
 pub mod export_btn;
