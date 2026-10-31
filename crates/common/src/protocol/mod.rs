@@ -83,6 +83,10 @@ mod tests {
             CommandPayload::Rewind {
                 target_sim_time_s: 15.0,
             },
+            CommandPayload::ApplyScenario {
+                scenario: ScenarioKind::Startup,
+                client_seq: 6,
+            },
         ];
 
         for cmd in commands {

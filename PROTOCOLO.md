@@ -239,6 +239,16 @@ Alineado con `core::pid::PidConfig`:
 }
 ```
 
+#### 8. Aplicación de escenario didáctico (`apply_scenario`):
+```json
+{
+  "command": "apply_scenario",
+  "scenario": "arranque",
+  "client_seq": 106
+}
+```
+* Variantes de `scenario`: `"arranque"`, `"servo"`, `"regulatorio"`.
+
 ---
 
 ### 3.5. Operaciones de Reactor Batch (`POST /api/rooms/{id}/batch_op`)

@@ -28,6 +28,7 @@ pub enum Perturbacion {
     TemperaturaAlimentacion { delta_k: f64 },
     CaudalAlimentacion { factor: f64 },
     ConcentracionAlimentacion { factor: f64 },
+    TemperaturaRefrigerante { delta_tj0_k: f64 },
 }
 
 const F_NOMINAL: f64 = 0.01;
@@ -125,6 +126,9 @@ impl Perturbacion {
             "F_plus_20" => Some(Perturbacion::CaudalAlimentacion { factor: 1.20 }),
             "CA0_minus_10" => Some(Perturbacion::ConcentracionAlimentacion { factor: 0.90 }),
             "CA0_plus_10" => Some(Perturbacion::ConcentracionAlimentacion { factor: 1.10 }),
+            "Tj0_plus_8" | "delta_tj0" => {
+                Some(Perturbacion::TemperaturaRefrigerante { delta_tj0_k: 8.0 })
+            }
             _ => None,
         }
     }
@@ -136,6 +140,9 @@ impl Perturbacion {
             Perturbacion::ConcentracionAlimentacion { factor } => {
                 inputs.ca0 *= factor;
                 inputs.cb0 *= factor;
+            }
+            Perturbacion::TemperaturaRefrigerante { delta_tj0_k } => {
+                inputs.tj0 = (inputs.tj0 + delta_tj0_k).max(1.0);
             }
         }
     }
@@ -213,6 +220,8 @@ mod test {
         assert!(Perturbacion::buscar_por_nombre("T0_plus_10").is_some());
         assert!(Perturbacion::buscar_por_nombre("F_plus_20").is_some());
         assert!(Perturbacion::buscar_por_nombre("CA0_plus_10").is_some());
+        assert!(Perturbacion::buscar_por_nombre("Tj0_plus_8").is_some());
+        assert!(Perturbacion::buscar_por_nombre("delta_tj0").is_some());
         assert!(Perturbacion::buscar_por_nombre("perturbacion_inexistente").is_none());
     }
 
@@ -247,5 +256,17 @@ mod test {
 
         assert!((inputs.ca0 - 2200.0).abs() < 1e-9, "CA0 debió subir un 10%");
         assert!((inputs.cb0 - 2200.0).abs() < 1e-9, "CB0 debió subir un 10%");
+    }
+
+    #[test]
+    fn test_aplicar_perturbacion_temperatura_refrigerante_tj0() {
+        let mut inputs = Inputs::new(0.01, 2000.0, 2000.0, 300.0, 0.005, 290.0);
+        let pert = Perturbacion::TemperaturaRefrigerante { delta_tj0_k: 8.0 };
+        pert.aplicar(&mut inputs);
+
+        assert_eq!(inputs.tj0, 298.0, "Tj0 debió incrementarse en 8 K");
+        assert_eq!(inputs.t0, 300.0, "T0 no debió cambiar");
+        assert_eq!(inputs.f, 0.01, "F no debió cambiar");
+        assert_eq!(inputs.ca0, 2000.0, "CA0 no debió cambiar");
     }
 }

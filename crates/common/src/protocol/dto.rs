@@ -188,6 +188,42 @@ impl FromJson for BatchOpDto {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScenarioKind {
+    Startup,
+    Servo,
+    Regulatory,
+}
+
+impl ToJson for ScenarioKind {
+    fn to_json(&self) -> Json {
+        match self {
+            ScenarioKind::Startup => Json::string("arranque"),
+            ScenarioKind::Servo => Json::string("servo"),
+            ScenarioKind::Regulatory => Json::string("regulatorio"),
+        }
+    }
+}
+
+impl FromJson for ScenarioKind {
+    fn from_json(json: &Json) -> Result<Self, ProtocolError> {
+        match json {
+            Json::Str(s) => match s.as_str() {
+                "arranque" | "startup" => Ok(ScenarioKind::Startup),
+                "servo" => Ok(ScenarioKind::Servo),
+                "regulatorio" | "regulatory" => Ok(ScenarioKind::Regulatory),
+                other => Err(ProtocolError::InvalidValue(format!(
+                    "Escenario desconocido: '{}'",
+                    other
+                ))),
+            },
+            _ => Err(ProtocolError::InvalidFieldType(
+                "Se esperaba un string para scenario".to_string(),
+            )),
+        }
+    }
+}
+
 use crate::protocol::helpers::{as_object, field, get_bool, get_f64, get_str, get_u64};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -354,6 +390,10 @@ pub enum CommandPayload {
     Rewind {
         target_sim_time_s: f64,
     },
+    ApplyScenario {
+        scenario: ScenarioKind,
+        client_seq: u64,
+    },
 }
 
 impl ToJson for CommandPayload {
@@ -419,6 +459,14 @@ impl ToJson for CommandPayload {
                     Json::from_f64(*target_sim_time_s),
                 ),
             ]),
+            CommandPayload::ApplyScenario {
+                scenario,
+                client_seq,
+            } => Json::Obj(vec![
+                ("command".to_string(), Json::string("apply_scenario")),
+                ("scenario".to_string(), scenario.to_json()),
+                ("client_seq".to_string(), Json::from_u64(*client_seq)),
+            ]),
         }
     }
 }
@@ -471,6 +519,15 @@ impl FromJson for CommandPayload {
             "rewind" => Ok(CommandPayload::Rewind {
                 target_sim_time_s: get_f64(obj, "target_sim_time_s")?,
             }),
+            "apply_scenario" => {
+                let scenario_json = field(obj, "scenario")?;
+                let scenario = ScenarioKind::from_json(scenario_json)?;
+                let client_seq = get_u64(obj, "client_seq")?;
+                Ok(CommandPayload::ApplyScenario {
+                    scenario,
+                    client_seq,
+                })
+            }
             other => Err(ProtocolError::UnknownType(format!(
                 "Comando desconocido: '{}'",
                 other
