@@ -219,6 +219,47 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     pub fn set_jacket_inlet_temp(&mut self, tj0: f64) {
         self.inputs.tj0 = tj0;
     }
+
+    pub fn pid(&self) -> &PidController {
+        &self.pid
+    }
+
+    pub fn inputs_mut(&mut self) -> &mut Inputs {
+        &mut self.inputs
+    }
+
+    pub fn set_state(&mut self, new_state: S) {
+        self.state = new_state;
+        self.last_pv = (self.temp_of)(&self.state);
+    }
+
+    pub fn reset_to_scenario(
+        &mut self,
+        initial_state: S,
+        inputs: Inputs,
+        pid_auto: bool,
+        setpoint_k: f64,
+        kp: f64,
+        ti: f64,
+        td: f64,
+    ) {
+        self.ticks = 0;
+        self.state = initial_state;
+        self.inputs = inputs;
+        self.pid_sp = setpoint_k;
+        let _ = self.pid.set_parameters(kp, ti, td);
+        self.pid.set_mode(if pid_auto {
+            ControlMode::Auto
+        } else {
+            ControlMode::Manual
+        });
+        self.last_pv = (self.temp_of)(&self.state);
+        self.last_cmd = self.pid.step(self.last_pv, self.pid_sp, self.dt);
+        self.stiffness_warning = false;
+        self.epoch += 1;
+        self.checkpoints.clear();
+        self.push_checkpoint();
+    }
 }
 
 #[cfg(test)]
