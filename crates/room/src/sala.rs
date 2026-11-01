@@ -8,7 +8,7 @@ use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
 use simulator_core::pid::{ControlMode, PidConfig};
 use simulator_core::sim::RoomSimulator;
-use simulator_core::telemetry::TelemetryLog;
+use simulator_core::telemetry::{TelemetryData, TelemetryLog};
 use simulator_core::types::{BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
 
 pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
@@ -244,6 +244,25 @@ impl RoomReactor {
             _ => (None, None),
         }
     }
+
+    pub fn step(&mut self) {
+        match self {
+            RoomReactor::Cstr { simulator } => {
+                simulator.step();
+            }
+            RoomReactor::Batch {
+                simulator,
+                batch_phase,
+            } => {
+                if *batch_phase == BatchPhase::Reacting {
+                    simulator.step();
+                }
+            }
+            RoomReactor::Pfr { simulator } => {
+                simulator.step();
+            }
+        }
+    }
 }
 
 fn to_batch_phase_dto(phase: BatchPhase) -> BatchPhaseDto {
@@ -362,6 +381,61 @@ impl Sala {
             snapshot: self.snapshot(),
         }
     }
+
+    /// avanza el reloj de la simulacion dependiendo de la velocidad actual ("SimSpeed").
+    pub fn advance_clock(&mut self) -> Vec<TelemetrySample> {
+        let steps = steps_for_speed(self.speed);
+        let mut samples = Vec::with_capacity(steps);
+
+        for _ in 0..steps {
+            self.reactor.step();
+
+            let (axial_ca, axial_t) = self.reactor.axial_profiles();
+            let data = TelemetryData {
+                t_sim: self.reactor.simulation_time_seconds(),
+                temp_real: self.reactor.real_temperature_k(),
+                temp_medida: self.reactor.measured_temperature_k(),
+                ca: self.reactor.ca_concentration(),
+                cb: self.reactor.cb_concentration(),
+                tj: self.reactor.jacket_temperature_k(),
+                salida_pid: self.reactor.valve_opening_percent(),
+                consigna: self.reactor.pid_setpoint_k(),
+                rigidez: self.reactor.has_numerical_stiffness_warning(),
+                fase_lote: self.reactor.current_batch_phase(),
+            };
+
+            let log_sample = self.log.push(data);
+
+            samples.push(TelemetrySample {
+                seq_id: log_sample.seq_id,
+                epoch: log_sample.epoch,
+                sim_time_s: log_sample.t_sim,
+                ca: log_sample.ca,
+                cb: log_sample.cb,
+                t_real: log_sample.temp_real,
+                t_measured: log_sample.temp_medida,
+                tj: log_sample.tj,
+                valve_cmd_pct: log_sample.salida_pid,
+                pid_sp: log_sample.consigna,
+                stiffness_warning: log_sample.rigidez,
+                batch_phase: log_sample.fase_lote.map(to_batch_phase_dto),
+                axial_ca,
+                axial_t,
+            });
+        }
+
+        samples
+    }
+}
+
+fn steps_for_speed(speed: SimSpeed) -> usize {
+    match speed {
+        SimSpeed::Paused => 0,
+        SimSpeed::X1 => 1,
+        SimSpeed::X5 => 5,
+        SimSpeed::X10 => 10,
+        SimSpeed::X50 => 50,
+    }
 }
 
 #[cfg(test)]
@@ -448,5 +522,61 @@ mod tests {
             role: Role::Student,
         });
         assert_eq!(join_res3.snapshot.active_users.len(), 2);
+    }
+
+    #[test]
+    fn test_tick_advances_simulation_clock_and_samples() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 1234,
+        };
+        let mut sala = Sala::new("sala-tick".to_string(), req);
+
+        // 1. Con SimSpeed::Paused no debe avanzar el tiempo ni generar muestras
+        sala.speed = SimSpeed::Paused;
+        let paused_samples = sala.advance_clock();
+        assert!(paused_samples.is_empty());
+        assert_eq!(sala.reactor.simulation_time_seconds(), 0.0);
+        assert_eq!(sala.log.len(), 0);
+
+        // 2. Con SimSpeed::X1 avanza 1 paso (0.1 s) y genera 1 muestra
+        sala.speed = SimSpeed::X1;
+        let x1_samples = sala.advance_clock();
+        assert_eq!(x1_samples.len(), 1);
+        assert_eq!(x1_samples[0].seq_id, 1);
+        assert!((sala.reactor.simulation_time_seconds() - 0.1).abs() < 1e-9);
+        assert_eq!(sala.log.len(), 1);
+
+        // 3. Con SimSpeed::X5 avanza 5 pasos (0.5 s más -> total 0.6 s) y genera 5 muestras
+        sala.speed = SimSpeed::X5;
+        let x5_samples = sala.advance_clock();
+        assert_eq!(x5_samples.len(), 5);
+        assert_eq!(x5_samples[0].seq_id, 2);
+        assert_eq!(x5_samples[4].seq_id, 6);
+        assert!((sala.reactor.simulation_time_seconds() - 0.6).abs() < 1e-9);
+        assert_eq!(sala.log.len(), 6);
+
+        // Snapshot posterior al tick refleja el último seq_id
+        let snap = sala.snapshot();
+        assert_eq!(snap.latest_seq_id, 6);
+        assert!((snap.sim_time_s - 0.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_pfr_tick_includes_axial_profiles() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Pfr,
+            seed: 4321,
+        };
+        let mut sala = Sala::new("sala-pfr-tick".to_string(), req);
+        sala.speed = SimSpeed::X1;
+
+        let samples = sala.advance_clock();
+        assert_eq!(samples.len(), 1);
+        let sample = &samples[0];
+        assert!(sample.axial_ca.is_some());
+        assert!(sample.axial_t.is_some());
+        assert_eq!(sample.axial_ca.as_ref().unwrap().len(), PFR_CELLS);
+        assert_eq!(sample.axial_t.as_ref().unwrap().len(), PFR_CELLS);
     }
 }
