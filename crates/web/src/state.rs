@@ -19,6 +19,68 @@ pub enum Transporte {
     Http { base_url: String, room_id: String },
 }
 
+impl Transporte {
+    /// Consulta asíncrona de telemetría vía REST contra el servidor HTTP (`crates/server`).
+    pub async fn fetch_telemetry_http(
+        base_url: &str,
+        room_id: &str,
+        since_seq: u64,
+        client_epoch: u64,
+    ) -> Result<TelemetryResponse, String> {
+        use common::protocol::FromJson;
+        let url = format!(
+            "{base_url}/api/rooms/{room_id}/telemetry?since={since_seq}&epoch={client_epoch}"
+        );
+        let response = gloo_net::http::Request::get(&url)
+            .send()
+            .await
+            .map_err(|e| format!("Error en conexión HTTP: {e}"))?;
+
+        if !response.ok() {
+            return Err(format!("Error en respuesta HTTP: {}", response.status()));
+        }
+
+        let body = response
+            .text()
+            .await
+            .map_err(|e| format!("Error leyendo respuesta HTTP: {e}"))?;
+
+        let json = common::json::Json::parse(&body)
+            .map_err(|e| format!("Error parseando JSON de telemetría: {e:?}"))?;
+
+        TelemetryResponse::from_json(&json)
+            .map_err(|e| format!("Error decodificando TelemetryResponse: {e:?}"))
+    }
+
+    /// Envío asíncrono de un comando vía POST contra el servidor HTTP.
+    pub async fn send_command_http(
+        base_url: &str,
+        room_id: &str,
+        cmd: &common::protocol::dto::CommandPayload,
+    ) -> Result<(), String> {
+        use common::protocol::ToJson;
+        let url = format!("{base_url}/api/rooms/{room_id}/command");
+        let body = cmd.to_json().to_string();
+
+        let response = gloo_net::http::Request::post(&url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .map_err(|e| format!("Error serializando comando HTTP: {e}"))?
+            .send()
+            .await
+            .map_err(|e| format!("Error enviando comando HTTP: {e}"))?;
+
+        if response.ok() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Error en respuesta de comando: {}",
+                response.status()
+            ))
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct EstadoCliente {
     pub room_id: String,
