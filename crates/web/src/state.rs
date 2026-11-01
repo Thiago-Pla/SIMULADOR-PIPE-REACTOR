@@ -1,4 +1,4 @@
-//! Estado reactivo del cliente web (Integrante C).
+//! Estado reactivo del cliente web.
 //!
 //! Capa de estado del cliente: recibe `TelemetryResponse` (tanto del motor local
 //! en WASM como del servidor HTTP en red) y gestiona el historial incremental
