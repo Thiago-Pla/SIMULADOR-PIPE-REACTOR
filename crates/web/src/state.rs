@@ -1,0 +1,221 @@
+//! Estado reactivo del cliente web (Integrante C).
+//!
+//! Capa de estado del cliente: recibe `TelemetryResponse` (tanto del motor local
+//! en WASM como del servidor HTTP en red) y gestiona el historial incremental
+//! que consumen los gráficos SVG en tiempo real.
+
+use common::protocol::dto::{
+    ActiveUserDto, ReactorType, RoomSnapshot, SimSpeed, TelemetryResponse, TelemetrySample,
+};
+use room::Sala;
+
+/// Máximo de muestras retenidas en memoria WASM (~5 min a 10 Hz o 10 min a 5 Hz).
+pub const MAX_HISTORIAL: usize = 3000;
+
+/// Transporte de comunicación con la simulación.
+/// Permite ejecutar en modo local dentro de WASM o en modo remoto vía HTTP/REST.
+pub enum Transporte {
+    Local(Box<Sala>),
+    Http { base_url: String, room_id: String },
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EstadoCliente {
+    pub room_id: String,
+    pub reactor: ReactorType,
+    pub epoch: u64,
+    pub ultimo_seq: u64,
+    pub speed: SimSpeed,
+    pub historial: Vec<TelemetrySample>,
+    pub snapshot: Option<RoomSnapshot>,
+    pub usuarios: Vec<ActiveUserDto>,
+}
+
+impl EstadoCliente {
+    /// Inicializa el estado para una sala y tipo de reactor dados.
+    #[must_use]
+    pub fn nuevo(room_id: String, reactor: ReactorType) -> Self {
+        Self {
+            room_id,
+            reactor,
+            epoch: 1,
+            ultimo_seq: 0,
+            speed: SimSpeed::X1,
+            historial: Vec::with_capacity(MAX_HISTORIAL),
+            snapshot: None,
+            usuarios: Vec::new(),
+        }
+    }
+
+    /// Integra una respuesta de polling incremental al estado local.
+    pub fn aplicar_respuesta(&mut self, resp: TelemetryResponse) {
+        // 1. Cambio de época (rebobinado): descartamos la línea temporal abandonada.
+        if resp.epoch != self.epoch {
+            match resp.rewound_to_sim_time_s {
+                Some(t) => self.historial.retain(|s| s.sim_time_s <= t),
+                None => self.historial.clear(),
+            }
+            self.epoch = resp.epoch;
+        }
+
+        // 2. Desfase: el servidor adjunta un snapshot completo para resincronizar.
+        if let Some(snap) = resp.snapshot {
+            self.ultimo_seq = self.ultimo_seq.max(snap.latest_seq_id);
+            self.snapshot = Some(snap);
+        }
+
+        // 3. Muestras nuevas, descartando duplicados (seq_id ya visto).
+        for s in resp.samples {
+            if s.seq_id > self.ultimo_seq {
+                self.ultimo_seq = s.seq_id;
+                self.historial.push(s);
+            }
+        }
+
+        // 4. Cota de memoria: drain elimina el tramo viejo en una sola operación continua.
+        if self.historial.len() > MAX_HISTORIAL {
+            let sobrante = self.historial.len() - MAX_HISTORIAL;
+            self.historial.drain(..sobrante);
+        }
+
+        self.speed = resp.speed;
+        self.usuarios = resp.active_users;
+    }
+
+    /// Retorna una referencia a la última muestra registrada, si existe.
+    #[must_use]
+    pub fn ultima_muestra(&self) -> Option<&TelemetrySample> {
+        self.historial.last()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn muestra(seq_id: u64, epoch: u64, t: f64) -> TelemetrySample {
+        TelemetrySample {
+            seq_id,
+            epoch,
+            sim_time_s: t,
+            ca: 1.0,
+            cb: 1.0,
+            t_real: 350.0,
+            t_measured: 350.0,
+            tj: 295.0,
+            valve_cmd_pct: 50.0,
+            pid_sp: 350.0,
+            stiffness_warning: false,
+            batch_phase: None,
+            axial_ca: None,
+            axial_t: None,
+        }
+    }
+
+    fn respuesta(
+        epoch: u64,
+        rewound: Option<f64>,
+        samples: Vec<TelemetrySample>,
+    ) -> TelemetryResponse {
+        TelemetryResponse {
+            epoch,
+            speed: SimSpeed::X1,
+            rewound_to_sim_time_s: rewound,
+            samples,
+            snapshot: None,
+            active_users: Vec::new(),
+        }
+    }
+
+    fn estado() -> EstadoCliente {
+        EstadoCliente::nuevo("sala-1".to_string(), ReactorType::Cstr)
+    }
+
+    #[test]
+    fn test_acumula_muestras_incrementales() {
+        let mut e = estado();
+        e.aplicar_respuesta(respuesta(
+            1,
+            None,
+            vec![muestra(1, 1, 0.1), muestra(2, 1, 0.2)],
+        ));
+        e.aplicar_respuesta(respuesta(1, None, vec![muestra(3, 1, 0.3)]));
+        assert_eq!(e.historial.len(), 3);
+        assert_eq!(e.ultimo_seq, 3);
+        assert_eq!(e.ultima_muestra().map(|s| s.seq_id), Some(3));
+    }
+
+    #[test]
+    fn test_descarta_duplicados() {
+        let mut e = estado();
+        e.aplicar_respuesta(respuesta(
+            1,
+            None,
+            vec![muestra(1, 1, 0.1), muestra(2, 1, 0.2)],
+        ));
+        e.aplicar_respuesta(respuesta(
+            1,
+            None,
+            vec![muestra(2, 1, 0.2), muestra(3, 1, 0.3)],
+        ));
+        assert_eq!(e.historial.len(), 3);
+    }
+
+    #[test]
+    fn test_rebobinado_recorta_historial_y_actualiza_epoca() {
+        let mut e = estado();
+        let iniciales = (1..=5).map(|i| muestra(i, 1, i as f64)).collect();
+        e.aplicar_respuesta(respuesta(1, None, iniciales));
+
+        e.aplicar_respuesta(respuesta(2, Some(2.0), vec![muestra(6, 2, 2.5)]));
+        assert_eq!(e.epoch, 2);
+        let tiempos: Vec<f64> = e.historial.iter().map(|s| s.sim_time_s).collect();
+        assert_eq!(tiempos, vec![1.0, 2.0, 2.5]);
+    }
+
+    #[test]
+    fn test_historial_acotado_a_max() {
+        let mut e = estado();
+        let lote = (1..=(MAX_HISTORIAL as u64 + 50))
+            .map(|i| muestra(i, 1, i as f64 * 0.1))
+            .collect();
+        e.aplicar_respuesta(respuesta(1, None, lote));
+        assert_eq!(e.historial.len(), MAX_HISTORIAL);
+        assert_eq!(e.historial[0].seq_id, 51);
+    }
+
+    #[test]
+    fn test_resincronizacion_por_snapshot_desfase() {
+        let mut e = estado();
+        let snap = RoomSnapshot {
+            room_id: "sala-1".to_string(),
+            reactor_type: ReactorType::Cstr,
+            batch_phase: None,
+            epoch: 1,
+            latest_seq_id: 150,
+            sim_time_s: 15.0,
+            speed: SimSpeed::X5,
+            pid_auto: true,
+            pid_sp_k: 320.0,
+            kp: 2.0,
+            ti: 50.0,
+            td: 0.0,
+            f: 0.01,
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            latest_sample: muestra(150, 1, 15.0),
+            active_users: Vec::new(),
+        };
+
+        let mut resp = respuesta(1, None, vec![muestra(151, 1, 15.1)]);
+        resp.snapshot = Some(snap);
+        e.aplicar_respuesta(resp);
+
+        assert_eq!(e.ultimo_seq, 151);
+        assert!(e.snapshot.is_some());
+        assert_eq!(e.speed, SimSpeed::X1);
+    }
+}
+
