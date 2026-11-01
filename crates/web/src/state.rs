@@ -218,4 +218,3 @@ mod tests {
         assert_eq!(e.speed, SimSpeed::X1);
     }
 }
-
