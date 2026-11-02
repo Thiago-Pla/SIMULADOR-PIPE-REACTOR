@@ -170,7 +170,9 @@ pub fn app() -> Html {
                             <ReactorStage3D
                                 mode="gallery"
                                 selected_reactor={*selected_reactor}
+                                on_select_reactor={on_select_reactor.clone()}
                                 carousel_braked={*carousel_braked}
+                                on_toggle_carousel_braked={on_toggle_carousel_braked.clone()}
                                 focus_mode={false}
                                 zoom_state={*zoom_state}
                             />
