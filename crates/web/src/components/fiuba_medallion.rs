@@ -44,7 +44,7 @@ pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
         >
             <div class="w-full h-full rounded-full bg-[#12161e] flex items-center justify-center overflow-hidden p-1.5 shadow-inner">
                 <img
-                    src="/assets/aistudio/fiuba_facultad_ingenieria.svg"
+                    src="/assets/logo.png"
                     alt="FIUBA"
                     class="w-full h-full object-contain filter drop-shadow-[0_1px_2px_rgba(255,255,255,0.3)]"
                 />

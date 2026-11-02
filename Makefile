@@ -7,6 +7,5 @@ format:
 
 run:
 	rustup target add wasm32-unknown-unknown
-	cargo install trunk
-	cd crates/web
-	trunk serve --open
+	@which trunk > /dev/null 2>&1 || cargo install trunk
+	cd crates/web && trunk serve --open
