@@ -9,4 +9,3 @@ pub fn pid_panel() -> Html {
         <div class="pid-panel-placeholder">{ "PidPanel Placeholder" }</div>
     }
 }
-

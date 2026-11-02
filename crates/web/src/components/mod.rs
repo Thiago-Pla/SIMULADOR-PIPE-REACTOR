@@ -13,4 +13,3 @@ pub mod scenarios_panel;
 pub mod telemetry_charts;
 pub mod time_bar;
 pub mod van_heerden_modal;
-

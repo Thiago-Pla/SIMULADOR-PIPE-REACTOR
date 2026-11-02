@@ -9,4 +9,3 @@ pub fn telemetry_charts() -> Html {
         <div class="telemetry-charts-placeholder">{ "TelemetryCharts Placeholder" }</div>
     }
 }
-

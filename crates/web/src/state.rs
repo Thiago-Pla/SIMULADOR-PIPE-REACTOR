@@ -4,4 +4,3 @@
 /// Placeholder para el estado reactivo del cliente web.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct EstadoCliente;
-

@@ -9,4 +9,3 @@ pub fn pfr_axial_chart() -> Html {
         <div class="pfr-axial-chart-placeholder">{ "PfrAxialChart Placeholder" }</div>
     }
 }
-

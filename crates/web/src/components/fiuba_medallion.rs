@@ -24,4 +24,3 @@ pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
         </div>
     }
 }
-

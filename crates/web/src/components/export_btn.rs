@@ -9,4 +9,3 @@ pub fn export_btn() -> Html {
         <button class="export-btn-placeholder">{ "Export CSV" }</button>
     }
 }
-

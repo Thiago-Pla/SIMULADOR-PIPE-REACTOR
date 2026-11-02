@@ -9,4 +9,3 @@ pub fn batch_panel() -> Html {
         <div class="batch-panel-placeholder">{ "BatchPanel Placeholder" }</div>
     }
 }
-
