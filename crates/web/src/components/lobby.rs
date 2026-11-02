@@ -58,14 +58,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
     let user_name = use_state(|| "Operador 1".to_string());
     let role = use_state(|| Role::Student);
 
-    let on_toggle_brake = {
-        let on_toggle = props.on_toggle_carousel_braked.clone();
-        let braked = props.carousel_braked;
-        Callback::from(move |_| {
-            on_toggle.emit(!braked);
-        })
-    };
-
     let on_input_user = {
         let user_name = user_name.clone();
         Callback::from(move |e: InputEvent| {
@@ -108,12 +100,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
         })
     };
 
-    let selected_str = match props.selected_reactor {
-        ReactorType::Cstr => "CSTR",
-        ReactorType::Batch => "BATCH",
-        ReactorType::Pfr => "PFR",
-    };
-
     html! {
         <div class="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between p-4 md:p-6 select-none">
             // Emblema FIUBA superior izquierdo
@@ -140,36 +126,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
 
             // Barra inferior de selección de reactores e ingreso a sala
             <footer class="pointer-events-auto max-w-4xl mx-auto w-full flex flex-col gap-2.5">
-                // Píldora de estado y freno de giro cilíndrico
-                <div class="flex justify-center mb-0.5">
-                    <button
-                        onclick={on_toggle_brake}
-                        class="px-3.5 py-1 rounded-full text-[11px] font-medium backdrop-blur-md border transition-all flex items-center gap-2 shadow-sm bg-[var(--panel)]/85 border-[var(--line)] hover:border-sky-500/50 hover:bg-[var(--panel-elevated)] text-[var(--ink)] cursor-pointer"
-                        title={if props.carousel_braked { "Haz clic para reanudar la rotación cilíndrica libre de los reactores" } else { "Haz clic para fijar la posición actual" }}
-                    >
-                        {
-                            if props.carousel_braked {
-                                html! {
-                                    <>
-                                        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                                        <span class="text-[var(--muted)]">{ "Modelo fijado:" }</span>
-                                        <span class="text-white font-semibold uppercase tracking-wider">{ selected_str }</span>
-                                        <span class="text-sky-400 font-medium ml-1">{ "· Clic para reanudar giro ⟳" }</span>
-                                    </>
-                                }
-                            } else {
-                                html! {
-                                    <>
-                                        <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
-                                        <span class="text-sky-300 font-semibold">{ "⟳ Rotación Cilíndrica Activa" }</span>
-                                        <span class="text-[var(--muted)] ml-1">{ "· Elige una tarjeta abajo para fijar en el medio" }</span>
-                                    </>
-                                }
-                            }
-                        }
-                    </button>
-                </div>
-
                 // 3 Tarjetas de selección de reactores
                 <div class="grid grid-cols-3 gap-2.5">
                     {
