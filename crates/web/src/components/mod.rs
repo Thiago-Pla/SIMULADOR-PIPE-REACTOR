@@ -1,3 +1,9 @@
+pub mod export_btn;
+pub mod telemetry_charts;
+
+pub use export_btn::ExportBtn;
+pub use telemetry_charts::TelemetryCharts;
+
 //! Componentes de la interfaz de usuario en Yew/WASM.
 
 pub mod batch_panel;
@@ -13,3 +19,4 @@ pub mod scenarios_panel;
 pub mod telemetry_charts;
 pub mod time_bar;
 pub mod van_heerden_modal;
+
