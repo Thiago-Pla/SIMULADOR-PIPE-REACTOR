@@ -1,0 +1,1225 @@
+//! Modulo de gestion y estado de sala para el simulador.
+
+use common::csv::to_csv;
+use common::protocol::dto::{
+    ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload, CreateRoomRequest,
+    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, RoomSnapshot, ScenarioKind,
+    SimSpeed, TelemetryResponse, TelemetrySample,
+};
+use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
+use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
+use simulator_core::pid::{ControlMode, PidConfig};
+use simulator_core::scenarios::Escenario;
+use simulator_core::sim::RoomSimulator;
+use simulator_core::telemetry::{TelemetryData, TelemetryLog};
+use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
+
+pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
+
+/// Reactor activo de la sala: tiene el reactor correspondiente a lo elegido.
+pub enum RoomReactor {
+    Cstr {
+        simulator: RoomSimulator<State, CstrModel>,
+    },
+    Batch {
+        simulator: RoomSimulator<State, BatchModel>,
+        batch_phase: BatchPhase,
+    },
+    Pfr {
+        simulator: Box<RoomSimulator<PfrState, PfrModel>>,
+    },
+}
+
+impl RoomReactor {
+    /// Construye el simulador correspondiente al tipo de reactor solicitado.
+    pub fn new(reactor_type: ReactorType, random_seed: u64) -> Self {
+        match reactor_type {
+            ReactorType::Cstr => {
+                let initial_state = State::new(1000.0, 1000.0, 310.0, 300.0);
+                let reference_inputs = ReactorParams::default_reference_inputs();
+                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
+                let temperature_sensor =
+                    Sensor::new(2.0, 5, 0.3, Pcg32::new(random_seed, 1), initial_state.t);
+                let pid_config = PidConfig::new(2.0, 50.0, 0.0);
+                let initial_setpoint_k = 310.0;
+                let time_step_dt = 0.1;
+                let error_tolerance = 1e-4;
+
+                let simulator = RoomSimulator::new(
+                    ReactorKind::Cstr,
+                    CstrModel::with_reference_params(),
+                    initial_state,
+                    reference_inputs,
+                    cooling_valve,
+                    temperature_sensor,
+                    pid_config,
+                    initial_setpoint_k,
+                    |state: &State| state.t,
+                    time_step_dt,
+                    error_tolerance,
+                );
+                RoomReactor::Cstr { simulator }
+            }
+            ReactorType::Batch => {
+                let initial_state = State::new(1000.0, 1000.0, 310.0, 300.0);
+                let mut batch_inputs = ReactorParams::default_reference_inputs();
+                // En un reactor por lotes (Batch), el caudal continuo de entrada es cero
+                batch_inputs.f = 0.0;
+
+                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
+                let temperature_sensor =
+                    Sensor::new(2.0, 5, 0.3, Pcg32::new(random_seed, 1), initial_state.t);
+                let pid_config = PidConfig::new(2.0, 50.0, 0.0);
+                let initial_setpoint_k = 310.0;
+                let time_step_dt = 0.1;
+                let error_tolerance = 1e-4;
+
+                let simulator = RoomSimulator::new(
+                    ReactorKind::Batch,
+                    BatchModel::with_reference_params(),
+                    initial_state,
+                    batch_inputs,
+                    cooling_valve,
+                    temperature_sensor,
+                    pid_config,
+                    initial_setpoint_k,
+                    |state: &State| state.t,
+                    time_step_dt,
+                    error_tolerance,
+                );
+                RoomReactor::Batch {
+                    simulator,
+                    batch_phase: BatchPhase::Idle,
+                }
+            }
+            ReactorType::Pfr => {
+                let initial_cell_state = State::new(1000.0, 1000.0, 310.0, 300.0);
+                let pfr_initial_state = PfrState::uniform(initial_cell_state);
+                let reference_inputs = ReactorParams::default_reference_inputs();
+                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
+                let temperature_sensor = Sensor::new(
+                    2.0,
+                    5,
+                    0.3,
+                    Pcg32::new(random_seed, 1),
+                    initial_cell_state.t,
+                );
+                let pid_config = PidConfig::new(2.0, 50.0, 0.0);
+                let initial_setpoint_k = 310.0;
+                let time_step_dt = 0.1;
+                let error_tolerance = 1e-4;
+
+                let simulator = RoomSimulator::new(
+                    ReactorKind::Pfr,
+                    PfrModel::with_reference_params(),
+                    pfr_initial_state,
+                    reference_inputs,
+                    cooling_valve,
+                    temperature_sensor,
+                    pid_config,
+                    initial_setpoint_k,
+                    // En el reactor tubular, el sensor mide la temperatura en la última celda de salida
+                    |pfr_state: &PfrState| pfr_state.cells[PFR_CELLS - 1].t,
+                    time_step_dt,
+                    error_tolerance,
+                );
+                RoomReactor::Pfr {
+                    simulator: Box::new(simulator),
+                }
+            }
+        }
+    }
+
+    pub fn simulation_time_seconds(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.sim_time_s(),
+            RoomReactor::Batch { simulator, .. } => simulator.sim_time_s(),
+            RoomReactor::Pfr { simulator } => simulator.sim_time_s(),
+        }
+    }
+
+    pub fn real_temperature_k(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.t_real(),
+            RoomReactor::Batch { simulator, .. } => simulator.t_real(),
+            RoomReactor::Pfr { simulator } => simulator.t_real(),
+        }
+    }
+
+    pub fn measured_temperature_k(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.t_measured(),
+            RoomReactor::Batch { simulator, .. } => simulator.t_measured(),
+            RoomReactor::Pfr { simulator } => simulator.t_measured(),
+        }
+    }
+
+    pub fn ca_concentration(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.state().ca,
+            RoomReactor::Batch { simulator, .. } => simulator.state().ca,
+            RoomReactor::Pfr { simulator } => simulator.state().cells[PFR_CELLS - 1].ca,
+        }
+    }
+
+    pub fn cb_concentration(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.state().cb,
+            RoomReactor::Batch { simulator, .. } => simulator.state().cb,
+            RoomReactor::Pfr { simulator } => simulator.state().cells[PFR_CELLS - 1].cb,
+        }
+    }
+
+    pub fn jacket_temperature_k(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.state().tj,
+            RoomReactor::Batch { simulator, .. } => simulator.state().tj,
+            RoomReactor::Pfr { simulator } => simulator.state().cells[PFR_CELLS - 1].tj,
+        }
+    }
+
+    pub fn valve_opening_percent(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.valve_cmd_pct(),
+            RoomReactor::Batch { simulator, .. } => simulator.valve_cmd_pct(),
+            RoomReactor::Pfr { simulator } => simulator.valve_cmd_pct(),
+        }
+    }
+
+    pub fn pid_setpoint_k(&self) -> f64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.pid_setpoint(),
+            RoomReactor::Batch { simulator, .. } => simulator.pid_setpoint(),
+            RoomReactor::Pfr { simulator } => simulator.pid_setpoint(),
+        }
+    }
+
+    pub fn has_numerical_stiffness_warning(&self) -> bool {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.stiffness_warning(),
+            RoomReactor::Batch { simulator, .. } => simulator.stiffness_warning(),
+            RoomReactor::Pfr { simulator } => simulator.stiffness_warning(),
+        }
+    }
+
+    pub fn current_batch_phase(&self) -> Option<BatchPhase> {
+        match self {
+            RoomReactor::Batch { batch_phase, .. } => Some(*batch_phase),
+            _ => None,
+        }
+    }
+
+    pub fn inputs(&self) -> &Inputs {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.inputs(),
+            RoomReactor::Batch { simulator, .. } => simulator.inputs(),
+            RoomReactor::Pfr { simulator } => simulator.inputs(),
+        }
+    }
+
+    pub fn pid_params(&self) -> (f64, f64, f64) {
+        let pid = match self {
+            RoomReactor::Cstr { simulator } => simulator.pid(),
+            RoomReactor::Batch { simulator, .. } => simulator.pid(),
+            RoomReactor::Pfr { simulator } => simulator.pid(),
+        };
+        let cfg = pid.config();
+        (cfg.kp, cfg.ti, cfg.td)
+    }
+
+    pub fn is_pid_auto(&self) -> bool {
+        let pid = match self {
+            RoomReactor::Cstr { simulator } => simulator.pid(),
+            RoomReactor::Batch { simulator, .. } => simulator.pid(),
+            RoomReactor::Pfr { simulator } => simulator.pid(),
+        };
+        pid.mode() == ControlMode::Auto
+    }
+
+    pub fn axial_profiles(&self) -> (Option<Vec<f64>>, Option<Vec<f64>>) {
+        match self {
+            RoomReactor::Pfr { simulator } => {
+                let cells = &simulator.state().cells;
+                let ca = cells.iter().map(|c| c.ca).collect();
+                let t = cells.iter().map(|c| c.t).collect();
+                (Some(ca), Some(t))
+            }
+            _ => (None, None),
+        }
+    }
+
+    pub fn step(&mut self) {
+        match self {
+            RoomReactor::Cstr { simulator } => {
+                simulator.step();
+            }
+            RoomReactor::Batch {
+                simulator,
+                batch_phase,
+            } => {
+                if *batch_phase == BatchPhase::Reacting {
+                    simulator.step();
+                }
+            }
+            RoomReactor::Pfr { simulator } => {
+                simulator.step();
+            }
+        }
+    }
+
+    pub fn set_valve_manual(&mut self, opening_pct: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => {
+                simulator.set_pid_auto(false, simulator.pid_setpoint());
+                simulator.set_valve_manual(opening_pct);
+            }
+            RoomReactor::Batch { simulator, .. } => {
+                simulator.set_pid_auto(false, simulator.pid_setpoint());
+                simulator.set_valve_manual(opening_pct);
+            }
+            RoomReactor::Pfr { simulator } => {
+                simulator.set_pid_auto(false, simulator.pid_setpoint());
+                simulator.set_valve_manual(opening_pct);
+            }
+        }
+    }
+
+    pub fn set_pid_auto(&mut self, auto: bool, setpoint_k: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.set_pid_auto(auto, setpoint_k),
+            RoomReactor::Batch { simulator, .. } => simulator.set_pid_auto(auto, setpoint_k),
+            RoomReactor::Pfr { simulator } => simulator.set_pid_auto(auto, setpoint_k),
+        }
+    }
+
+    pub fn set_pid_params(&mut self, kp: f64, ti: f64, td: f64) -> Result<(), String> {
+        let res = match self {
+            RoomReactor::Cstr { simulator } => simulator.set_pid_params(kp, ti, td),
+            RoomReactor::Batch { simulator, .. } => simulator.set_pid_params(kp, ti, td),
+            RoomReactor::Pfr { simulator } => simulator.set_pid_params(kp, ti, td),
+        };
+        res.map_err(|e| format!("Parametros del PID invalidos: {:?}", e))
+    }
+
+    pub fn set_feed(&mut self, f: f64, ca0: f64, cb0: f64, t0: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.set_feed(f, ca0, cb0, t0),
+            RoomReactor::Batch { simulator, .. } => simulator.set_feed(0.0, ca0, cb0, t0),
+            RoomReactor::Pfr { simulator } => simulator.set_feed(f, ca0, cb0, t0),
+        }
+    }
+
+    pub fn set_jacket_inlet_temp(&mut self, tj0: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.set_jacket_inlet_temp(tj0),
+            RoomReactor::Batch { simulator, .. } => simulator.set_jacket_inlet_temp(tj0),
+            RoomReactor::Pfr { simulator } => simulator.set_jacket_inlet_temp(tj0),
+        }
+    }
+
+    pub fn apply_perturbation(&mut self, kind: &PerturbationKind) {
+        let inp = *self.inputs();
+        match kind {
+            PerturbationKind::FeedTempStep { delta_t0_k } => {
+                let new_t0 = (inp.t0 + delta_t0_k).max(1.0);
+                self.set_feed(inp.f, inp.ca0, inp.cb0, new_t0);
+            }
+            PerturbationKind::FeedFlowStep { delta_f } => {
+                let new_f = (inp.f + delta_f).max(0.0);
+                self.set_feed(new_f, inp.ca0, inp.cb0, inp.t0);
+            }
+            PerturbationKind::FeedConcStep {
+                delta_ca0,
+                delta_cb0,
+            } => {
+                let new_ca0 = (inp.ca0 + delta_ca0).max(0.0);
+                let new_cb0 = (inp.cb0 + delta_cb0).max(0.0);
+                self.set_feed(inp.f, new_ca0, new_cb0, inp.t0);
+            }
+            PerturbationKind::JacketTempStep { delta_tj0_k } => {
+                let new_tj0 = (inp.tj0 + delta_tj0_k).max(1.0);
+                self.set_jacket_inlet_temp(new_tj0);
+            }
+        }
+    }
+
+    pub fn apply_scenario(&mut self, scenario: ScenarioKind) {
+        let esc = match scenario {
+            ScenarioKind::Startup => Escenario::arranque(),
+            ScenarioKind::Servo => Escenario::servo(),
+            ScenarioKind::Regulatory => Escenario::regulatorio(),
+        };
+        let _ = self.set_pid_params(esc.kp, esc.ti, esc.td);
+        self.set_pid_auto(esc.modo_automatico_inicial, esc.consigna_inicial);
+        self.set_feed(
+            esc.entradas_base.f,
+            esc.entradas_base.ca0,
+            esc.entradas_base.cb0,
+            esc.entradas_base.t0,
+        );
+        self.set_jacket_inlet_temp(esc.entradas_base.tj0);
+    }
+
+    pub fn apply_batch_op(&mut self, op: BatchOp) -> Result<BatchPhase, String> {
+        match self {
+            RoomReactor::Batch { batch_phase, .. } => {
+                let next = batch_phase.apply_op(op).map_err(|e| e.to_string())?;
+                *batch_phase = next;
+                Ok(next)
+            }
+            _ => Err("Operacion de batch no soportada en reactores CSTR/PFR".to_string()),
+        }
+    }
+
+    pub fn rewind_to(&mut self, target_time_s: f64) -> (u64, f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.rewind_to(target_time_s),
+            RoomReactor::Batch { simulator, .. } => simulator.rewind_to(target_time_s),
+            RoomReactor::Pfr { simulator } => simulator.rewind_to(target_time_s),
+        }
+    }
+}
+
+fn to_batch_phase_dto(phase: BatchPhase) -> BatchPhaseDto {
+    match phase {
+        BatchPhase::Idle => BatchPhaseDto::Idle,
+        BatchPhase::Charging => BatchPhaseDto::Charging,
+        BatchPhase::Reacting => BatchPhaseDto::Reacting,
+        BatchPhase::Draining => BatchPhaseDto::Draining,
+    }
+}
+
+pub struct Sala {
+    pub room_id: String,
+    pub reactor_type: ReactorType,
+    pub reactor: RoomReactor,
+    pub log: TelemetryLog,
+    pub speed: SimSpeed,
+    pub users: Vec<ActiveUserDto>,
+    pub rewound_to_sim_time_s: Option<f64>,
+}
+
+impl Sala {
+    /// Inicializa una nueva sala de simulacion con el  reactor solicitado.
+    pub fn new(room_id: String, req: CreateRoomRequest) -> Self {
+        let reactor = RoomReactor::new(req.reactor_type, req.seed);
+
+        Self {
+            room_id,
+            reactor_type: req.reactor_type,
+            reactor,
+            log: TelemetryLog::new(DEFAULT_TELEMETRY_CAPACITY),
+            speed: SimSpeed::X1,
+            users: Vec::new(),
+            rewound_to_sim_time_s: None,
+        }
+    }
+
+    /// Genera una foto completa del estado actual de la sala.
+    pub fn snapshot(&self) -> RoomSnapshot {
+        let (kp, ti, td) = self.reactor.pid_params();
+        let inputs = self.reactor.inputs();
+        let (axial_ca, axial_t) = self.reactor.axial_profiles();
+
+        let latest_sample = if let Some(sample) = self.log.latest() {
+            TelemetrySample {
+                seq_id: sample.seq_id,
+                epoch: sample.epoch,
+                sim_time_s: sample.t_sim,
+                ca: sample.ca,
+                cb: sample.cb,
+                t_real: sample.temp_real,
+                t_measured: sample.temp_medida,
+                tj: sample.tj,
+                valve_cmd_pct: sample.salida_pid,
+                pid_sp: sample.consigna,
+                stiffness_warning: sample.rigidez,
+                batch_phase: sample.fase_lote.map(to_batch_phase_dto),
+                axial_ca,
+                axial_t,
+            }
+        } else {
+            TelemetrySample {
+                seq_id: 0,
+                epoch: self.log.current_epoch(),
+                sim_time_s: self.reactor.simulation_time_seconds(),
+                ca: self.reactor.ca_concentration(),
+                cb: self.reactor.cb_concentration(),
+                t_real: self.reactor.real_temperature_k(),
+                t_measured: self.reactor.measured_temperature_k(),
+                tj: self.reactor.jacket_temperature_k(),
+                valve_cmd_pct: self.reactor.valve_opening_percent(),
+                pid_sp: self.reactor.pid_setpoint_k(),
+                stiffness_warning: self.reactor.has_numerical_stiffness_warning(),
+                batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
+                axial_ca,
+                axial_t,
+            }
+        };
+
+        RoomSnapshot {
+            room_id: self.room_id.clone(),
+            reactor_type: self.reactor_type,
+            batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
+            epoch: self.log.current_epoch(),
+            latest_seq_id: latest_sample.seq_id,
+            sim_time_s: self.reactor.simulation_time_seconds(),
+            speed: self.speed,
+            pid_auto: self.reactor.is_pid_auto(),
+            pid_sp_k: self.reactor.pid_setpoint_k(),
+            kp,
+            ti,
+            td,
+            f: inputs.f,
+            ca0: inputs.ca0,
+            cb0: inputs.cb0,
+            t0: inputs.t0,
+            tj0: inputs.tj0,
+            latest_sample,
+            active_users: self.users.clone(),
+        }
+    }
+
+    /// Registra un usuario en la sala y devuelve la foto inicial del estado.
+    pub fn join(&mut self, req: JoinRoomRequest) -> JoinRoomResponse {
+        if let Some(user) = self.users.iter_mut().find(|u| u.user_name == req.user_name) {
+            user.role = req.role;
+        } else {
+            self.users.push(ActiveUserDto {
+                user_name: req.user_name,
+                role: req.role,
+                last_control: None,
+            });
+        }
+
+        JoinRoomResponse {
+            snapshot: self.snapshot(),
+        }
+    }
+
+    /// avanza el reloj de la simulacion dependiendo de la velocidad actual ("SimSpeed").
+    pub fn tick(&mut self) -> Vec<TelemetrySample> {
+        let steps = steps_for_speed(self.speed);
+        let mut samples = Vec::with_capacity(steps);
+
+        for _ in 0..steps {
+            self.reactor.step();
+
+            let (axial_ca, axial_t) = self.reactor.axial_profiles();
+            let data = TelemetryData {
+                t_sim: self.reactor.simulation_time_seconds(),
+                temp_real: self.reactor.real_temperature_k(),
+                temp_medida: self.reactor.measured_temperature_k(),
+                ca: self.reactor.ca_concentration(),
+                cb: self.reactor.cb_concentration(),
+                tj: self.reactor.jacket_temperature_k(),
+                salida_pid: self.reactor.valve_opening_percent(),
+                consigna: self.reactor.pid_setpoint_k(),
+                rigidez: self.reactor.has_numerical_stiffness_warning(),
+                fase_lote: self.reactor.current_batch_phase(),
+            };
+
+            let log_sample = self.log.push(data);
+
+            samples.push(TelemetrySample {
+                seq_id: log_sample.seq_id,
+                epoch: log_sample.epoch,
+                sim_time_s: log_sample.t_sim,
+                ca: log_sample.ca,
+                cb: log_sample.cb,
+                t_real: log_sample.temp_real,
+                t_measured: log_sample.temp_medida,
+                tj: log_sample.tj,
+                valve_cmd_pct: log_sample.salida_pid,
+                pid_sp: log_sample.consigna,
+                stiffness_warning: log_sample.rigidez,
+                batch_phase: log_sample.fase_lote.map(to_batch_phase_dto),
+                axial_ca,
+                axial_t,
+            });
+        }
+
+        samples
+    }
+    /// vuelve atras al reactor y el buffer de telemetria a un tiempo anterior
+    pub fn rewind_to(&mut self, target_sim_time_s: f64) -> f64 {
+        let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
+        self.log.rewind_to(restored_t);
+        self.rewound_to_sim_time_s = Some(restored_t);
+        restored_t
+    }
+
+    /// Aplica un comando recibido por la interfaz web con validacion de rangos
+    ///
+    /// Si los parametros son invalidos, no hace la operacion, tira un error y mantiene sin cambios el estado de la sala y del reactor.
+    pub fn apply_command(
+        &mut self,
+        user_name: Option<&str>,
+        cmd: CommandPayload,
+    ) -> Result<(), String> {
+        match cmd {
+            CommandPayload::SetValveManual { opening_pct, .. } => {
+                if !opening_pct.is_finite() || opening_pct < 0.0 || opening_pct > 100.0 {
+                    return Err(format!(
+                        "Apertura de valvula fuera de rango [0, 100]: {}",
+                        opening_pct
+                    ));
+                }
+                self.reactor.set_valve_manual(opening_pct);
+                self.update_user_last_control(user_name, "SetValveManual");
+                Ok(())
+            }
+            CommandPayload::SetPidMode {
+                auto, setpoint_k, ..
+            } => {
+                if !setpoint_k.is_finite() || setpoint_k <= 0.0 || setpoint_k > 1000.0 {
+                    return Err(format!("Temperatura invalida: {} K", setpoint_k));
+                }
+                self.reactor.set_pid_auto(auto, setpoint_k);
+                self.update_user_last_control(user_name, "SetPidMode");
+                Ok(())
+            }
+            CommandPayload::SetPidParams { kp, ti, td, .. } => {
+                if !kp.is_finite() || kp <= 0.0 {
+                    return Err(format!("Kp invalido (debe ser > 0): {}", kp));
+                }
+                if !ti.is_finite() || ti <= 0.0 {
+                    return Err(format!(
+                        "Tiempo integral Ti invalido (debe ser > 0): {}",
+                        ti
+                    ));
+                }
+                if !td.is_finite() || td < 0.0 {
+                    return Err(format!(
+                        "Tiempo derivativo Td invalido (debe ser >= 0): {}",
+                        td
+                    ));
+                }
+                self.reactor.set_pid_params(kp, ti, td)?;
+                self.update_user_last_control(user_name, "SetPidParams");
+                Ok(())
+            }
+            CommandPayload::SetFeed {
+                f, ca0, cb0, t0, ..
+            } => {
+                if !f.is_finite() || f < 0.0 {
+                    return Err(format!("Caudal F invalido (debe ser >= 0): {}", f));
+                }
+                if !ca0.is_finite() || ca0 < 0.0 {
+                    return Err(format!(
+                        "Concentracion CA0 invalida (debe ser >= 0): {}",
+                        ca0
+                    ));
+                }
+                if !cb0.is_finite() || cb0 < 0.0 {
+                    return Err(format!(
+                        "Concentracion CB0 invalida (debe ser >= 0): {}",
+                        cb0
+                    ));
+                }
+                if !t0.is_finite() || t0 <= 0.0 || t0 > 1000.0 {
+                    return Err(format!("Temperatura T0 invalida: {} K", t0));
+                }
+                self.reactor.set_feed(f, ca0, cb0, t0);
+                self.update_user_last_control(user_name, "SetFeed");
+                Ok(())
+            }
+            CommandPayload::InjectPerturbation { kind, .. } => {
+                self.reactor.apply_perturbation(&kind);
+                self.update_user_last_control(user_name, "InjectPerturbation");
+                Ok(())
+            }
+            CommandPayload::SetSimSpeed { speed } => {
+                self.speed = speed;
+                self.update_user_last_control(user_name, "SetSimSpeed");
+                Ok(())
+            }
+            CommandPayload::Rewind { target_sim_time_s } => {
+                if !target_sim_time_s.is_finite() || target_sim_time_s < 0.0 {
+                    return Err(format!(
+                        "Tiempo de rewind invalido (debe ser >= 0): {}",
+                        target_sim_time_s
+                    ));
+                }
+                self.rewind_to(target_sim_time_s);
+                self.update_user_last_control(user_name, "Rewind");
+                Ok(())
+            }
+            CommandPayload::ApplyScenario { scenario, .. } => {
+                self.reactor.apply_scenario(scenario);
+                self.update_user_last_control(user_name, "ApplyScenario");
+                Ok(())
+            }
+        }
+    }
+
+    /// Ejecuta una operacion batch en la sala.
+    pub fn apply_batch_op(
+        &mut self,
+        user_name: Option<&str>,
+        req: BatchOpRequest,
+    ) -> Result<BatchPhaseDto, String> {
+        let op = match req.op {
+            BatchOpDto::Charge => BatchOp::Charge,
+            BatchOpDto::StartReaction => BatchOp::StartReaction,
+            BatchOpDto::Drain => BatchOp::Drain,
+        };
+        let new_phase = self.reactor.apply_batch_op(op)?;
+        self.update_user_last_control(user_name, "BatchOp");
+        Ok(to_batch_phase_dto(new_phase))
+    }
+    /// Devuelve las muestras generadas desde `since_seq` para la epoch `client_epoch`.
+    ///
+    /// Si la epoch no coincide o el buffer circular elimino muestras,
+    /// devuelve un snapshot completo y samples vacio para reiniciar el cliente.
+    pub fn telemetry_since(&self, since_seq: u64, client_epoch: u64) -> TelemetryResponse {
+        let (axial_ca, axial_t) = self.reactor.axial_profiles();
+
+        match self.log.get_since(since_seq, client_epoch) {
+            Ok(raw_samples) => {
+                let samples = raw_samples
+                    .into_iter()
+                    .map(|s| -> TelemetrySample {
+                        TelemetrySample {
+                            seq_id: s.seq_id,
+                            epoch: s.epoch,
+                            sim_time_s: s.t_sim,
+                            ca: s.ca,
+                            cb: s.cb,
+                            t_real: s.temp_real,
+                            t_measured: s.temp_medida,
+                            tj: s.tj,
+                            valve_cmd_pct: s.salida_pid,
+                            pid_sp: s.consigna,
+                            stiffness_warning: s.rigidez,
+                            batch_phase: s.fase_lote.map(to_batch_phase_dto),
+                            axial_ca: axial_ca.clone(),
+                            axial_t: axial_t.clone(),
+                        }
+                    })
+                    .collect();
+
+                TelemetryResponse {
+                    epoch: self.log.current_epoch(),
+                    speed: self.speed,
+                    rewound_to_sim_time_s: self.rewound_to_sim_time_s,
+                    samples,
+                    snapshot: None,
+                    active_users: self.users.clone(),
+                }
+            }
+            Err(_) => TelemetryResponse {
+                epoch: self.log.current_epoch(),
+                speed: self.speed,
+                rewound_to_sim_time_s: self.rewound_to_sim_time_s,
+                samples: Vec::new(),
+                snapshot: Some(self.snapshot()),
+                active_users: self.users.clone(),
+            },
+        }
+    }
+
+    /// Exporta todas las muestras de la epoch actual en formato CSV.
+    pub fn export_csv(&self) -> String {
+        let (axial_ca, axial_t) = self.reactor.axial_profiles();
+        let samples: Vec<TelemetrySample> = self
+            .log
+            .all_samples()
+            .into_iter()
+            .map(|s| -> TelemetrySample {
+                TelemetrySample {
+                    seq_id: s.seq_id,
+                    epoch: s.epoch,
+                    sim_time_s: s.t_sim,
+                    ca: s.ca,
+                    cb: s.cb,
+                    t_real: s.temp_real,
+                    t_measured: s.temp_medida,
+                    tj: s.tj,
+                    valve_cmd_pct: s.salida_pid,
+                    pid_sp: s.consigna,
+                    stiffness_warning: s.rigidez,
+                    batch_phase: s.fase_lote.map(to_batch_phase_dto),
+                    axial_ca: axial_ca.clone(),
+                    axial_t: axial_t.clone(),
+                }
+            })
+            .collect();
+
+        to_csv(&samples)
+    }
+
+    fn update_user_last_control(&mut self, user_name: Option<&str>, action: &str) {
+        let Some(name) = user_name else { return };
+        if let Some(user) = self.users.iter_mut().find(|u| u.user_name == name) {
+            user.last_control = Some(action.to_string());
+        }
+    }
+}
+
+fn steps_for_speed(speed: SimSpeed) -> usize {
+    match speed {
+        SimSpeed::Paused => 0,
+        SimSpeed::X1 => 1,
+        SimSpeed::X5 => 5,
+        SimSpeed::X10 => 10,
+        SimSpeed::X50 => 50,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::protocol::dto::Role;
+
+    #[test]
+    fn test_cstr_room_creation() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 42,
+        };
+        let sala = Sala::new("sala-cstr".to_string(), req);
+        assert_eq!(sala.room_id, "sala-cstr");
+        assert_eq!(sala.reactor_type, ReactorType::Cstr);
+        assert_eq!(sala.speed, SimSpeed::X1);
+        assert!(sala.users.is_empty());
+        assert_eq!(sala.log.len(), 0);
+        assert_eq!(sala.reactor.current_batch_phase(), None);
+        assert_eq!(sala.reactor.real_temperature_k(), 310.0);
+    }
+
+    #[test]
+    fn test_batch_room_creation() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Batch,
+            seed: 123,
+        };
+        let sala = Sala::new("sala-batch".to_string(), req);
+        assert_eq!(sala.reactor_type, ReactorType::Batch);
+        assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
+    }
+
+    #[test]
+    fn test_pfr_room_creation() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Pfr,
+            seed: 999,
+        };
+        let sala = Sala::new("sala-pfr".to_string(), req);
+        assert_eq!(sala.reactor_type, ReactorType::Pfr);
+        assert_eq!(sala.reactor.current_batch_phase(), None);
+    }
+
+    #[test]
+    fn test_user_join_and_snapshot_generation() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 777,
+        };
+        let mut sala = Sala::new("sala-test".to_string(), req);
+
+        // Snapshot inicial con valores por defecto del reactor y seq_id = 0
+        let snap0 = sala.snapshot();
+        assert_eq!(snap0.latest_seq_id, 0);
+        assert_eq!(snap0.epoch, 1);
+        assert_eq!(snap0.sim_time_s, 0.0);
+        assert_eq!(snap0.latest_sample.seq_id, 0);
+        assert_eq!(snap0.latest_sample.t_real, 310.0);
+        assert!(snap0.latest_sample.axial_ca.is_none());
+        assert!(snap0.active_users.is_empty());
+
+        // Primer usuario se une
+        let join_res = sala.join(JoinRoomRequest {
+            user_name: "alumno_1".to_string(),
+            role: Role::Student,
+        });
+        assert_eq!(join_res.snapshot.active_users.len(), 1);
+        assert_eq!(join_res.snapshot.active_users[0].user_name, "alumno_1");
+        assert_eq!(join_res.snapshot.active_users[0].role, Role::Student);
+
+        // Mismo usuario se vuelve a unir con rol actualizado (no duplica)
+        let join_res2 = sala.join(JoinRoomRequest {
+            user_name: "alumno_1".to_string(),
+            role: Role::Teacher,
+        });
+        assert_eq!(join_res2.snapshot.active_users.len(), 1);
+        assert_eq!(join_res2.snapshot.active_users[0].role, Role::Teacher);
+
+        // Segundo usuario se une
+        let join_res3 = sala.join(JoinRoomRequest {
+            user_name: "alumno_2".to_string(),
+            role: Role::Student,
+        });
+        assert_eq!(join_res3.snapshot.active_users.len(), 2);
+    }
+
+    #[test]
+    fn test_tick_advances_simulation_clock_and_samples() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 1234,
+        };
+        let mut sala = Sala::new("sala-tick".to_string(), req);
+
+        // 1. Con SimSpeed::Paused no debe avanzar el tiempo ni generar muestras
+        sala.speed = SimSpeed::Paused;
+        let paused_samples = sala.tick();
+        assert!(paused_samples.is_empty());
+        assert_eq!(sala.reactor.simulation_time_seconds(), 0.0);
+        assert_eq!(sala.log.len(), 0);
+
+        // 2. Con SimSpeed::X1 avanza 1 paso (0.1 s) y genera 1 muestra
+        sala.speed = SimSpeed::X1;
+        let x1_samples = sala.tick();
+        assert_eq!(x1_samples.len(), 1);
+        assert_eq!(x1_samples[0].seq_id, 1);
+        assert!((sala.reactor.simulation_time_seconds() - 0.1).abs() < 1e-9);
+        assert_eq!(sala.log.len(), 1);
+
+        // 3. Con SimSpeed::X5 avanza 5 pasos (0.5 s más -> total 0.6 s) y genera 5 muestras
+        sala.speed = SimSpeed::X5;
+        let x5_samples = sala.tick();
+        assert_eq!(x5_samples.len(), 5);
+        assert_eq!(x5_samples[0].seq_id, 2);
+        assert_eq!(x5_samples[4].seq_id, 6);
+        assert!((sala.reactor.simulation_time_seconds() - 0.6).abs() < 1e-9);
+        assert_eq!(sala.log.len(), 6);
+
+        // Snapshot posterior al tick refleja el último seq_id
+        let snap = sala.snapshot();
+        assert_eq!(snap.latest_seq_id, 6);
+        assert!((snap.sim_time_s - 0.6).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_pfr_tick_includes_axial_profiles() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Pfr,
+            seed: 4321,
+        };
+        let mut sala = Sala::new("sala-pfr-tick".to_string(), req);
+        sala.speed = SimSpeed::X1;
+
+        let samples = sala.tick();
+        assert_eq!(samples.len(), 1);
+        let sample = &samples[0];
+        assert!(sample.axial_ca.is_some());
+        assert!(sample.axial_t.is_some());
+        assert_eq!(sample.axial_ca.as_ref().unwrap().len(), PFR_CELLS);
+        assert_eq!(sample.axial_t.as_ref().unwrap().len(), PFR_CELLS);
+    }
+
+    #[test]
+    fn test_apply_valid_commands_and_audit() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 555,
+        };
+        let mut sala = Sala::new("sala-cmd".to_string(), req);
+        sala.join(JoinRoomRequest {
+            user_name: "alumno".to_string(),
+            role: Role::Student,
+        });
+
+        // comando valvula manual
+        let cmd_valve = CommandPayload::SetValveManual {
+            opening_pct: 75.0,
+            client_seq: 1,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_valve).is_ok());
+        assert_eq!(sala.reactor.valve_opening_percent(), 75.0);
+        assert_eq!(
+            sala.users[0].last_control.as_deref(),
+            Some("SetValveManual")
+        );
+
+        // comando modo PID y setpoint
+        let cmd_pid = CommandPayload::SetPidMode {
+            auto: true,
+            setpoint_k: 330.0,
+            client_seq: 2,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_pid).is_ok());
+        assert!(sala.reactor.is_pid_auto());
+        assert_eq!(sala.reactor.pid_setpoint_k(), 330.0);
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("SetPidMode"));
+
+        // comando seteo parametros PID
+        let cmd_params = CommandPayload::SetPidParams {
+            kp: 3.5,
+            ti: 60.0,
+            td: 5.0,
+            client_seq: 3,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_params).is_ok());
+        assert_eq!(sala.reactor.pid_params(), (3.5, 60.0, 5.0));
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("SetPidParams"));
+
+        let cmd_feed = CommandPayload::SetFeed {
+            f: 0.02,
+            ca0: 1500.0,
+            cb0: 1200.0,
+            t0: 305.0,
+            client_seq: 4,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_feed).is_ok());
+        let inp = sala.reactor.inputs();
+        assert_eq!(inp.f, 0.02);
+        assert_eq!(inp.ca0, 1500.0);
+        assert_eq!(inp.cb0, 1200.0);
+        assert_eq!(inp.t0, 305.0);
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("SetFeed"));
+    }
+
+    #[test]
+    fn test_reject_invalid_commands_without_mutating_state() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 888,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+
+        // estado inicial
+        let initial_opening = sala.reactor.valve_opening_percent();
+        let initial_sp = sala.reactor.pid_setpoint_k();
+        let initial_pid_params = sala.reactor.pid_params();
+        let initial_inputs = *sala.reactor.inputs();
+
+        // valvula fuera de rango (> 100 o < 0)
+        let err1 = sala.apply_command(
+            None,
+            CommandPayload::SetValveManual {
+                opening_pct: 120.0,
+                client_seq: 1,
+            },
+        );
+        assert!(err1.is_err());
+        assert_eq!(sala.reactor.valve_opening_percent(), initial_opening);
+
+        let err2 = sala.apply_command(
+            None,
+            CommandPayload::SetValveManual {
+                opening_pct: -10.0,
+                client_seq: 2,
+            },
+        );
+        assert!(err2.is_err());
+        assert_eq!(sala.reactor.valve_opening_percent(), initial_opening);
+
+        // setpoint invalido (<= 0 o infinito)
+        let err3 = sala.apply_command(
+            None,
+            CommandPayload::SetPidMode {
+                auto: true,
+                setpoint_k: -50.0,
+                client_seq: 3,
+            },
+        );
+        assert!(err3.is_err());
+        assert_eq!(sala.reactor.pid_setpoint_k(), initial_sp);
+
+        // parametros PID invalidos (kp <= 0, ti <= 0, td < 0)
+        let err4 = sala.apply_command(
+            None,
+            CommandPayload::SetPidParams {
+                kp: -1.0,
+                ti: 50.0,
+                td: 0.0,
+                client_seq: 4,
+            },
+        );
+        assert!(err4.is_err());
+        assert_eq!(sala.reactor.pid_params(), initial_pid_params);
+
+        let err5 = sala.apply_command(
+            None,
+            CommandPayload::SetPidParams {
+                kp: 2.0,
+                ti: 0.0,
+                td: 0.0,
+                client_seq: 5,
+            },
+        );
+        assert!(err5.is_err());
+        assert_eq!(sala.reactor.pid_params(), initial_pid_params);
+
+        // alimentacion invalida (f < 0 o t0 <= 0)
+        let err6 = sala.apply_command(
+            None,
+            CommandPayload::SetFeed {
+                f: -0.05,
+                ca0: 1000.0,
+                cb0: 1000.0,
+                t0: 300.0,
+                client_seq: 6,
+            },
+        );
+        assert!(err6.is_err());
+        assert_eq!(sala.reactor.inputs().f, initial_inputs.f);
+
+        let err7 = sala.apply_command(
+            None,
+            CommandPayload::SetFeed {
+                f: 0.01,
+                ca0: 1000.0,
+                cb0: 1000.0,
+                t0: -300.0,
+                client_seq: 7,
+            },
+        );
+        assert!(err7.is_err());
+        assert_eq!(sala.reactor.inputs().t0, initial_inputs.t0);
+    }
+
+    #[test]
+    fn test_batch_operations_machine_and_rejections() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Batch,
+            seed: 321,
+        };
+        let mut sala = Sala::new("sala-batch-ops".to_string(), req);
+        sala.join(JoinRoomRequest {
+            user_name: "quimico".to_string(),
+            role: Role::Student,
+        });
+
+        assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
+
+        // transicion invalida desde Idle -> intentar StartReaction debe fallar
+        let err_start = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::StartReaction,
+                client_seq: 1,
+            },
+        );
+        assert!(err_start.is_err());
+        assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
+
+        // transicion valida: Idle -> Charge -> Charging
+        let res_charge = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 2,
+            },
+        );
+        assert_eq!(res_charge.unwrap(), BatchPhaseDto::Charging);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Charging)
+        );
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("BatchOp"));
+
+        // Charging -> StartReaction -> Reacting
+        let res_react = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::StartReaction,
+                client_seq: 3,
+            },
+        );
+        assert_eq!(res_react.unwrap(), BatchPhaseDto::Reacting);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Reacting)
+        );
+
+        // Reacting -> Drain -> Draining
+        let res_drain = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::Drain,
+                client_seq: 4,
+            },
+        );
+        assert_eq!(res_drain.unwrap(), BatchPhaseDto::Draining);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Draining)
+        );
+
+        // CSTR no debe aceptar BatchOp
+        let cstr_req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 111,
+        };
+        let mut sala_cstr = Sala::new("sala-cstr".to_string(), cstr_req);
+        let err_cstr = sala_cstr.apply_batch_op(
+            None,
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 1,
+            },
+        );
+        assert!(err_cstr.is_err());
+    }
+
+    #[test]
+    fn test_telemetry_since_recent_samples_and_snapshot_fallback() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 123,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.speed = SimSpeed::X5;
+        sala.tick();
+
+        // consulta normal desde seq_id 0
+        let res1 = sala.telemetry_since(0, 1);
+        assert_eq!(res1.samples.len(), 5);
+        assert!(res1.snapshot.is_none());
+        assert_eq!(res1.epoch, 1);
+
+        // consulta desde seq_id 5
+        let res2 = sala.telemetry_since(5, 1);
+        assert!(res2.samples.is_empty());
+        assert!(res2.snapshot.is_none());
+
+        // consulta con epoch invalida
+        let res3 = sala.telemetry_since(5, 99);
+        assert!(res3.samples.is_empty());
+        assert!(res3.snapshot.is_some());
+        assert_eq!(res3.snapshot.unwrap().epoch, 1);
+    }
+
+    #[test]
+    fn test_rewind_increments_epoch_and_syncs_history() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 456,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.speed = SimSpeed::X50;
+        sala.tick();
+        assert_eq!(sala.log.current_epoch(), 1);
+        assert_eq!(sala.log.len(), 50);
+
+        let restored_t = sala.rewind_to(2.0);
+        assert!(restored_t <= 2.0);
+        assert_eq!(sala.log.current_epoch(), 2);
+        assert_eq!(sala.rewound_to_sim_time_s, Some(restored_t));
+        assert!(sala.log.len() < 50);
+
+        let res = sala.telemetry_since(20, 1);
+        assert!(res.snapshot.is_some());
+        assert_eq!(res.epoch, 2);
+    }
+
+    #[test]
+    fn test_export_csv_output() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 789,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.speed = SimSpeed::X1;
+        sala.tick();
+
+        let csv = sala.export_csv();
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("seq_id,epoch,sim_time_s"));
+        assert!(lines[1].starts_with("1,1,0.1,"));
+    }
+}
