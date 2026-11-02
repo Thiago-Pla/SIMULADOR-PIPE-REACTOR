@@ -233,7 +233,7 @@ pub fn app() -> Html {
                                                     <TelemetryCharts />
                                                     {
                                                         if *selected_reactor == ReactorType::Pfr {
-                                                            html! { <PfrAxialChart /> }
+                                                            html! { <PfrAxialChart/> }
                                                         } else {
                                                             html! {}
                                                         }
