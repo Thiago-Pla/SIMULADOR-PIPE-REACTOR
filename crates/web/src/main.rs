@@ -1,11 +1,10 @@
-use yew::prelude::*;
+//! Punto de entrada de la aplicación Yew/WASM PipeSplash.
 
-#[function_component(App)]
-fn app() -> Html {
-    html! {
-        <div>{ "PipeSplash Simulator" }</div>
-    }
-}
+pub mod app;
+pub mod components;
+pub mod state;
+
+use app::App;
 
 fn main() {
     yew::Renderer::<App>::new().render();

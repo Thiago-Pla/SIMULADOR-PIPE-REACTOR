@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="es" data-light="dusk">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Simulador de Reactores Químicos - UBA FIUBA</title>
+    <meta name="description" content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
+    <meta property="og:title" content="Simulador de Reactores Químicos - UBA FIUBA" />
+    <meta property="og:description" content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
+    <link data-trunk rel="css" href="index.css" />
+    <link data-trunk rel="copy-dir" href="public/assets" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+      tailwind.config = {
+        theme: {
+          extend: {
+            colors: {
+              panel: 'var(--panel)',
+              'panel-elevated': 'var(--panel-elevated)',
+              chip: 'var(--chip)',
+              line: 'var(--line)',
+              ink: 'var(--ink)',
+              muted: 'var(--muted)',
+              sage: 'var(--sage)',
+            }
+          }
+        }
+      }
+    </script>
+  </head>
+  <body class="overflow-hidden antialiased select-none bg-[#0d0f14] text-[#f3f4f8]">
+    <div id="root"></div>
+  </body>
+</html>
+
