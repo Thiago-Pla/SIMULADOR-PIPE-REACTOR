@@ -1,9 +1,10 @@
 //! Modulo de gestion y estado de sala para el simulador.
 
+use common::csv::to_csv;
 use common::protocol::dto::{
     ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload, CreateRoomRequest,
     JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, RoomSnapshot, ScenarioKind,
-    SimSpeed, TelemetrySample,
+    SimSpeed, TelemetryResponse, TelemetrySample,
 };
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
@@ -667,6 +668,86 @@ impl Sala {
         self.update_user_last_control(user_name, "BatchOp");
         Ok(to_batch_phase_dto(new_phase))
     }
+    /// Devuelve las muestras generadas desde `since_seq` para la epoch `client_epoch`.
+    ///
+    /// Si la epoch no coincide o el buffer circular elimino muestras,
+    /// devuelve un snapshot completo y samples vacio para reiniciar el cliente.
+    pub fn telemetry_since(&self, since_seq: u64, client_epoch: u64) -> TelemetryResponse {
+        let (axial_ca, axial_t) = self.reactor.axial_profiles();
+
+        match self.log.get_since(since_seq, client_epoch) {
+            Ok(raw_samples) => {
+                let samples = raw_samples
+                    .into_iter()
+                    .map(|s| -> TelemetrySample {
+                        TelemetrySample {
+                            seq_id: s.seq_id,
+                            epoch: s.epoch,
+                            sim_time_s: s.t_sim,
+                            ca: s.ca,
+                            cb: s.cb,
+                            t_real: s.temp_real,
+                            t_measured: s.temp_medida,
+                            tj: s.tj,
+                            valve_cmd_pct: s.salida_pid,
+                            pid_sp: s.consigna,
+                            stiffness_warning: s.rigidez,
+                            batch_phase: s.fase_lote.map(to_batch_phase_dto),
+                            axial_ca: axial_ca.clone(),
+                            axial_t: axial_t.clone(),
+                        }
+                    })
+                    .collect();
+
+                TelemetryResponse {
+                    epoch: self.log.current_epoch(),
+                    speed: self.speed,
+                    rewound_to_sim_time_s: self.rewound_to_sim_time_s,
+                    samples,
+                    snapshot: None,
+                    active_users: self.users.clone(),
+                }
+            }
+            Err(_) => TelemetryResponse {
+                epoch: self.log.current_epoch(),
+                speed: self.speed,
+                rewound_to_sim_time_s: self.rewound_to_sim_time_s,
+                samples: Vec::new(),
+                snapshot: Some(self.snapshot()),
+                active_users: self.users.clone(),
+            },
+        }
+    }
+
+    /// Exporta todas las muestras de la epoch actual en formato CSV.
+    pub fn export_csv(&self) -> String {
+        let (axial_ca, axial_t) = self.reactor.axial_profiles();
+        let samples: Vec<TelemetrySample> = self
+            .log
+            .all_samples()
+            .into_iter()
+            .map(|s| -> TelemetrySample {
+                TelemetrySample {
+                    seq_id: s.seq_id,
+                    epoch: s.epoch,
+                    sim_time_s: s.t_sim,
+                    ca: s.ca,
+                    cb: s.cb,
+                    t_real: s.temp_real,
+                    t_measured: s.temp_medida,
+                    tj: s.tj,
+                    valve_cmd_pct: s.salida_pid,
+                    pid_sp: s.consigna,
+                    stiffness_warning: s.rigidez,
+                    batch_phase: s.fase_lote.map(to_batch_phase_dto),
+                    axial_ca: axial_ca.clone(),
+                    axial_t: axial_t.clone(),
+                }
+            })
+            .collect();
+
+        to_csv(&samples)
+    }
 
     fn update_user_last_control(&mut self, user_name: Option<&str>, action: &str) {
         let Some(name) = user_name else { return };
@@ -1072,5 +1153,73 @@ mod tests {
             },
         );
         assert!(err_cstr.is_err());
+    }
+
+    #[test]
+    fn test_telemetry_since_recent_samples_and_snapshot_fallback() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 123,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.speed = SimSpeed::X5;
+        sala.tick();
+
+        // consulta normal desde seq_id 0
+        let res1 = sala.telemetry_since(0, 1);
+        assert_eq!(res1.samples.len(), 5);
+        assert!(res1.snapshot.is_none());
+        assert_eq!(res1.epoch, 1);
+
+        // consulta desde seq_id 5
+        let res2 = sala.telemetry_since(5, 1);
+        assert!(res2.samples.is_empty());
+        assert!(res2.snapshot.is_none());
+
+        // consulta con epoch invalida
+        let res3 = sala.telemetry_since(5, 99);
+        assert!(res3.samples.is_empty());
+        assert!(res3.snapshot.is_some());
+        assert_eq!(res3.snapshot.unwrap().epoch, 1);
+    }
+
+    #[test]
+    fn test_rewind_increments_epoch_and_syncs_history() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 456,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.speed = SimSpeed::X50;
+        sala.tick();
+        assert_eq!(sala.log.current_epoch(), 1);
+        assert_eq!(sala.log.len(), 50);
+
+        let restored_t = sala.rewind_to(2.0);
+        assert!(restored_t <= 2.0);
+        assert_eq!(sala.log.current_epoch(), 2);
+        assert_eq!(sala.rewound_to_sim_time_s, Some(restored_t));
+        assert!(sala.log.len() < 50);
+
+        let res = sala.telemetry_since(20, 1);
+        assert!(res.snapshot.is_some());
+        assert_eq!(res.epoch, 2);
+    }
+
+    #[test]
+    fn test_export_csv_output() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 789,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.speed = SimSpeed::X1;
+        sala.tick();
+
+        let csv = sala.export_csv();
+        let lines: Vec<&str> = csv.lines().collect();
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].starts_with("seq_id,epoch,sim_time_s"));
+        assert!(lines[1].starts_with("1,1,0.1,"));
     }
 }
