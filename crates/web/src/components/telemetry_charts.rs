@@ -57,9 +57,19 @@ where
     F: FnMut(&TelemetrySample) -> f64,
 {
     let mut path = String::with_capacity(samples.len() * 16);
+    let flat_time = time_span < 1e-3;
+    let n = samples.len();
     for (i, s) in samples.iter().enumerate() {
         let cmd = if i == 0 { 'M' } else { 'L' };
-        let x = get_x(s.sim_time_s, min_t, time_span);
+        let x = if flat_time {
+            if n <= 1 {
+                PADDING_LEFT
+            } else {
+                PADDING_LEFT + (i as f64 / (n - 1) as f64) * PLOT_W
+            }
+        } else {
+            get_x(s.sim_time_s, min_t, time_span)
+        };
         let y = get_y(s);
         let _ = write!(path, "{cmd} {x:.1} {y:.1} ");
     }
@@ -82,7 +92,7 @@ pub struct TelemetryChartsProps {
 
 #[function_component(TelemetryCharts)]
 pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
-    if props.history.len() < 2 {
+    if props.history.is_empty() {
         return html! {
             <div class="h-44 flex items-center justify-center text-xs text-[var(--muted)] border-t border-[var(--line)]">
                 { "Recopilando telemetría en tiempo real (5 Hz)..." }
@@ -92,7 +102,14 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
 
     // Ventana deslizante de las últimas 80 muestras (~16 segundos a 5 Hz)
     let start_idx = props.history.len().saturating_sub(80);
-    let window_samples = &props.history[start_idx..];
+    let raw_samples = &props.history[start_idx..];
+    let single_holder;
+    let window_samples: &[TelemetrySample] = if raw_samples.len() == 1 {
+        single_holder = [raw_samples[0].clone(), raw_samples[0].clone()];
+        &single_holder
+    } else {
+        raw_samples
+    };
 
     let min_t = window_samples[0].sim_time_s;
     let max_t = window_samples[window_samples.len() - 1].sim_time_s;
@@ -157,7 +174,7 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                         <span>{ "Pista 1: Temperatura (K)" }</span>
                         <span>{ "280 - 365 K" }</span>
                     </div>
-                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-18 overflow-visible">
+                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible" style="height: 75px; min-height: 75px;">
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(300.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(300.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(325.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(325.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(350.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(350.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
@@ -174,7 +191,7 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                         <span>{ "Pista 2: Especies C_A & C_B" }</span>
                         <span>{ "0 - 1.2 mol/L" }</span>
                     </div>
-                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-18 overflow-visible">
+                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible" style="height: 75px; min-height: 75px;">
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(0.5).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(0.5).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(1.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(1.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
 
@@ -188,7 +205,7 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                         <span>{ "Pista 3: Apertura Válvula PID" }</span>
                         <span>{ "0 - 100%" }</span>
                     </div>
-                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-18 overflow-visible">
+                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible" style="height: 75px; min-height: 75px;">
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(25.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(25.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(50.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(50.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
                         <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(75.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(75.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />

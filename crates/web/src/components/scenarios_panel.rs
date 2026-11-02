@@ -1,18 +1,10 @@
 //! Sidebar izquierdo de navegación, escenarios SCADA y perturbaciones dinámicas.
 //! Dueño: D (P0)
 
-use common::protocol::dto::{PerturbationKind, ReactorType};
+use common::protocol::dto::{PerturbationKind, ReactorType, ScenarioKind};
 use yew::prelude::*;
 
 use crate::components::fiuba_medallion::FiubaMedallion;
-
-/// Tipos de escenarios preconfigurados del simulador.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScenarioKind {
-    Startup,
-    Servo,
-    Regulatory,
-}
 
 #[derive(Properties, PartialEq)]
 pub struct ScenariosPanelProps {

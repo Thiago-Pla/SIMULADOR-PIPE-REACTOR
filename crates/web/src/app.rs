@@ -1,7 +1,11 @@
 //! Layout maestro y enrutamiento entre Galería y Operando.
 //! Dueño: D (P0)
 
-use common::protocol::dto::{ReactorType, Role, SimSpeed};
+use common::protocol::dto::{
+    BatchOpDto, BatchOpRequest, CommandPayload, CreateRoomRequest, PerturbationKind, ReactorType,
+    Role, ScenarioKind, SimSpeed,
+};
+use room::Sala;
 use yew::prelude::*;
 
 use crate::components::detail_card::DetailCard;
@@ -63,12 +67,115 @@ pub fn app() -> Html {
     let show_van_heerden = use_state(|| false);
     let user = use_state(|| ("Operador 1".to_string(), Role::Student));
 
+    // Motor de sala de simulación física en memoria (WASM local)
+    let sala = use_mut_ref(|| {
+        Sala::new(
+            "A1B2".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Cstr,
+                seed: 42,
+            },
+        )
+    });
+
+    let initial_snap = sala.borrow().snapshot();
+    let initial_sample = initial_snap.latest_sample;
+    let pid_auto = use_state(|| initial_snap.pid_auto);
+    let pid_sp = use_state(|| initial_snap.pid_sp_k);
+    let manual_valve = use_state(|| initial_sample.valve_cmd_pct);
+    let pid_params = use_state(|| (initial_snap.kp, initial_snap.ti, initial_snap.td));
+
+    // Historial acumulado y última muestra de telemetría reactiva
+    let history_ref = use_mut_ref(|| vec![initial_sample.clone()]);
+    let history_state = use_state(|| vec![initial_sample.clone()]);
+    let latest_sample = use_state(|| Some(initial_sample));
+    let sim_time = use_state(|| 0.0);
+
     // Sincronizar tema visual con el atributo del DOM (sin unwrap)
     {
         let theme_val = *theme;
         use_effect_with(theme_val, move |&t| {
             update_theme_attribute(t);
             || ()
+        });
+    }
+
+    // Reinicializar sala cuando cambia el tipo de reactor seleccionado
+    {
+        let sala = sala.clone();
+        let history_ref = history_ref.clone();
+        let history_state = history_state.clone();
+        let latest_sample = latest_sample.clone();
+        let sim_time = sim_time.clone();
+        let pid_auto = pid_auto.clone();
+        let pid_sp = pid_sp.clone();
+        let manual_valve = manual_valve.clone();
+        let pid_params = pid_params.clone();
+        let speed = *speed;
+        let selected_reactor = *selected_reactor;
+
+        use_effect_with(selected_reactor, move |&reactor_type| {
+            let mut s = Sala::new(
+                "A1B2".to_string(),
+                CreateRoomRequest {
+                    reactor_type,
+                    seed: 42,
+                },
+            );
+            s.speed = speed;
+            let snap = s.snapshot();
+            let initial = snap.latest_sample;
+            pid_auto.set(snap.pid_auto);
+            pid_sp.set(snap.pid_sp_k);
+            manual_valve.set(initial.valve_cmd_pct);
+            pid_params.set((snap.kp, snap.ti, snap.td));
+            *sala.borrow_mut() = s;
+            history_ref.borrow_mut().clear();
+            history_ref.borrow_mut().push(initial.clone());
+            history_state.set(vec![initial.clone()]);
+            latest_sample.set(Some(initial));
+            sim_time.set(0.0);
+            || ()
+        });
+    }
+
+    // Bucle de simulación física local a 5 Hz (200 ms) en Modo Operando
+    {
+        let sala = sala.clone();
+        let history_ref = history_ref.clone();
+        let history_state = history_state.clone();
+        let latest_sample = latest_sample.clone();
+        let sim_time = sim_time.clone();
+        let mode = *mode;
+
+        use_effect_with(mode, move |&m| {
+            let mut interval_holder = None;
+            if m == ModoVista::Operando {
+                let interval = gloo_timers::callback::Interval::new(200, move || {
+                    let mut s = sala.borrow_mut();
+                    let new_samples = s.tick();
+                    let t_now = s.reactor.simulation_time_seconds();
+                    sim_time.set(t_now);
+
+                    if !new_samples.is_empty() {
+                        if let Some(last) = new_samples.last().cloned() {
+                            latest_sample.set(Some(last));
+                        }
+                        let mut h = history_ref.borrow_mut();
+                        h.extend(new_samples);
+                        if h.len() > 3000 {
+                            let sobrante = h.len() - 3000;
+                            h.drain(..sobrante);
+                        }
+                        history_state.set(h.clone());
+                    }
+                });
+                interval_holder = Some(interval);
+            }
+
+            move || {
+                drop(interval_holder);
+            }
         });
     }
 
@@ -109,14 +216,157 @@ pub fn app() -> Html {
 
     let on_speed_change = {
         let speed = speed.clone();
+        let sala = sala.clone();
         Callback::from(move |s: SimSpeed| {
             speed.set(s);
+            let _ = sala
+                .borrow_mut()
+                .apply_command(None, CommandPayload::SetSimSpeed { speed: s });
         })
     };
 
-    let on_rewind = Callback::from(|_target_s: f64| {});
+    let on_apply_scenario = {
+        let sala = sala.clone();
+        let latest_sample = latest_sample.clone();
+        Callback::from(move |scenario: ScenarioKind| {
+            let mut s = sala.borrow_mut();
+            let _ = s.apply_command(
+                None,
+                CommandPayload::ApplyScenario {
+                    scenario,
+                    client_seq: 1,
+                },
+            );
+            let snap = s.snapshot();
+            latest_sample.set(Some(snap.latest_sample));
+        })
+    };
 
-    let on_export_csv = Callback::from(|()| {});
+    let on_apply_disturbance = {
+        let sala = sala.clone();
+        let latest_sample = latest_sample.clone();
+        Callback::from(move |perturbation: PerturbationKind| {
+            let mut s = sala.borrow_mut();
+            let _ = s.apply_command(
+                None,
+                CommandPayload::InjectPerturbation {
+                    kind: perturbation,
+                    client_seq: 1,
+                },
+            );
+            let snap = s.snapshot();
+            latest_sample.set(Some(snap.latest_sample));
+        })
+    };
+
+    let on_toggle_pid_mode = {
+        let sala = sala.clone();
+        let pid_auto = pid_auto.clone();
+        let pid_sp = pid_sp.clone();
+        Callback::from(move |auto: bool| {
+            pid_auto.set(auto);
+            let _ = sala.borrow_mut().apply_command(
+                None,
+                CommandPayload::SetPidMode {
+                    auto,
+                    setpoint_k: *pid_sp,
+                    client_seq: 1,
+                },
+            );
+        })
+    };
+
+    let on_setpoint_change = {
+        let sala = sala.clone();
+        let pid_auto = pid_auto.clone();
+        let pid_sp = pid_sp.clone();
+        Callback::from(move |sp: f64| {
+            pid_sp.set(sp);
+            let _ = sala.borrow_mut().apply_command(
+                None,
+                CommandPayload::SetPidMode {
+                    auto: *pid_auto,
+                    setpoint_k: sp,
+                    client_seq: 1,
+                },
+            );
+        })
+    };
+
+    let on_manual_valve_change = {
+        let sala = sala.clone();
+        let manual_valve = manual_valve.clone();
+        Callback::from(move |opening_pct: f64| {
+            manual_valve.set(opening_pct);
+            let _ = sala.borrow_mut().apply_command(
+                None,
+                CommandPayload::SetValveManual {
+                    opening_pct,
+                    client_seq: 1,
+                },
+            );
+        })
+    };
+
+    let on_params_change = {
+        let sala = sala.clone();
+        let pid_params = pid_params.clone();
+        Callback::from(move |(kp, ti, td): (f64, f64, f64)| {
+            pid_params.set((kp, ti, td));
+            let _ = sala.borrow_mut().apply_command(
+                None,
+                CommandPayload::SetPidParams {
+                    kp,
+                    ti,
+                    td,
+                    client_seq: 1,
+                },
+            );
+        })
+    };
+
+    let on_batch_op = {
+        let sala = sala.clone();
+        let latest_sample = latest_sample.clone();
+        Callback::from(move |op: BatchOpDto| {
+            let mut s = sala.borrow_mut();
+            if s.apply_batch_op(None, BatchOpRequest { op, client_seq: 1 })
+                .is_ok()
+            {
+                let snap = s.snapshot();
+                latest_sample.set(Some(snap.latest_sample));
+            }
+        })
+    };
+
+    let on_rewind = {
+        let sala = sala.clone();
+        let history_ref = history_ref.clone();
+        let history_state = history_state.clone();
+        let latest_sample = latest_sample.clone();
+        let sim_time = sim_time.clone();
+        Callback::from(move |target_s: f64| {
+            let mut s = sala.borrow_mut();
+            let restored = s.rewind_to(target_s);
+            sim_time.set(restored);
+            let mut h = history_ref.borrow_mut();
+            h.retain(|s| s.sim_time_s <= restored);
+            history_state.set(h.clone());
+            let snap = s.snapshot();
+            latest_sample.set(Some(snap.latest_sample));
+        })
+    };
+
+    let on_export_csv = {
+        let history_state = history_state.clone();
+        let selected_reactor = *selected_reactor;
+        Callback::from(move |()| {
+            let csv = common::csv::to_csv(&history_state);
+            let filename =
+                format!("pipesplash_{:?}_telemetria.csv", selected_reactor).to_lowercase();
+            let _ = crate::components::export_btn::descargar_csv(&filename, &csv);
+        })
+    };
 
     let on_toggle_focus = {
         let focus_mode = focus_mode.clone();
@@ -161,6 +411,17 @@ pub fn app() -> Html {
         })
     };
 
+    // Perfiles axiales PFR para el gráfico espacial
+    let (pfr_axial_ca, pfr_axial_t) =
+        latest_sample
+            .as_ref()
+            .map_or((Vec::new(), Vec::new()), |s| {
+                (
+                    s.axial_ca.as_ref().map_or(Vec::new(), |v| v.to_vec()),
+                    s.axial_t.as_ref().map_or(Vec::new(), |v| v.to_vec()),
+                )
+            });
+
     html! {
         <div class="relative w-screen h-screen overflow-hidden bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans-custom select-none">
             {
@@ -189,10 +450,11 @@ pub fn app() -> Html {
                         <div class="relative w-full h-full flex flex-col">
                             <TimeBar
                                 selected_reactor={*selected_reactor}
+                                room_id="A1B2"
                                 on_go_to_lobby={on_go_to_lobby.clone()}
                                 speed={*speed}
                                 on_speed_change={on_speed_change}
-                                sim_time={0.0}
+                                sim_time={*sim_time}
                                 on_rewind={on_rewind}
                                 on_export_csv={on_export_csv}
                                 focus_mode={*focus_mode}
@@ -201,7 +463,12 @@ pub fn app() -> Html {
                                 on_toggle_left_panel={on_toggle_left_panel}
                                 show_right_panel={*show_right_panel}
                                 on_toggle_right_panel={on_toggle_right_panel}
-                            />
+                            >
+                                <crate::components::export_btn::ExportBtn
+                                    samples={(*history_state).clone()}
+                                    reactor_name={Some(format!("{:?}", *selected_reactor).to_lowercase())}
+                                />
+                            </TimeBar>
                             <div class="flex-1 flex overflow-hidden">
                                 {
                                     if !*focus_mode && *show_left_panel {
@@ -209,6 +476,8 @@ pub fn app() -> Html {
                                             <ScenariosPanel
                                                 current_reactor={*selected_reactor}
                                                 on_select_reactor={on_select_reactor.clone()}
+                                                on_apply_scenario={on_apply_scenario}
+                                                on_apply_disturbance={on_apply_disturbance}
                                                 on_open_van_heerden={on_open_van_heerden.clone()}
                                                 on_go_to_lobby={on_go_to_lobby.clone()}
                                                 is_lobby={false}
@@ -226,16 +495,25 @@ pub fn app() -> Html {
                                             carousel_braked={*carousel_braked}
                                             focus_mode={*focus_mode}
                                             zoom_state={*zoom_state}
+                                            telemetry={(*latest_sample).clone()}
                                         />
                                     </div>
                                     {
                                         if !*focus_mode {
                                             html! {
                                                 <div class="h-56 flex-shrink-0 bg-[var(--panel)] border-t border-[var(--line)] overflow-y-auto">
-                                                    <TelemetryCharts />
+                                                    <TelemetryCharts
+                                                        history={(*history_state).clone()}
+                                                        current={(*latest_sample).clone()}
+                                                    />
                                                     {
                                                         if *selected_reactor == ReactorType::Pfr {
-                                                            html! { <PfrAxialChart/> }
+                                                            html! {
+                                                                <PfrAxialChart
+                                                                    axial_ca={pfr_axial_ca}
+                                                                    axial_t={pfr_axial_t}
+                                                                />
+                                                            }
                                                         } else {
                                                             html! {}
                                                         }
@@ -253,8 +531,25 @@ pub fn app() -> Html {
                                             <div class="w-[340px] h-full p-2.5 bg-[var(--panel)] border-l border-[var(--line)] overflow-hidden">
                                                 <DetailCard
                                                     reactor_kind={*selected_reactor}
+                                                    t_real={latest_sample.as_ref().map(|s| s.t_real)}
+                                                    t_measured={latest_sample.as_ref().map(|s| s.t_measured)}
+                                                    ca={latest_sample.as_ref().map(|s| if s.ca > 10.0 { s.ca / 1000.0 } else { s.ca })}
+                                                    tj={latest_sample.as_ref().map(|s| s.tj)}
+                                                    pid_auto={*pid_auto}
+                                                    pid_sp={*pid_sp}
+                                                    manual_valve_pct={latest_sample.as_ref().map_or(*manual_valve, |s| s.valve_cmd_pct)}
+                                                    kp={pid_params.0}
+                                                    ti={pid_params.1}
+                                                    td={pid_params.2}
+                                                    stiffness_warning={latest_sample.as_ref().is_some_and(|s| s.stiffness_warning)}
+                                                    batch_phase={latest_sample.as_ref().and_then(|s| s.batch_phase)}
                                                     zoom_state={*zoom_state}
+                                                    on_toggle_pid_mode={on_toggle_pid_mode}
+                                                    on_setpoint_change={on_setpoint_change}
+                                                    on_manual_valve_change={on_manual_valve_change}
+                                                    on_params_change={on_params_change}
                                                     on_toggle_closeup={on_toggle_closeup}
+                                                    on_batch_op={on_batch_op}
                                                 />
                                             </div>
                                         }
