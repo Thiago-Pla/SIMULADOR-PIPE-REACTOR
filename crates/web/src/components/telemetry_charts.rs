@@ -250,5 +250,6 @@ mod tests {
 
         assert!(path.starts_with("M "));
         assert!(path.contains(" L "));
+
     }
 }

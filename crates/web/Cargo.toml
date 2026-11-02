@@ -11,14 +11,21 @@ yew = { version = "0.21", features = ["csr"] }
 gloo-timers = "0.3"
 gloo-net = "0.6"
 web-sys = { version = "0.3", features = [
-    "Blob",
-    "Document",
-    "Element",
-    "HtmlAnchorElement",
-    "HtmlElement",
     "HtmlInputElement",
-    "Url",
+    "HtmlSelectElement",
+    "HtmlAnchorElement",
+    "HtmlCanvasElement",
+    "HtmlElement",
+    "Element",
+    "Document",
     "Window",
+    "Storage",
+    "Blob",
+    "Url",
+    "EventTarget",
+    "Event",
+    "InputEvent",
+    "MouseEvent",
 ] }
 wasm-bindgen = "0.2"
 js-sys = "0.3"
