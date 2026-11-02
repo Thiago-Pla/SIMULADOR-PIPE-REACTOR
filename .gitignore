@@ -3,6 +3,7 @@
 skills-lock.json
 registros.md
 .agents/
+/crates/web/dist
 *sprint*.md
 *SPRINT*.md
 *modulo*.md

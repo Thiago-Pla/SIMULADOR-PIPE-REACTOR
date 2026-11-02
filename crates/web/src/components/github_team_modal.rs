@@ -9,4 +9,3 @@ pub fn github_team_modal() -> Html {
         <div class="github-team-modal-placeholder">{ "GithubTeamModal Placeholder" }</div>
     }
 }
-

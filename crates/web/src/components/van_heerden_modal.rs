@@ -89,8 +89,18 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
     let mut path_qr = String::new();
     for (i, &t) in temps.iter().enumerate() {
         let cmd = if i == 0 { 'M' } else { 'L' };
-        path_qg.push_str(&format!("{} {:.2} {:.2} ", cmd, get_x(t), get_y(qg_vals[i])));
-        path_qr.push_str(&format!("{} {:.2} {:.2} ", cmd, get_x(t), get_y(qr_vals[i])));
+        path_qg.push_str(&format!(
+            "{} {:.2} {:.2} ",
+            cmd,
+            get_x(t),
+            get_y(qg_vals[i])
+        ));
+        path_qr.push_str(&format!(
+            "{} {:.2} {:.2} ",
+            cmd,
+            get_x(t),
+            get_y(qr_vals[i])
+        ));
     }
 
     let current_qg = compute_qg(props.current_temp);

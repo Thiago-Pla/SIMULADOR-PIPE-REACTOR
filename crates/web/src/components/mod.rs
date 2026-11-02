@@ -1,3 +1,5 @@
+//! Componentes de la interfaz de usuario en Yew/WASM.
+
 pub mod batch_panel;
 pub mod detail_card;
 pub mod export_btn;
@@ -12,3 +14,5 @@ pub mod telemetry_charts;
 pub mod time_bar;
 pub mod van_heerden_modal;
 
+pub use export_btn::ExportBtn;
+pub use telemetry_charts::TelemetryCharts;
