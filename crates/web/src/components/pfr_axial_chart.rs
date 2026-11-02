@@ -377,8 +377,14 @@ mod tests {
 
         // Verificamos que el hot spot a 400 K quede con headroom debajo de t_max
         let y_hot = get_y_t(400.0, t_min, t_max);
-        assert!(y_hot > PAD_TOP, "y_hot ({y_hot}) debe ser mayor que PAD_TOP ({PAD_TOP})");
-        assert!(y_hot < PAD_TOP + PLOT_H, "y_hot ({y_hot}) debe estar dentro de la altura del cuadrante");
+        assert!(
+            y_hot > PAD_TOP,
+            "y_hot ({y_hot}) debe ser mayor que PAD_TOP ({PAD_TOP})"
+        );
+        assert!(
+            y_hot < PAD_TOP + PLOT_H,
+            "y_hot ({y_hot}) debe estar dentro de la altura del cuadrante"
+        );
     }
 
     #[test]
