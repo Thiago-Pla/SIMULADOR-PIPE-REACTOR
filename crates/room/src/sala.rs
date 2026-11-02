@@ -1,15 +1,17 @@
 //! Modulo de gestion y estado de sala para el simulador.
 
 use common::protocol::dto::{
-    ActiveUserDto, BatchPhaseDto, CreateRoomRequest, JoinRoomRequest, JoinRoomResponse,
-    ReactorType, RoomSnapshot, SimSpeed, TelemetrySample,
+    ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload, CreateRoomRequest,
+    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, RoomSnapshot, ScenarioKind,
+    SimSpeed, TelemetrySample,
 };
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
 use simulator_core::pid::{ControlMode, PidConfig};
+use simulator_core::scenarios::Escenario;
 use simulator_core::sim::RoomSimulator;
 use simulator_core::telemetry::{TelemetryData, TelemetryLog};
-use simulator_core::types::{BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
+use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
 
 pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
 
@@ -263,6 +265,118 @@ impl RoomReactor {
             }
         }
     }
+
+    pub fn set_valve_manual(&mut self, opening_pct: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => {
+                simulator.set_pid_auto(false, simulator.pid_setpoint());
+                simulator.set_valve_manual(opening_pct);
+            }
+            RoomReactor::Batch { simulator, .. } => {
+                simulator.set_pid_auto(false, simulator.pid_setpoint());
+                simulator.set_valve_manual(opening_pct);
+            }
+            RoomReactor::Pfr { simulator } => {
+                simulator.set_pid_auto(false, simulator.pid_setpoint());
+                simulator.set_valve_manual(opening_pct);
+            }
+        }
+    }
+
+    pub fn set_pid_auto(&mut self, auto: bool, setpoint_k: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.set_pid_auto(auto, setpoint_k),
+            RoomReactor::Batch { simulator, .. } => simulator.set_pid_auto(auto, setpoint_k),
+            RoomReactor::Pfr { simulator } => simulator.set_pid_auto(auto, setpoint_k),
+        }
+    }
+
+    pub fn set_pid_params(&mut self, kp: f64, ti: f64, td: f64) -> Result<(), String> {
+        let res = match self {
+            RoomReactor::Cstr { simulator } => simulator.set_pid_params(kp, ti, td),
+            RoomReactor::Batch { simulator, .. } => simulator.set_pid_params(kp, ti, td),
+            RoomReactor::Pfr { simulator } => simulator.set_pid_params(kp, ti, td),
+        };
+        res.map_err(|e| format!("Parametros del PID invalidos: {:?}", e))
+    }
+
+    pub fn set_feed(&mut self, f: f64, ca0: f64, cb0: f64, t0: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.set_feed(f, ca0, cb0, t0),
+            RoomReactor::Batch { simulator, .. } => simulator.set_feed(0.0, ca0, cb0, t0),
+            RoomReactor::Pfr { simulator } => simulator.set_feed(f, ca0, cb0, t0),
+        }
+    }
+
+    pub fn set_jacket_inlet_temp(&mut self, tj0: f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.set_jacket_inlet_temp(tj0),
+            RoomReactor::Batch { simulator, .. } => simulator.set_jacket_inlet_temp(tj0),
+            RoomReactor::Pfr { simulator } => simulator.set_jacket_inlet_temp(tj0),
+        }
+    }
+
+    pub fn apply_perturbation(&mut self, kind: &PerturbationKind) {
+        let inp = *self.inputs();
+        match kind {
+            PerturbationKind::FeedTempStep { delta_t0_k } => {
+                let new_t0 = (inp.t0 + delta_t0_k).max(1.0);
+                self.set_feed(inp.f, inp.ca0, inp.cb0, new_t0);
+            }
+            PerturbationKind::FeedFlowStep { delta_f } => {
+                let new_f = (inp.f + delta_f).max(0.0);
+                self.set_feed(new_f, inp.ca0, inp.cb0, inp.t0);
+            }
+            PerturbationKind::FeedConcStep {
+                delta_ca0,
+                delta_cb0,
+            } => {
+                let new_ca0 = (inp.ca0 + delta_ca0).max(0.0);
+                let new_cb0 = (inp.cb0 + delta_cb0).max(0.0);
+                self.set_feed(inp.f, new_ca0, new_cb0, inp.t0);
+            }
+            PerturbationKind::JacketTempStep { delta_tj0_k } => {
+                let new_tj0 = (inp.tj0 + delta_tj0_k).max(1.0);
+                self.set_jacket_inlet_temp(new_tj0);
+            }
+        }
+    }
+
+    pub fn apply_scenario(&mut self, scenario: ScenarioKind) {
+        let esc = match scenario {
+            ScenarioKind::Startup => Escenario::arranque(),
+            ScenarioKind::Servo => Escenario::servo(),
+            ScenarioKind::Regulatory => Escenario::regulatorio(),
+        };
+        let _ = self.set_pid_params(esc.kp, esc.ti, esc.td);
+        self.set_pid_auto(esc.modo_automatico_inicial, esc.consigna_inicial);
+        self.set_feed(
+            esc.entradas_base.f,
+            esc.entradas_base.ca0,
+            esc.entradas_base.cb0,
+            esc.entradas_base.t0,
+        );
+        self.set_jacket_inlet_temp(esc.entradas_base.tj0);
+    }
+
+    pub fn apply_batch_op(&mut self, op: BatchOp) -> Result<BatchPhase, String> {
+        match self {
+            RoomReactor::Batch { batch_phase, .. } => {
+                let next = batch_phase.apply_op(op).map_err(|e| e.to_string())?;
+                *batch_phase = next;
+                Ok(next)
+            }
+            _ => Err("Operacion de batch no soportada en reactores CSTR/PFR".to_string()),
+        }
+    }
+
+    pub fn rewind_to(&mut self, target_time_s: f64) -> (u64, f64) {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.rewind_to(target_time_s),
+            RoomReactor::Batch { simulator, .. } => simulator.rewind_to(target_time_s),
+            RoomReactor::Pfr { simulator } => simulator.rewind_to(target_time_s),
+        }
+    }
 }
 
 fn to_batch_phase_dto(phase: BatchPhase) -> BatchPhaseDto {
@@ -383,7 +497,7 @@ impl Sala {
     }
 
     /// avanza el reloj de la simulacion dependiendo de la velocidad actual ("SimSpeed").
-    pub fn advance_clock(&mut self) -> Vec<TelemetrySample> {
+    pub fn tick(&mut self) -> Vec<TelemetrySample> {
         let steps = steps_for_speed(self.speed);
         let mut samples = Vec::with_capacity(steps);
 
@@ -425,6 +539,140 @@ impl Sala {
         }
 
         samples
+    }
+    /// vuelve atras al reactor y el buffer de telemetria a un tiempo anterior
+    pub fn rewind_to(&mut self, target_sim_time_s: f64) -> f64 {
+        let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
+        self.log.rewind_to(restored_t);
+        self.rewound_to_sim_time_s = Some(restored_t);
+        restored_t
+    }
+
+    /// Aplica un comando recibido por la interfaz web con validacion de rangos
+    ///
+    /// Si los parametros son invalidos, no hace la operacion, tira un error y mantiene sin cambios el estado de la sala y del reactor.
+    pub fn apply_command(
+        &mut self,
+        user_name: Option<&str>,
+        cmd: CommandPayload,
+    ) -> Result<(), String> {
+        match cmd {
+            CommandPayload::SetValveManual { opening_pct, .. } => {
+                if !opening_pct.is_finite() || opening_pct < 0.0 || opening_pct > 100.0 {
+                    return Err(format!(
+                        "Apertura de valvula fuera de rango [0, 100]: {}",
+                        opening_pct
+                    ));
+                }
+                self.reactor.set_valve_manual(opening_pct);
+                self.update_user_last_control(user_name, "SetValveManual");
+                Ok(())
+            }
+            CommandPayload::SetPidMode {
+                auto, setpoint_k, ..
+            } => {
+                if !setpoint_k.is_finite() || setpoint_k <= 0.0 || setpoint_k > 1000.0 {
+                    return Err(format!("Temperatura invalida: {} K", setpoint_k));
+                }
+                self.reactor.set_pid_auto(auto, setpoint_k);
+                self.update_user_last_control(user_name, "SetPidMode");
+                Ok(())
+            }
+            CommandPayload::SetPidParams { kp, ti, td, .. } => {
+                if !kp.is_finite() || kp <= 0.0 {
+                    return Err(format!("Kp invalido (debe ser > 0): {}", kp));
+                }
+                if !ti.is_finite() || ti <= 0.0 {
+                    return Err(format!(
+                        "Tiempo integral Ti invalido (debe ser > 0): {}",
+                        ti
+                    ));
+                }
+                if !td.is_finite() || td < 0.0 {
+                    return Err(format!(
+                        "Tiempo derivativo Td invalido (debe ser >= 0): {}",
+                        td
+                    ));
+                }
+                self.reactor.set_pid_params(kp, ti, td)?;
+                self.update_user_last_control(user_name, "SetPidParams");
+                Ok(())
+            }
+            CommandPayload::SetFeed {
+                f, ca0, cb0, t0, ..
+            } => {
+                if !f.is_finite() || f < 0.0 {
+                    return Err(format!("Caudal F invalido (debe ser >= 0): {}", f));
+                }
+                if !ca0.is_finite() || ca0 < 0.0 {
+                    return Err(format!(
+                        "Concentracion CA0 invalida (debe ser >= 0): {}",
+                        ca0
+                    ));
+                }
+                if !cb0.is_finite() || cb0 < 0.0 {
+                    return Err(format!(
+                        "Concentracion CB0 invalida (debe ser >= 0): {}",
+                        cb0
+                    ));
+                }
+                if !t0.is_finite() || t0 <= 0.0 || t0 > 1000.0 {
+                    return Err(format!("Temperatura T0 invalida: {} K", t0));
+                }
+                self.reactor.set_feed(f, ca0, cb0, t0);
+                self.update_user_last_control(user_name, "SetFeed");
+                Ok(())
+            }
+            CommandPayload::InjectPerturbation { kind, .. } => {
+                self.reactor.apply_perturbation(&kind);
+                self.update_user_last_control(user_name, "InjectPerturbation");
+                Ok(())
+            }
+            CommandPayload::SetSimSpeed { speed } => {
+                self.speed = speed;
+                self.update_user_last_control(user_name, "SetSimSpeed");
+                Ok(())
+            }
+            CommandPayload::Rewind { target_sim_time_s } => {
+                if !target_sim_time_s.is_finite() || target_sim_time_s < 0.0 {
+                    return Err(format!(
+                        "Tiempo de rewind invalido (debe ser >= 0): {}",
+                        target_sim_time_s
+                    ));
+                }
+                self.rewind_to(target_sim_time_s);
+                self.update_user_last_control(user_name, "Rewind");
+                Ok(())
+            }
+            CommandPayload::ApplyScenario { scenario, .. } => {
+                self.reactor.apply_scenario(scenario);
+                self.update_user_last_control(user_name, "ApplyScenario");
+                Ok(())
+            }
+        }
+    }
+
+    /// Ejecuta una operacion batch en la sala.
+    pub fn apply_batch_op(
+        &mut self,
+        user_name: Option<&str>,
+        req: BatchOpRequest,
+    ) -> Result<BatchPhaseDto, String> {
+        let op = match req.op {
+            BatchOpDto::Charge => BatchOp::Charge,
+            BatchOpDto::StartReaction => BatchOp::StartReaction,
+            BatchOpDto::Drain => BatchOp::Drain,
+        };
+        let new_phase = self.reactor.apply_batch_op(op)?;
+        self.update_user_last_control(user_name, "BatchOp");
+        Ok(to_batch_phase_dto(new_phase))
+    }
+
+    fn update_user_last_control(&mut self, user_name: Option<&str>, action: &str) {
+        let Some(name) = user_name else { return };
+        if let Some(user) = self.users.iter_mut().find(|u| u.user_name == name) {
+            user.last_control = Some(action.to_string());
+        }
     }
 }
 
@@ -534,14 +782,14 @@ mod tests {
 
         // 1. Con SimSpeed::Paused no debe avanzar el tiempo ni generar muestras
         sala.speed = SimSpeed::Paused;
-        let paused_samples = sala.advance_clock();
+        let paused_samples = sala.tick();
         assert!(paused_samples.is_empty());
         assert_eq!(sala.reactor.simulation_time_seconds(), 0.0);
         assert_eq!(sala.log.len(), 0);
 
         // 2. Con SimSpeed::X1 avanza 1 paso (0.1 s) y genera 1 muestra
         sala.speed = SimSpeed::X1;
-        let x1_samples = sala.advance_clock();
+        let x1_samples = sala.tick();
         assert_eq!(x1_samples.len(), 1);
         assert_eq!(x1_samples[0].seq_id, 1);
         assert!((sala.reactor.simulation_time_seconds() - 0.1).abs() < 1e-9);
@@ -549,7 +797,7 @@ mod tests {
 
         // 3. Con SimSpeed::X5 avanza 5 pasos (0.5 s más -> total 0.6 s) y genera 5 muestras
         sala.speed = SimSpeed::X5;
-        let x5_samples = sala.advance_clock();
+        let x5_samples = sala.tick();
         assert_eq!(x5_samples.len(), 5);
         assert_eq!(x5_samples[0].seq_id, 2);
         assert_eq!(x5_samples[4].seq_id, 6);
@@ -571,12 +819,258 @@ mod tests {
         let mut sala = Sala::new("sala-pfr-tick".to_string(), req);
         sala.speed = SimSpeed::X1;
 
-        let samples = sala.advance_clock();
+        let samples = sala.tick();
         assert_eq!(samples.len(), 1);
         let sample = &samples[0];
         assert!(sample.axial_ca.is_some());
         assert!(sample.axial_t.is_some());
         assert_eq!(sample.axial_ca.as_ref().unwrap().len(), PFR_CELLS);
         assert_eq!(sample.axial_t.as_ref().unwrap().len(), PFR_CELLS);
+    }
+
+    #[test]
+    fn test_apply_valid_commands_and_audit() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 555,
+        };
+        let mut sala = Sala::new("sala-cmd".to_string(), req);
+        sala.join(JoinRoomRequest {
+            user_name: "alumno".to_string(),
+            role: Role::Student,
+        });
+
+        // comando valvula manual
+        let cmd_valve = CommandPayload::SetValveManual {
+            opening_pct: 75.0,
+            client_seq: 1,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_valve).is_ok());
+        assert_eq!(sala.reactor.valve_opening_percent(), 75.0);
+        assert_eq!(
+            sala.users[0].last_control.as_deref(),
+            Some("SetValveManual")
+        );
+
+        // comando modo PID y setpoint
+        let cmd_pid = CommandPayload::SetPidMode {
+            auto: true,
+            setpoint_k: 330.0,
+            client_seq: 2,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_pid).is_ok());
+        assert!(sala.reactor.is_pid_auto());
+        assert_eq!(sala.reactor.pid_setpoint_k(), 330.0);
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("SetPidMode"));
+
+        // comando seteo parametros PID
+        let cmd_params = CommandPayload::SetPidParams {
+            kp: 3.5,
+            ti: 60.0,
+            td: 5.0,
+            client_seq: 3,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_params).is_ok());
+        assert_eq!(sala.reactor.pid_params(), (3.5, 60.0, 5.0));
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("SetPidParams"));
+
+        let cmd_feed = CommandPayload::SetFeed {
+            f: 0.02,
+            ca0: 1500.0,
+            cb0: 1200.0,
+            t0: 305.0,
+            client_seq: 4,
+        };
+        assert!(sala.apply_command(Some("alumno"), cmd_feed).is_ok());
+        let inp = sala.reactor.inputs();
+        assert_eq!(inp.f, 0.02);
+        assert_eq!(inp.ca0, 1500.0);
+        assert_eq!(inp.cb0, 1200.0);
+        assert_eq!(inp.t0, 305.0);
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("SetFeed"));
+    }
+
+    #[test]
+    fn test_reject_invalid_commands_without_mutating_state() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 888,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+
+        // estado inicial
+        let initial_opening = sala.reactor.valve_opening_percent();
+        let initial_sp = sala.reactor.pid_setpoint_k();
+        let initial_pid_params = sala.reactor.pid_params();
+        let initial_inputs = *sala.reactor.inputs();
+
+        // valvula fuera de rango (> 100 o < 0)
+        let err1 = sala.apply_command(
+            None,
+            CommandPayload::SetValveManual {
+                opening_pct: 120.0,
+                client_seq: 1,
+            },
+        );
+        assert!(err1.is_err());
+        assert_eq!(sala.reactor.valve_opening_percent(), initial_opening);
+
+        let err2 = sala.apply_command(
+            None,
+            CommandPayload::SetValveManual {
+                opening_pct: -10.0,
+                client_seq: 2,
+            },
+        );
+        assert!(err2.is_err());
+        assert_eq!(sala.reactor.valve_opening_percent(), initial_opening);
+
+        // setpoint invalido (<= 0 o infinito)
+        let err3 = sala.apply_command(
+            None,
+            CommandPayload::SetPidMode {
+                auto: true,
+                setpoint_k: -50.0,
+                client_seq: 3,
+            },
+        );
+        assert!(err3.is_err());
+        assert_eq!(sala.reactor.pid_setpoint_k(), initial_sp);
+
+        // parametros PID invalidos (kp <= 0, ti <= 0, td < 0)
+        let err4 = sala.apply_command(
+            None,
+            CommandPayload::SetPidParams {
+                kp: -1.0,
+                ti: 50.0,
+                td: 0.0,
+                client_seq: 4,
+            },
+        );
+        assert!(err4.is_err());
+        assert_eq!(sala.reactor.pid_params(), initial_pid_params);
+
+        let err5 = sala.apply_command(
+            None,
+            CommandPayload::SetPidParams {
+                kp: 2.0,
+                ti: 0.0,
+                td: 0.0,
+                client_seq: 5,
+            },
+        );
+        assert!(err5.is_err());
+        assert_eq!(sala.reactor.pid_params(), initial_pid_params);
+
+        // alimentacion invalida (f < 0 o t0 <= 0)
+        let err6 = sala.apply_command(
+            None,
+            CommandPayload::SetFeed {
+                f: -0.05,
+                ca0: 1000.0,
+                cb0: 1000.0,
+                t0: 300.0,
+                client_seq: 6,
+            },
+        );
+        assert!(err6.is_err());
+        assert_eq!(sala.reactor.inputs().f, initial_inputs.f);
+
+        let err7 = sala.apply_command(
+            None,
+            CommandPayload::SetFeed {
+                f: 0.01,
+                ca0: 1000.0,
+                cb0: 1000.0,
+                t0: -300.0,
+                client_seq: 7,
+            },
+        );
+        assert!(err7.is_err());
+        assert_eq!(sala.reactor.inputs().t0, initial_inputs.t0);
+    }
+
+    #[test]
+    fn test_batch_operations_machine_and_rejections() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Batch,
+            seed: 321,
+        };
+        let mut sala = Sala::new("sala-batch-ops".to_string(), req);
+        sala.join(JoinRoomRequest {
+            user_name: "quimico".to_string(),
+            role: Role::Student,
+        });
+
+        assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
+
+        // transicion invalida desde Idle -> intentar StartReaction debe fallar
+        let err_start = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::StartReaction,
+                client_seq: 1,
+            },
+        );
+        assert!(err_start.is_err());
+        assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
+
+        // transicion valida: Idle -> Charge -> Charging
+        let res_charge = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 2,
+            },
+        );
+        assert_eq!(res_charge.unwrap(), BatchPhaseDto::Charging);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Charging)
+        );
+        assert_eq!(sala.users[0].last_control.as_deref(), Some("BatchOp"));
+
+        // Charging -> StartReaction -> Reacting
+        let res_react = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::StartReaction,
+                client_seq: 3,
+            },
+        );
+        assert_eq!(res_react.unwrap(), BatchPhaseDto::Reacting);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Reacting)
+        );
+
+        // Reacting -> Drain -> Draining
+        let res_drain = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::Drain,
+                client_seq: 4,
+            },
+        );
+        assert_eq!(res_drain.unwrap(), BatchPhaseDto::Draining);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Draining)
+        );
+
+        // CSTR no debe aceptar BatchOp
+        let cstr_req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 111,
+        };
+        let mut sala_cstr = Sala::new("sala-cstr".to_string(), cstr_req);
+        let err_cstr = sala_cstr.apply_batch_op(
+            None,
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 1,
+            },
+        );
+        assert!(err_cstr.is_err());
     }
 }

@@ -208,6 +208,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     }
     pub fn set_valve_manual(&mut self, opening_pct: f64) {
         self.pid.set_manual_output(opening_pct);
+        self.last_cmd = opening_pct;
     }
 
     pub fn set_feed(&mut self, f: f64, ca0: f64, cb0: f64, t0: f64) {
