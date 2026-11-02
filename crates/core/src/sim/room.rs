@@ -208,6 +208,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     }
     pub fn set_valve_manual(&mut self, opening_pct: f64) {
         self.pid.set_manual_output(opening_pct);
+        self.last_cmd = opening_pct;
     }
 
     pub fn set_feed(&mut self, f: f64, ca0: f64, cb0: f64, t0: f64) {
@@ -218,6 +219,48 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     }
     pub fn set_jacket_inlet_temp(&mut self, tj0: f64) {
         self.inputs.tj0 = tj0;
+    }
+
+    pub fn pid(&self) -> &PidController {
+        &self.pid
+    }
+
+    pub fn inputs_mut(&mut self) -> &mut Inputs {
+        &mut self.inputs
+    }
+
+    pub fn set_state(&mut self, new_state: S) {
+        self.state = new_state;
+        self.last_pv = (self.temp_of)(&self.state);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn reset_to_scenario(
+        &mut self,
+        initial_state: S,
+        inputs: Inputs,
+        pid_auto: bool,
+        setpoint_k: f64,
+        kp: f64,
+        ti: f64,
+        td: f64,
+    ) {
+        self.ticks = 0;
+        self.state = initial_state;
+        self.inputs = inputs;
+        self.pid_sp = setpoint_k;
+        let _ = self.pid.set_parameters(kp, ti, td);
+        self.pid.set_mode(if pid_auto {
+            ControlMode::Auto
+        } else {
+            ControlMode::Manual
+        });
+        self.last_pv = (self.temp_of)(&self.state);
+        self.last_cmd = self.pid.step(self.last_pv, self.pid_sp, self.dt);
+        self.stiffness_warning = false;
+        self.epoch += 1;
+        self.checkpoints.clear();
+        self.push_checkpoint();
     }
 }
 

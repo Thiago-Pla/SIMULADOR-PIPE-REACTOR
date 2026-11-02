@@ -1,0 +1,523 @@
+<!DOCTYPE html>
+<html lang="es" data-light="dusk">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador de Reactores Químicos - UBA FIUBA</title>
+  <meta name="description"
+    content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
+  <meta property="og:title" content="Simulador de Reactores Químicos - UBA FIUBA" />
+  <meta property="og:description"
+    content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
+  <link data-trunk rel="css" href="index.css" />
+  <link data-trunk rel="copy-dir" href="public/assets" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            panel: 'var(--panel)',
+            'panel-elevated': 'var(--panel-elevated)',
+            chip: 'var(--chip)',
+            line: 'var(--line)',
+            ink: 'var(--ink)',
+            muted: 'var(--muted)',
+            sage: 'var(--sage)',
+          }
+        }
+      }
+    };
+
+    window.PipeSplash3D = window.gallery3D = (function () {
+      let state = {
+        mode: 'gallery',
+        selectedReactor: 'cstr',
+        carouselBraked: false,
+        zoomState: 1.0,
+        tReal: 310.0,
+        tj: 300.0,
+        batchLevel: 0.75,
+        axialT: [],
+        turnQueue: 0.0,
+        resetRequested: false,
+      };
+      let initializedCanvas = null;
+      let animId = null;
+
+      function updateState(newState) {
+        Object.assign(state, newState);
+      }
+
+      function triggerTurn(deg) {
+        state.turnQueue += (deg * Math.PI) / 180.0;
+      }
+
+      function resetView() {
+        state.resetRequested = true;
+      }
+
+      function init(canvas, container, onSelectCallback, onHoverCallback, onHoverLeaveCallback) {
+        if (!window.THREE || !canvas || !container || initializedCanvas === canvas) return;
+        initializedCanvas = canvas;
+        if (animId) cancelAnimationFrame(animId);
+
+        const THREE = window.THREE;
+        const scene = new THREE.Scene();
+        const aspect = (container.clientWidth || 800) / (container.clientHeight || 600);
+        const camera = new THREE.PerspectiveCamera(28, aspect, 0.1, 100);
+        camera.position.set(0, 0.2, 9.2);
+
+        const renderer = new THREE.WebGLRenderer({
+          canvas: canvas,
+          alpha: true,
+          antialias: true,
+          powerPreference: 'high-performance',
+        });
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+        renderer.setSize(container.clientWidth || 800, container.clientHeight || 600);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.25;
+
+        scene.add(new THREE.HemisphereLight(0xffffff, 0x1e293b, 1.3));
+        const keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+        keyLight.position.set(4, 6, 5);
+        scene.add(keyLight);
+        const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.6);
+        rimLight.position.set(-5, 3, -4);
+        scene.add(rimLight);
+        const pointLight = new THREE.PointLight(0x38bdf8, 1.2, 7);
+        scene.add(pointLight);
+
+        const glassMat = new THREE.MeshStandardMaterial({
+          color: 0x93c5fd, roughness: 0.08, metalness: 0.1, transparent: true, opacity: 0.32, depthWrite: false
+        });
+        const steelMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.85, roughness: 0.25 });
+        const darkSteelMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.7, roughness: 0.35 });
+        const motorTanMat = new THREE.MeshStandardMaterial({ color: 0xd97706, metalness: 0.5, roughness: 0.4 });
+        const shaftBlueMat = new THREE.MeshStandardMaterial({ color: 0x1e3a8a, metalness: 0.6, roughness: 0.3 });
+        const bladeTanMat = new THREE.MeshStandardMaterial({ color: 0xd4a373, metalness: 0.2, roughness: 0.5 });
+        const valveBlueMat = new THREE.MeshStandardMaterial({ color: 0x2563eb, metalness: 0.4, roughness: 0.35 });
+        const pipeGreyMat = new THREE.MeshStandardMaterial({ color: 0x94a3b8, metalness: 0.6, roughness: 0.3 });
+
+        function createDomeHead() {
+          const g = new THREE.Group();
+          const dome = new THREE.Mesh(new THREE.SphereGeometry(1.08, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2.3), darkSteelMat);
+          dome.position.y = 1.05; g.add(dome);
+          const flange = new THREE.Mesh(new THREE.CylinderGeometry(1.18, 1.18, 0.12, 32), darkSteelMat);
+          flange.position.y = 1.05; g.add(flange);
+          const motor = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.28, 0.55, 20), motorTanMat);
+          motor.position.y = 1.62; g.add(motor);
+          const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.08, 20), darkSteelMat);
+          cap.position.y = 1.92; g.add(cap);
+          return g;
+        }
+
+        function createImpeller() {
+          const g = new THREE.Group();
+          const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 2.1, 16), shaftBlueMat);
+          shaft.position.y = 0.2; g.add(shaft);
+          for (let l = 0; l < 3; l++) {
+            const blade = new THREE.Mesh(new THREE.BoxGeometry(0.85, 0.08, 0.03), bladeTanMat);
+            blade.position.y = -0.55 + l * 0.55;
+            blade.rotation.x = 0.25;
+            g.add(blade);
+          }
+          return g;
+        }
+
+        const batchGroup = new THREE.Group(); batchGroup.name = 'batch'; scene.add(batchGroup);
+        batchGroup.add(createDomeHead());
+        const batchShaft = createImpeller(); batchGroup.add(batchShaft);
+        const batchBody = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 1.6, 28, 1, true), glassMat);
+        batchBody.position.y = 0.25; batchGroup.add(batchBody);
+        const batchBot = new THREE.Mesh(new THREE.SphereGeometry(1.05, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), glassMat);
+        batchBot.position.y = -0.55; batchGroup.add(batchBot);
+        const batchLiquidMat = new THREE.MeshStandardMaterial({ color: 0xdec19b, roughness: 0.3, metalness: 0.1, transparent: true, opacity: 0.88 });
+        const batchLiquid = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 1.5, 28), batchLiquidMat);
+        batchLiquid.position.y = -0.2; batchGroup.add(batchLiquid);
+
+        const cstrGroup = new THREE.Group(); cstrGroup.name = 'cstr'; scene.add(cstrGroup);
+        cstrGroup.add(createDomeHead());
+        const cstrShaft = createImpeller(); cstrGroup.add(cstrShaft);
+        const cstrBody = new THREE.Mesh(new THREE.CylinderGeometry(1.05, 1.05, 1.6, 28, 1, true), glassMat);
+        cstrBody.position.y = 0.25; cstrGroup.add(cstrBody);
+        const cstrBot = new THREE.Mesh(new THREE.SphereGeometry(1.05, 28, 14, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2), glassMat);
+        cstrBot.position.y = -0.55; cstrGroup.add(cstrBot);
+        const cstrLiquidMat = new THREE.MeshStandardMaterial({ color: 0x86efac, roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.82 });
+        const cstrLiquid = new THREE.Mesh(new THREE.CylinderGeometry(0.98, 0.98, 1.35, 28), cstrLiquidMat);
+        cstrLiquid.position.y = -0.3; cstrGroup.add(cstrLiquid);
+        const cstrJacketMat = new THREE.MeshStandardMaterial({ color: 0x38bdf8, roughness: 0.15, metalness: 0.1, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+        const cstrJacket = new THREE.Mesh(new THREE.CylinderGeometry(1.22, 1.22, 1.2, 28, 1, true), cstrJacketMat);
+        cstrJacket.position.y = -0.4; cstrGroup.add(cstrJacket);
+
+        const thermoGroup = new THREE.Group(); thermoGroup.position.set(1.8, 0.35, 0);
+        thermoGroup.add(new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.9, 0.04), darkSteelMat));
+        const mercury = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 1.0, 16), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        mercury.position.y = -0.35; thermoGroup.add(mercury);
+        cstrGroup.add(thermoGroup);
+
+        const pfrGroup = new THREE.Group(); pfrGroup.name = 'pfr'; scene.add(pfrGroup);
+        const headGeom = new THREE.SphereGeometry(0.96, 24, 16, 0, Math.PI * 2, 0, Math.PI / 2);
+        const pfrTop = new THREE.Mesh(headGeom, darkSteelMat); pfrTop.position.y = 1.6; pfrGroup.add(pfrTop);
+        const pfrBot = new THREE.Mesh(headGeom, darkSteelMat); pfrBot.position.y = -1.6; pfrBot.rotation.x = Math.PI; pfrGroup.add(pfrBot);
+        pfrGroup.add(new THREE.Mesh(new THREE.CylinderGeometry(0.96, 0.96, 3.0, 28, 1, true), glassMat));
+        const tubeCoords = [[0, 0], [0.45, 0], [-0.45, 0], [0.22, 0.38], [-0.22, 0.38], [0.22, -0.38], [-0.22, -0.38]];
+        const pfrTubeMaterials = [];
+        for (let s = 0; s < 10; s++) {
+          const segY = -1.5 + (s + 0.5) * 0.3;
+          const mat = new THREE.MeshStandardMaterial({ color: 0xb87333, metalness: 0.9, roughness: 0.22, emissive: 0x000000, emissiveIntensity: 0.0 });
+          pfrTubeMaterials.push(mat);
+          tubeCoords.forEach(([tx, tz]) => {
+            const m = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.288, 12), mat);
+            m.position.set(tx, segY, tz); pfrGroup.add(m);
+          });
+        }
+
+        const homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0.55, 0, 'YXZ'));
+        const spinQuat = homeQuat.clone();
+        const targetSpinQuat = homeQuat.clone();
+        let carouselAngle = 0;
+        let isDragging = false;
+        let lastX = 0, lastY = 0, velX = 0, velY = 0;
+
+        function raycastReactor(e) {
+          const rect = container.getBoundingClientRect();
+          const mouse = new THREE.Vector2(
+            ((e.clientX - rect.left) / rect.width) * 2 - 1,
+            -((e.clientY - rect.top) / rect.height) * 2 + 1
+          );
+          const raycaster = new THREE.Raycaster();
+          raycaster.setFromCamera(mouse, camera);
+          const hits = raycaster.intersectObjects(scene.children, true);
+          if (hits.length > 0) {
+            let obj = hits[0].object;
+            while (obj && obj.parent && obj.parent !== scene) obj = obj.parent;
+            if (obj && (obj.name === 'cstr' || obj.name === 'batch' || obj.name === 'pfr')) {
+              return obj.name;
+            }
+          }
+          return null;
+        }
+
+        container.addEventListener('pointerdown', (e) => {
+          isDragging = true; lastX = e.clientX; lastY = e.clientY; velX = 0; velY = 0;
+          if (state.mode === 'gallery') {
+            const hit = raycastReactor(e);
+            if (hit && onSelectCallback) {
+              onSelectCallback(hit);
+            }
+          }
+        });
+
+        container.addEventListener('pointermove', (e) => {
+          if (state.mode === 'gallery' && !isDragging) {
+            const hit = raycastReactor(e);
+            if (hit) {
+              container.style.cursor = 'pointer';
+              if (onHoverCallback) onHoverCallback(hit);
+            } else {
+              container.style.cursor = 'grab';
+              if (onHoverLeaveCallback) onHoverLeaveCallback();
+            }
+          }
+        });
+
+        container.addEventListener('pointerleave', () => {
+          if (state.mode === 'gallery' && !isDragging) {
+            container.style.cursor = 'grab';
+            if (onHoverLeaveCallback) onHoverLeaveCallback();
+          }
+        });
+
+        window.addEventListener('pointermove', (e) => {
+          if (!isDragging) return;
+          const dx = e.clientX - lastX, dy = e.clientY - lastY;
+          lastX = e.clientX; lastY = e.clientY;
+          const k = Math.PI / 380;
+          velX = dx * k; velY = dy * k;
+          const qY = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), velX);
+          const qX = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), velY);
+          targetSpinQuat.premultiply(qY).premultiply(qX);
+        });
+        window.addEventListener('pointerup', () => { isDragging = false; });
+
+        let lastTime = performance.now();
+        function animate(now) {
+          animId = requestAnimationFrame(animate);
+          const dt = Math.min((now - lastTime) / 1000, 0.1);
+          lastTime = now;
+
+          if (state.resetRequested) {
+            targetSpinQuat.copy(homeQuat);
+            velX = 0; velY = 0;
+            state.resetRequested = false;
+          }
+          if (Math.abs(state.turnQueue) > 0.001) {
+            const step = state.turnQueue * (1 - Math.exp(-dt * 4.5));
+            const qT = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), step);
+            targetSpinQuat.premultiply(qT);
+            state.turnQueue -= step;
+          }
+          spinQuat.slerp(targetSpinQuat, 1 - Math.exp(-dt * 12));
+          const idleHover = Math.sin(now * 0.0014) * 0.025;
+
+          if (state.mode === 'gallery') {
+            if (!state.carouselBraked) {
+              carouselAngle += dt * 0.45;
+            } else {
+              const twoPi = Math.PI * 2;
+              const base = state.selectedReactor === 'cstr' ? 0 : state.selectedReactor === 'batch' ? (2 * Math.PI) / 3 : (4 * Math.PI) / 3;
+              const desired = ((-base % twoPi) + twoPi) % twoPi;
+              const cycle = Math.floor(carouselAngle / twoPi);
+              let target = cycle * twoPi + desired;
+              if (target < carouselAngle - 0.05) target += twoPi;
+              carouselAngle += (target - carouselAngle) * 0.08;
+            }
+            const list = [
+              { kind: 'cstr', grp: cstrGroup, baseAngle: 0 },
+              { kind: 'batch', grp: batchGroup, baseAngle: (2 * Math.PI) / 3 },
+              { kind: 'pfr', grp: pfrGroup, baseAngle: (4 * Math.PI) / 3 },
+            ];
+            list.forEach(({ kind, grp, baseAngle }) => {
+              grp.visible = true;
+              const ang = baseAngle + carouselAngle;
+              const tx = Math.sin(ang) * 2.4;
+              const tz = (Math.cos(ang) - 1) * 2.4 * 0.7;
+              const sc = (state.carouselBraked && state.selectedReactor === kind) ? 0.62 : 0.44;
+              grp.position.lerp(new THREE.Vector3(tx, idleHover, tz), 0.1);
+              grp.scale.lerp(new THREE.Vector3(sc, sc, sc), 0.1);
+              grp.quaternion.slerp(homeQuat, 0.08);
+            });
+          } else {
+            const activeGrp = state.selectedReactor === 'cstr' ? cstrGroup : state.selectedReactor === 'batch' ? batchGroup : pfrGroup;
+            activeGrp.visible = true;
+            activeGrp.position.lerp(new THREE.Vector3(0, idleHover, 0), 0.15);
+            activeGrp.quaternion.copy(spinQuat);
+            const sc = Math.max(0.65, Math.min(3.4, state.zoomState * 0.95));
+            activeGrp.scale.set(sc, sc, sc);
+            [
+              { kind: 'cstr', grp: cstrGroup },
+              { kind: 'batch', grp: batchGroup },
+              { kind: 'pfr', grp: pfrGroup },
+            ].forEach(({ kind, grp }) => {
+              if (kind !== state.selectedReactor) grp.visible = false;
+            });
+          }
+
+          cstrShaft.rotation.y += dt * 5.2;
+          batchShaft.rotation.y += dt * 4.5;
+
+          const tReal = state.tReal || 310.0;
+          cstrLiquidMat.color.setHex(tReal < 318 ? 0x67e8f9 : tReal < 332 ? 0x86efac : tReal < 345 ? 0xf59e0b : 0xef4444);
+          const tNorm = Math.max(0.05, Math.min(1.2, (tReal - 290) / 70));
+          mercury.scale.set(1, tNorm, 1);
+          mercury.position.y = -0.85 + (tNorm * 1.0) / 2;
+
+          if (state.axialT && state.axialT.length > 0) {
+            for (let s = 0; s < pfrTubeMaterials.length; s++) {
+              const temp = state.axialT[Math.min(19, s * 2)] || 310;
+              const norm = Math.max(0, Math.min(1, (temp - 300) / 45));
+              pfrTubeMaterials[s].emissive.setHex(0xff3300);
+              pfrTubeMaterials[s].emissiveIntensity = norm > 0.4 ? (norm - 0.4) * 2.0 : 0.0;
+            }
+          }
+
+          renderer.render(scene, camera);
+        }
+        animId = requestAnimationFrame(animate);
+
+        new ResizeObserver(() => {
+          const w = container.clientWidth, h = container.clientHeight;
+          if (w > 0 && h > 0) {
+            camera.aspect = w / h;
+            camera.updateProjectionMatrix();
+            renderer.setSize(w, h);
+          }
+        }).observe(container);
+      }
+
+      return { init, updateState, triggerTurn, resetView };
+    })();
+
+    window.addEventListener('DOMContentLoaded', () => {
+      setTimeout(() => {
+        const root = document.getElementById('root');
+        if (root && (!root.hasChildNodes() || root.innerHTML.trim() === '')) {
+          root.className = "relative w-screen h-screen overflow-hidden bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans-custom select-none";
+          root.innerHTML = `
+              <header class="p-3 border-b border-[var(--line)] bg-[var(--panel)] flex justify-between items-center z-30">
+                <div class="flex items-center gap-3">
+                  <h1 class="text-base font-bold text-[var(--ink)]">Simulador de Reactores Químicos FIUBA</h1>
+                </div>
+                <div class="flex items-center gap-2 text-xs">
+                  <div id="reactor-btn-group" class="flex gap-1 bg-[var(--chip)] p-0.5 rounded-lg border border-[var(--line)] text-[11px]">
+                    <button class="px-2.5 py-1 rounded bg-sky-500 text-white font-medium cursor-pointer transition-all shadow-sm" data-reactor="cstr">CSTR</button>
+                    <button class="px-2.5 py-1 rounded text-[var(--muted)] hover:text-white cursor-pointer transition-all" data-reactor="batch">Batch</button>
+                    <button class="px-2.5 py-1 rounded text-[var(--muted)] hover:text-white cursor-pointer transition-all" data-reactor="pfr">PFR</button>
+                  </div>
+                  <button id="toggle-mode" class="px-3.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-all shadow-sm cursor-pointer">
+                    Operar Reactor →
+                  </button>
+                </div>
+              </header>
+              <main class="flex-1 relative w-full h-full" id="stage-container">
+                <canvas id="stage-canvas" class="absolute inset-0 w-full h-full block"></canvas>
+                <div id="operating-controls" class="hidden absolute bottom-4 left-1/2 -translate-x-1/2 z-20 flex items-center gap-2 px-4 py-1.5 bg-[var(--panel)] border border-[var(--line)] rounded-full shadow-xl text-xs">
+                  <button id="btn-m90" class="px-2 py-0.5 rounded hover:bg-[var(--chip)] text-[var(--ink)] font-medium">↺ -90°</button>
+                  <button id="btn-360" class="px-2.5 py-0.5 rounded font-bold text-sky-400 hover:bg-[var(--chip)]">360°</button>
+                  <button id="btn-p90" class="px-2 py-0.5 rounded hover:bg-[var(--chip)] text-[var(--ink)] font-medium">+90° ↻</button>
+                  <div class="h-4 w-px bg-[var(--line)] mx-1"></div>
+                  <button id="btn-zoom-in" class="px-2 py-0.5 rounded hover:bg-[var(--chip)] text-sky-400 font-bold">Zoom In (+)</button>
+                  <button id="btn-zoom-out" class="px-2 py-0.5 rounded hover:bg-[var(--chip)] text-sky-400 font-bold">Zoom Out (-)</button>
+                  <button id="btn-closeup" class="px-2.5 py-0.5 rounded bg-sky-500/20 text-sky-300 border border-sky-500/40 font-semibold">Corte 2.6×</button>
+                </div>
+              </main>
+            `;
+
+          const canvas = document.getElementById('stage-canvas');
+          const container = document.getElementById('stage-container');
+          const modeBtn = document.getElementById('toggle-mode');
+          const opControls = document.getElementById('operating-controls');
+          const reactorBtns = root.querySelectorAll('[data-reactor]');
+          const reactorGroup = document.getElementById('reactor-btn-group');
+
+          let braked = false;
+          let isLocked = false;
+          let mode = 'gallery';
+          let currentReactor = 'cstr';
+          let zoom = 1.0;
+
+          function updateUI() {
+            reactorBtns.forEach(btn => {
+              const isSelected = btn.getAttribute('data-reactor') === currentReactor;
+              if (isSelected) {
+                btn.className = 'px-2.5 py-1 rounded bg-sky-500 text-white font-medium cursor-pointer transition-all shadow-sm';
+              } else {
+                btn.className = 'px-2.5 py-1 rounded text-[var(--muted)] hover:text-white cursor-pointer transition-all';
+              }
+            });
+
+            if (mode === 'operating') {
+              opControls.classList.remove('hidden');
+              modeBtn.textContent = '← Volver a Galería';
+              modeBtn.className = 'px-3.5 py-1 rounded-full bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-semibold transition-all shadow-sm cursor-pointer';
+            } else {
+              opControls.classList.add('hidden');
+              modeBtn.textContent = 'Operar Reactor →';
+              modeBtn.className = 'px-3.5 py-1 rounded-full bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-all shadow-sm cursor-pointer';
+            }
+
+            (window.gallery3D || window.PipeSplash3D).updateState({
+              mode: mode,
+              selectedReactor: currentReactor,
+              carouselBraked: braked,
+              zoomState: zoom,
+              tReal: 330.0,
+              tj: 295.0,
+              batchLevel: 0.85,
+              axialT: [300, 305, 312, 324, 338, 345, 341, 335, 328, 322, 318, 314, 312, 310, 308, 307, 306, 305, 304, 304]
+            });
+          }
+
+          (window.gallery3D || window.PipeSplash3D).init(
+            canvas,
+            container,
+            (selected) => {
+              if (isLocked && currentReactor === selected) {
+                isLocked = false;
+                braked = false;
+              } else {
+                currentReactor = selected;
+                braked = true;
+                isLocked = true;
+              }
+              updateUI();
+            },
+            (hovered) => {
+              currentReactor = hovered;
+              braked = true;
+              updateUI();
+            },
+            () => {
+              if (!isLocked && mode === 'gallery') {
+                braked = false;
+                updateUI();
+              }
+            }
+          );
+
+          reactorBtns.forEach(btn => {
+            const r = btn.getAttribute('data-reactor');
+
+            // Al poner el mouse arriba de cstr / batch / pfr, lo elige y lo frena:
+            btn.addEventListener('mouseenter', () => {
+              currentReactor = r;
+              braked = true;
+              updateUI();
+            });
+
+            // Al hacer clic, fija la selección / togglea reanudación:
+            btn.addEventListener('click', () => {
+              if (isLocked && currentReactor === r) {
+                isLocked = false;
+                braked = false;
+              } else {
+                currentReactor = r;
+                braked = true;
+                isLocked = true;
+              }
+              updateUI();
+            });
+          });
+
+          // Al sacar el mouse del grupo de botones (si no se clickeó/bloqueó), reanuda el giro:
+          if (reactorGroup) {
+            reactorGroup.addEventListener('mouseleave', () => {
+              if (!isLocked && mode === 'gallery') {
+                braked = false;
+                updateUI();
+              }
+            });
+          }
+
+          modeBtn.addEventListener('click', () => {
+            mode = mode === 'gallery' ? 'operating' : 'gallery';
+            if (mode === 'gallery') {
+              isLocked = false;
+              braked = false;
+            }
+            updateUI();
+          });
+
+          document.getElementById('btn-m90').addEventListener('click', () => (window.gallery3D || window.PipeSplash3D).triggerTurn(-90));
+          document.getElementById('btn-360').addEventListener('click', () => (window.gallery3D || window.PipeSplash3D).triggerTurn(360));
+          document.getElementById('btn-p90').addEventListener('click', () => (window.gallery3D || window.PipeSplash3D).triggerTurn(90));
+          document.getElementById('btn-zoom-in').addEventListener('click', () => {
+            zoom = Math.min(3.4, zoom * 1.3);
+            (window.gallery3D || window.PipeSplash3D).updateState({ zoomState: zoom });
+          });
+          document.getElementById('btn-zoom-out').addEventListener('click', () => {
+            zoom = Math.max(0.55, zoom / 1.3);
+            (window.gallery3D || window.PipeSplash3D).updateState({ zoomState: zoom });
+          });
+          document.getElementById('btn-closeup').addEventListener('click', () => {
+            zoom = zoom > 2.0 ? 1.0 : 2.6;
+            document.getElementById('btn-closeup').textContent = zoom > 2.0 ? 'Global 1.0×' : 'Corte 2.6×';
+            (window.gallery3D || window.PipeSplash3D).updateState({ zoomState: zoom });
+          });
+
+          updateUI();
+        }
+      }, 300);
+    });
+  </script>
+</head>
+
+<body class="overflow-hidden antialiased select-none bg-[#0d0f14] text-[#f3f4f8]">
+  <div id="root"></div>
+</body>
+
+</html>
