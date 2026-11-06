@@ -1434,14 +1434,16 @@ export class ReactorScene {
         pfr.userData.valveWheel.position.y = 0.18 + c.coolantFlow * 0.12;
         pfr.userData.valveWheel.rotation.y = c.coolantFlow * Math.PI * 2;
       }
-      if (pfr.userData.mercury) {
+      const merc = pfr.userData.mercury;
+      if (merc) {
         const normMerc = Math.max(0.05, Math.min(1.2, (c.tMeasK - 290.0) / 70.0));
-        pfr.userData.mercury.scale.set(1, normMerc, 1);
-        pfr.userData.mercury.position.y = -0.38 + (normMerc * 0.80) / 2;
+        merc.scale.set(1, normMerc, 1);
+        merc.position.y = -0.38 + (normMerc * 0.80) / 2;
       }
-      if (pfr.userData.spRing) {
+      const spRing = pfr.userData.spRing;
+      if (spRing) {
         const normSp = Math.max(0.05, Math.min(1.2, (c.tSpK - 290.0) / 70.0));
-        pfr.userData.spRing.position.y = -0.38 + normSp * 0.80;
+        spRing.position.y = -0.38 + normSp * 0.80;
         const scaleThermo = this.highlightedPart === 'thermometer' ? 1.35 : 1.0;
         spRing.scale.setScalar(scaleThermo);
       }
