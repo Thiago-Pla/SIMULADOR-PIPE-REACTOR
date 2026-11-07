@@ -151,6 +151,62 @@ impl EstadoCliente {
     }
 }
 
+/// Sesión local integrada que vincula el motor físico (`Sala`) con el gestor reactivo (`EstadoCliente`).
+pub struct SesionLocal {
+    pub sala: Sala,
+    pub estado: EstadoCliente,
+}
+
+impl SesionLocal {
+    /// Crea una nueva sesión local para el reactor e inicializa su primer snapshot y muestra.
+    #[must_use]
+    pub fn nueva(room_id: String, reactor: ReactorType, seed: u64) -> Self {
+        let sala = Sala::new(
+            room_id.clone(),
+            common::protocol::dto::CreateRoomRequest {
+                reactor_type: reactor,
+                seed,
+            },
+        );
+        let snap = sala.snapshot();
+        let mut estado = EstadoCliente::nuevo(room_id, reactor);
+        estado.historial.push(snap.latest_sample.clone());
+        estado.snapshot = Some(snap);
+        Self { sala, estado }
+    }
+
+    /// Avanza `ticks` pasos del reloj de la sala y sincroniza las muestras con `EstadoCliente`.
+    pub fn avanzar(&mut self, ticks: usize) {
+        for _ in 0..ticks {
+            let _ = self.sala.tick();
+        }
+        let resp = self
+            .sala
+            .telemetry_since(self.estado.ultimo_seq, self.estado.epoch);
+        self.estado.aplicar_respuesta(resp);
+    }
+
+    /// Aplica un comando de operador a la sala y refresca el snapshot.
+    pub fn comando(&mut self, cmd: common::protocol::dto::CommandPayload) -> Result<(), String> {
+        self.sala.apply_command(None, cmd)?;
+        self.estado.snapshot = Some(self.sala.snapshot());
+        Ok(())
+    }
+
+    /// Ejecuta una operación de lote (Batch) y refresca el snapshot.
+    pub fn operar_lote(
+        &mut self,
+        op: common::protocol::dto::BatchOpDto,
+    ) -> Result<common::protocol::dto::BatchPhaseDto, String> {
+        let phase = self.sala.apply_batch_op(
+            None,
+            common::protocol::dto::BatchOpRequest { op, client_seq: 1 },
+        )?;
+        self.estado.snapshot = Some(self.sala.snapshot());
+        Ok(phase)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -278,5 +334,16 @@ mod tests {
         assert_eq!(e.ultimo_seq, 151);
         assert!(e.snapshot.is_some());
         assert_eq!(e.speed, SimSpeed::X1);
+    }
+
+    #[test]
+    fn test_sesion_local_avanzar_sin_duplicados() {
+        let mut sesion = SesionLocal::nueva("A1B2".to_string(), ReactorType::Cstr, 42);
+        sesion.avanzar(2);
+        assert_eq!(sesion.estado.ultimo_seq, 2);
+        assert_eq!(sesion.estado.historial.len(), 3); // muestra inicial (seq 0) + 2 ticks
+        sesion.avanzar(3);
+        assert_eq!(sesion.estado.ultimo_seq, 5);
+        assert_eq!(sesion.estado.historial.len(), 6);
     }
 }

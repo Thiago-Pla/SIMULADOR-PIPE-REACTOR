@@ -79,16 +79,17 @@ pub fn app() -> Html {
     });
 
     let initial_snap = sala.borrow().snapshot();
-    let initial_sample = initial_snap.latest_sample;
+    let initial_sample = initial_snap.latest_sample.clone();
     let pid_auto = use_state(|| initial_snap.pid_auto);
     let pid_sp = use_state(|| initial_snap.pid_sp_k);
     let manual_valve = use_state(|| initial_sample.valve_cmd_pct);
     let pid_params = use_state(|| (initial_snap.kp, initial_snap.ti, initial_snap.td));
 
-    // Historial acumulado y última muestra de telemetría reactiva
+    // Historial acumulado, snapshot actual y última muestra de telemetría reactiva
     let history_ref = use_mut_ref(|| vec![initial_sample.clone()]);
     let history_state = use_state(|| vec![initial_sample.clone()]);
     let latest_sample = use_state(|| Some(initial_sample));
+    let latest_snapshot = use_state(|| Some(initial_snap));
     let sim_time = use_state(|| 0.0);
 
     // Sincronizar tema visual con el atributo del DOM (sin unwrap)
@@ -106,6 +107,7 @@ pub fn app() -> Html {
         let history_ref = history_ref.clone();
         let history_state = history_state.clone();
         let latest_sample = latest_sample.clone();
+        let latest_snapshot = latest_snapshot.clone();
         let sim_time = sim_time.clone();
         let pid_auto = pid_auto.clone();
         let pid_sp = pid_sp.clone();
@@ -124,7 +126,7 @@ pub fn app() -> Html {
             );
             s.speed = speed;
             let snap = s.snapshot();
-            let initial = snap.latest_sample;
+            let initial = snap.latest_sample.clone();
             pid_auto.set(snap.pid_auto);
             pid_sp.set(snap.pid_sp_k);
             manual_valve.set(initial.valve_cmd_pct);
@@ -134,12 +136,13 @@ pub fn app() -> Html {
             history_ref.borrow_mut().push(initial.clone());
             history_state.set(vec![initial.clone()]);
             latest_sample.set(Some(initial));
+            latest_snapshot.set(Some(snap));
             sim_time.set(0.0);
             || ()
         });
     }
 
-    // Bucle de simulación física local a 5 Hz (200 ms) en Modo Operando
+    // Bucle de simulación física local a 5 Hz (200 ms -> 2 pasos de dt=0.1s = tiempo real en X1)
     {
         let sala = sala.clone();
         let history_ref = history_ref.clone();
@@ -153,7 +156,8 @@ pub fn app() -> Html {
             if m == ModoVista::Operando {
                 let interval = gloo_timers::callback::Interval::new(200, move || {
                     let mut s = sala.borrow_mut();
-                    let new_samples = s.tick();
+                    let mut new_samples = s.tick();
+                    new_samples.extend(s.tick());
                     let t_now = s.reactor.simulation_time_seconds();
                     sim_time.set(t_now);
 
@@ -228,6 +232,10 @@ pub fn app() -> Html {
     let on_apply_scenario = {
         let sala = sala.clone();
         let latest_sample = latest_sample.clone();
+        let latest_snapshot = latest_snapshot.clone();
+        let pid_auto = pid_auto.clone();
+        let pid_sp = pid_sp.clone();
+        let manual_valve = manual_valve.clone();
         Callback::from(move |scenario: ScenarioKind| {
             let mut s = sala.borrow_mut();
             let _ = s.apply_command(
@@ -238,13 +246,18 @@ pub fn app() -> Html {
                 },
             );
             let snap = s.snapshot();
-            latest_sample.set(Some(snap.latest_sample));
+            pid_auto.set(snap.pid_auto);
+            pid_sp.set(snap.pid_sp_k);
+            manual_valve.set(snap.latest_sample.valve_cmd_pct);
+            latest_sample.set(Some(snap.latest_sample.clone()));
+            latest_snapshot.set(Some(snap));
         })
     };
 
     let on_apply_disturbance = {
         let sala = sala.clone();
         let latest_sample = latest_sample.clone();
+        let latest_snapshot = latest_snapshot.clone();
         Callback::from(move |perturbation: PerturbationKind| {
             let mut s = sala.borrow_mut();
             let _ = s.apply_command(
@@ -255,7 +268,8 @@ pub fn app() -> Html {
                 },
             );
             let snap = s.snapshot();
-            latest_sample.set(Some(snap.latest_sample));
+            latest_sample.set(Some(snap.latest_sample.clone()));
+            latest_snapshot.set(Some(snap));
         })
     };
 
@@ -263,9 +277,11 @@ pub fn app() -> Html {
         let sala = sala.clone();
         let pid_auto = pid_auto.clone();
         let pid_sp = pid_sp.clone();
+        let latest_snapshot = latest_snapshot.clone();
         Callback::from(move |auto: bool| {
             pid_auto.set(auto);
-            let _ = sala.borrow_mut().apply_command(
+            let mut s = sala.borrow_mut();
+            let _ = s.apply_command(
                 None,
                 CommandPayload::SetPidMode {
                     auto,
@@ -273,6 +289,7 @@ pub fn app() -> Html {
                     client_seq: 1,
                 },
             );
+            latest_snapshot.set(Some(s.snapshot()));
         })
     };
 
@@ -280,9 +297,11 @@ pub fn app() -> Html {
         let sala = sala.clone();
         let pid_auto = pid_auto.clone();
         let pid_sp = pid_sp.clone();
+        let latest_snapshot = latest_snapshot.clone();
         Callback::from(move |sp: f64| {
             pid_sp.set(sp);
-            let _ = sala.borrow_mut().apply_command(
+            let mut s = sala.borrow_mut();
+            let _ = s.apply_command(
                 None,
                 CommandPayload::SetPidMode {
                     auto: *pid_auto,
@@ -290,30 +309,36 @@ pub fn app() -> Html {
                     client_seq: 1,
                 },
             );
+            latest_snapshot.set(Some(s.snapshot()));
         })
     };
 
     let on_manual_valve_change = {
         let sala = sala.clone();
         let manual_valve = manual_valve.clone();
+        let latest_snapshot = latest_snapshot.clone();
         Callback::from(move |opening_pct: f64| {
             manual_valve.set(opening_pct);
-            let _ = sala.borrow_mut().apply_command(
+            let mut s = sala.borrow_mut();
+            let _ = s.apply_command(
                 None,
                 CommandPayload::SetValveManual {
                     opening_pct,
                     client_seq: 1,
                 },
             );
+            latest_snapshot.set(Some(s.snapshot()));
         })
     };
 
     let on_params_change = {
         let sala = sala.clone();
         let pid_params = pid_params.clone();
+        let latest_snapshot = latest_snapshot.clone();
         Callback::from(move |(kp, ti, td): (f64, f64, f64)| {
             pid_params.set((kp, ti, td));
-            let _ = sala.borrow_mut().apply_command(
+            let mut s = sala.borrow_mut();
+            let _ = s.apply_command(
                 None,
                 CommandPayload::SetPidParams {
                     kp,
@@ -322,19 +347,22 @@ pub fn app() -> Html {
                     client_seq: 1,
                 },
             );
+            latest_snapshot.set(Some(s.snapshot()));
         })
     };
 
     let on_batch_op = {
         let sala = sala.clone();
         let latest_sample = latest_sample.clone();
+        let latest_snapshot = latest_snapshot.clone();
         Callback::from(move |op: BatchOpDto| {
             let mut s = sala.borrow_mut();
             if s.apply_batch_op(None, BatchOpRequest { op, client_seq: 1 })
                 .is_ok()
             {
                 let snap = s.snapshot();
-                latest_sample.set(Some(snap.latest_sample));
+                latest_sample.set(Some(snap.latest_sample.clone()));
+                latest_snapshot.set(Some(snap));
             }
         })
     };
@@ -344,6 +372,7 @@ pub fn app() -> Html {
         let history_ref = history_ref.clone();
         let history_state = history_state.clone();
         let latest_sample = latest_sample.clone();
+        let latest_snapshot = latest_snapshot.clone();
         let sim_time = sim_time.clone();
         Callback::from(move |target_s: f64| {
             let mut s = sala.borrow_mut();
@@ -353,7 +382,8 @@ pub fn app() -> Html {
             h.retain(|s| s.sim_time_s <= restored);
             history_state.set(h.clone());
             let snap = s.snapshot();
-            latest_sample.set(Some(snap.latest_sample));
+            latest_sample.set(Some(snap.latest_sample.clone()));
+            latest_snapshot.set(Some(snap));
         })
     };
 
@@ -397,6 +427,13 @@ pub fn app() -> Html {
         })
     };
 
+    let on_zoom_change = {
+        let zoom_state = zoom_state.clone();
+        Callback::from(move |z: f64| {
+            zoom_state.set(z);
+        })
+    };
+
     let on_open_van_heerden = {
         let show_van_heerden = show_van_heerden.clone();
         Callback::from(move |()| {
@@ -422,6 +459,10 @@ pub fn app() -> Html {
                 )
             });
 
+    let ca0_ref = latest_snapshot
+        .as_ref()
+        .map_or(2000.0, |sn| if sn.ca0 > 10.0 { sn.ca0 } else { 2000.0 });
+
     html! {
         <div class="relative w-screen h-screen overflow-hidden bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans-custom select-none">
             {
@@ -436,6 +477,9 @@ pub fn app() -> Html {
                                 on_toggle_carousel_braked={on_toggle_carousel_braked.clone()}
                                 focus_mode={false}
                                 zoom_state={*zoom_state}
+                                on_zoom_change={on_zoom_change.clone()}
+                                light_mode={theme.as_str()}
+                                speed={*speed}
                             />
                             <LobbyView
                                 selected_reactor={*selected_reactor}
@@ -495,7 +539,11 @@ pub fn app() -> Html {
                                             carousel_braked={*carousel_braked}
                                             focus_mode={*focus_mode}
                                             zoom_state={*zoom_state}
+                                            on_zoom_change={on_zoom_change}
+                                            light_mode={theme.as_str()}
                                             telemetry={(*latest_sample).clone()}
+                                            snapshot={(*latest_snapshot).clone()}
+                                            speed={*speed}
                                         />
                                     </div>
                                     {
@@ -533,7 +581,7 @@ pub fn app() -> Html {
                                                     reactor_kind={*selected_reactor}
                                                     t_real={latest_sample.as_ref().map(|s| s.t_real)}
                                                     t_measured={latest_sample.as_ref().map(|s| s.t_measured)}
-                                                    ca={latest_sample.as_ref().map(|s| if s.ca > 10.0 { s.ca / 1000.0 } else { s.ca })}
+                                                    ca={latest_sample.as_ref().map(|s| s.ca / ca0_ref)}
                                                     tj={latest_sample.as_ref().map(|s| s.tj)}
                                                     pid_auto={*pid_auto}
                                                     pid_sp={*pid_sp}

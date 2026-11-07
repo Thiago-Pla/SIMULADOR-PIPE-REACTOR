@@ -362,8 +362,17 @@ impl RoomReactor {
 
     pub fn apply_batch_op(&mut self, op: BatchOp) -> Result<BatchPhase, String> {
         match self {
-            RoomReactor::Batch { batch_phase, .. } => {
+            RoomReactor::Batch {
+                simulator,
+                batch_phase,
+            } => {
                 let next = batch_phase.apply_op(op).map_err(|e| e.to_string())?;
+                // Al cargar un nuevo lote, restablecemos reactivos frescos a condiciones de entrada (CA0, CB0, T0)
+                if next == BatchPhase::Charging {
+                    let inp = *simulator.inputs();
+                    let tj_actual = simulator.state().tj;
+                    simulator.set_state(State::new(inp.ca0, inp.cb0, inp.t0, tj_actual));
+                }
                 *batch_phase = next;
                 Ok(next)
             }
@@ -1138,6 +1147,17 @@ mod tests {
             sala.reactor.current_batch_phase(),
             Some(BatchPhase::Draining)
         );
+
+        // Draining -> Charge recarga reactivos frescos (CA0, CB0, T0)
+        let res_recharge = sala.apply_batch_op(
+            Some("quimico"),
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 5,
+            },
+        );
+        assert_eq!(res_recharge.unwrap(), BatchPhaseDto::Charging);
+        assert_eq!(sala.reactor.ca_concentration(), sala.reactor.inputs().ca0);
 
         // CSTR no debe aceptar BatchOp
         let cstr_req = CreateRoomRequest {

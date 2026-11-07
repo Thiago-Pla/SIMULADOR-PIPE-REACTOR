@@ -1,0 +1,1469 @@
+// reactor_scene.js — Visor 3D Interactivo y Físicamente Reactivo para PipeSplash (FIUBA)
+// Compatible con Three.js r160 via ES Modules (importmap).
+// Cero asignaciones de memoria por cuadro en el bucle _tick (60 FPS) y liberación RAII completa.
+
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+const V2 = (x, y) => new THREE.Vector2(x, y);
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+const AXIS_Y = V3(0, 1, 0);
+const AXIS_X = V3(1, 0, 0);
+
+// Paleta cromática SCADA para especies químicas y estados térmicos
+const COLOR_REACTANTS = new THREE.Color('#2563eb'); // Azul reactivos (A+B)
+const COLOR_PRODUCT   = new THREE.Color('#10b981'); // Verde esmeralda (Producto P)
+const COLOR_SPECIES_A = new THREE.Color('#38bdf8'); // Cian (Especie A)
+const COLOR_SPECIES_B = new THREE.Color('#fbbf24'); // Ámbar (Especie B)
+const COLOR_HOT       = new THREE.Color('#ef4444'); // Rojo térmico
+const COLOR_COOLANT   = new THREE.Color('#0284c7'); // Azul refrigerante frío
+const COLOR_WARM_COOL = new THREE.Color('#f59e0b'); // Ámbar refrigerante cálido
+const COLOR_RUNAWAY   = new THREE.Color('#ff2200'); // Alerta crítica de runaway
+const COLOR_LED_OK    = new THREE.Color('#22c55e'); // LED normal
+const COLOR_LED_STIFF = new THREE.Color('#f59e0b'); // LED rigidez numérica
+const COLOR_HIGHLIGHT = new THREE.Color('#38bdf8'); // Resaltado de inspección interactiva
+const COLOR_BLACK     = new THREE.Color('#000000');
+
+function vesselPts(R, hb, H, ht, n = 16) {
+  const p = [];
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI / 2;
+    p.push(V2(R * Math.sin(a), hb * (1 - Math.cos(a))));
+  }
+  p.push(V2(R, H));
+  for (let i = 1; i <= n; i++) {
+    const a = (i / n) * Math.PI / 2;
+    p.push(V2(R * Math.cos(a), H + ht * Math.sin(a)));
+  }
+  return p;
+}
+
+function tagPart(obj, partName) {
+  obj.traverse((child) => {
+    child.userData.part = partName;
+  });
+  return obj;
+}
+
+export class ReactorScene {
+  constructor(canvas, container, onSelect, onSelectPart) {
+    this.canvas = canvas;
+    this.container = container;
+    this.onSelect = onSelect;
+    this.onSelectPart = onSelectPart;
+    this.abortCtrl = new AbortController();
+    this.reducedMotion =
+      typeof window !== 'undefined' &&
+      window.matchMedia &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    this.mode = 'gallery';
+    this.selectedReactor = 'cstr';
+    this.carouselBraked = false;
+    this.zoomState = 1.0;
+    this.lightMode = 'dusk';
+    this.cutawayActive = false;
+    this.highlightedPart = '';
+
+    // Estado interpolado actual (cur) y objetivo recibido a 5 Hz (tgt)
+    this.cur = {
+      conversion: 0.5,
+      theta: 0.3,
+      thetaJ: 0.15,
+      rateNorm: 0.3,
+      runawayRisk: 0.0,
+      boiling: 0.0,
+      coolantFlow: 0.5,
+      feedFlow: 1.0,
+      agitator: 1.0,
+      tMeasK: 320.0,
+      tSpK: 320.0,
+      fill: 0.82,
+    };
+    this.tgt = { ...this.cur };
+    this.timeScale = 1.0;
+    this.phase = '';
+    this.stiffness = false;
+    this.hotSpot = -1;
+
+    this.curAxialConv = new Float64Array(20);
+    this.tgtAxialConv = new Float64Array(20);
+    this.curAxialTheta = new Float64Array(20);
+    this.tgtAxialTheta = new Float64Array(20);
+    for (let i = 0; i < 20; i++) {
+      this.curAxialConv[i] = i / 19.0;
+      this.tgtAxialConv[i] = i / 19.0;
+      this.curAxialTheta[i] = 0.25;
+      this.tgtAxialTheta[i] = 0.25;
+    }
+
+    // Temporales preasignados para cero allocs en _tick (60 FPS)
+    this._dummy = new THREE.Object3D();
+    this._tmpVec = new THREE.Vector3();
+    this._tmpScale = new THREE.Vector3();
+    this._tmpQuat = new THREE.Quaternion();
+    this._tmpQuatX = new THREE.Quaternion();
+    this._tmpCol1 = new THREE.Color();
+    this._tmpCol2 = new THREE.Color();
+    this._tmpCol3 = new THREE.Color();
+
+    // Inicializar WebGL Renderer
+    const renderer = (this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      alpha: true,
+      antialias: true,
+      powerPreference: 'high-performance',
+    }));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const initW = container.clientWidth || window.innerWidth || 800;
+    const initH = container.clientHeight || window.innerHeight || 600;
+    renderer.setSize(initW, initH, false);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.35;
+    renderer.localClippingEnabled = true;
+
+    // Escena y cámara
+    const scene = (this.scene = new THREE.Scene());
+    this.camera = new THREE.PerspectiveCamera(28, initW / initH, 0.1, 100);
+    this.camera.position.set(0, 0.05, 8.8);
+
+    // Entorno reflectivo industrial (PMREM)
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    this.envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = this.envRT.texture;
+    pmrem.dispose();
+
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
+    scene.add(this.hemiLight);
+
+    this.keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    this.keyLight.position.set(5, 8, 6);
+    scene.add(this.keyLight);
+
+    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 1.6);
+    this.rimLight.position.set(-5, 4, -4);
+    scene.add(this.rimLight);
+
+    this.fillLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+    this.fillLight.position.set(0, -5, 4);
+    scene.add(this.fillLight);
+
+    // Plano de corte longitudinal frontal para Visión Interior
+    this.cutPlane = new THREE.Plane(V3(0, 0, -1), 1000);
+
+    this._initMaterials();
+    this._buildReactors();
+    this._initInteractions();
+
+    this.clock = new THREE.Clock();
+    this._loop = (now) => {
+      this.animId = requestAnimationFrame(this._loop);
+      this._tick(Math.min(this.clock.getDelta(), 0.08), now);
+    };
+    this.animId = requestAnimationFrame(this._loop);
+
+    this.ro = new ResizeObserver(() => this._resize());
+    this.ro.observe(container);
+  }
+
+  _initMaterials() {
+    const clip = [this.cutPlane];
+    const m = (color, metalness = 0.65, roughness = 0.35, extra = {}) =>
+      new THREE.MeshStandardMaterial({ color, metalness, roughness, ...extra });
+
+    this.mat = {
+      steel: m('#cbd5e1', 0.65, 0.35),
+      pipeSteel: m('#cbd5e1', 0.65, 0.35),
+      steelC: m('#cbd5e1', 0.65, 0.35, { clippingPlanes: clip, side: THREE.DoubleSide }),
+      darkSteel: m('#475569', 0.60, 0.40, { clippingPlanes: clip, side: THREE.DoubleSide }),
+      copper: m('#d97706', 0.80, 0.30, { clippingPlanes: clip }),
+      motor: m('#f59e0b', 0.40, 0.45),
+      shaft: m('#2563eb', 0.55, 0.35),
+      blade: m('#f59e0b', 0.45, 0.40),
+      valveBody: m('#1e40af', 0.55, 0.35),
+      valveWheel: m('#f59e0b', 0.50, 0.35),
+      led: new THREE.MeshStandardMaterial({
+        color: 0x22c55e,
+        emissive: 0x22c55e,
+        emissiveIntensity: 1.6,
+        roughness: 0.2,
+      }),
+      liquidCstr: new THREE.MeshPhysicalMaterial({
+        color: COLOR_REACTANTS.clone(),
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0.0,
+        roughness: 0.15,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        clippingPlanes: clip,
+      }),
+      liquidBatch: new THREE.MeshPhysicalMaterial({
+        color: COLOR_REACTANTS.clone(),
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0.0,
+        roughness: 0.15,
+        metalness: 0.08,
+        transparent: true,
+        opacity: 0.85,
+        side: THREE.DoubleSide,
+        clippingPlanes: clip,
+      }),
+      jacket: new THREE.MeshStandardMaterial({
+        color: COLOR_COOLANT.clone(),
+        emissive: new THREE.Color(0x000000),
+        emissiveIntensity: 0.0,
+        roughness: 0.20,
+        metalness: 0.25,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        clippingPlanes: clip,
+      }),
+      mercury: new THREE.MeshStandardMaterial({
+        color: 0xef4444,
+        emissive: 0xef4444,
+        emissiveIntensity: 0.45,
+        metalness: 0.4,
+        roughness: 0.2,
+      }),
+      spMarker: new THREE.MeshStandardMaterial({
+        color: 0xfbbf24,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 0.9,
+        metalness: 0.5,
+        roughness: 0.2,
+      }),
+      bubble: new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xbae6fd,
+        emissiveIntensity: 0.3,
+        roughness: 0.1,
+        transparent: true,
+        opacity: 0.78,
+      }),
+      steam: new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.9,
+        transparent: true,
+        opacity: 0.42,
+        depthWrite: false,
+      }),
+      feedParticle: new THREE.MeshStandardMaterial({
+        color: COLOR_REACTANTS.clone(),
+        emissive: COLOR_REACTANTS.clone(),
+        emissiveIntensity: 0.35,
+        roughness: 0.2,
+      }),
+      outParticle: new THREE.MeshStandardMaterial({
+        color: COLOR_PRODUCT.clone(),
+        emissive: COLOR_PRODUCT.clone(),
+        emissiveIntensity: 0.35,
+        roughness: 0.2,
+      }),
+      coolantParticle: new THREE.MeshStandardMaterial({
+        color: COLOR_COOLANT.clone(),
+        emissive: COLOR_COOLANT.clone(),
+        emissiveIntensity: 0.4,
+        roughness: 0.2,
+      }),
+      hotSpotTorus: new THREE.MeshStandardMaterial({
+        color: 0xff3b1f,
+        emissive: 0xff2200,
+        emissiveIntensity: 1.8,
+        transparent: true,
+        opacity: 0.9,
+      }),
+      runawayHalo: new THREE.MeshBasicMaterial({
+        color: 0xff2200,
+        transparent: true,
+        opacity: 0.0,
+        side: THREE.BackSide,
+        depthWrite: false,
+      }),
+    };
+  }
+
+  _cyl(par, r, h, mat, x = 0, y = 0, z = 0, seg = 28) {
+    const o = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, seg), mat);
+    o.position.set(x, y, z);
+    par.add(o);
+    return o;
+  }
+
+  _bolts(par, R, y, n, rb, mat) {
+    const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(rb, rb, 0.08, 6), mat, n);
+    const d = this._dummy;
+    d.scale.setScalar(1);
+    d.rotation.set(0, 0, 0);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      d.position.set(R * Math.cos(a), y, R * Math.sin(a));
+      d.updateMatrix();
+      im.setMatrixAt(i, d.matrix);
+    }
+    par.add(im);
+    return im;
+  }
+
+  _pipe(par, pts, r, mat = this.mat.pipeSteel) {
+    const curve = new THREE.CatmullRomCurve3(pts, false, 'centripetal');
+    const o = new THREE.Mesh(new THREE.TubeGeometry(curve, 48, r, 16), mat);
+    par.add(o);
+    return { curve, mesh: o };
+  }
+
+  _createCurveParticles(par, curve, count, mat, radius = 0.032) {
+    const im = new THREE.InstancedMesh(new THREE.SphereGeometry(radius, 8, 6), mat, count);
+    par.add(im);
+    return {
+      im,
+      curve,
+      count,
+      phases: Float32Array.from({ length: count }, (_, i) => i / count),
+    };
+  }
+
+  _buildReactors() {
+    this.batchGroup = this._buildVessel('batch');
+    this.cstrGroup  = this._buildVessel('cstr');
+    this.pfrGroup   = this._buildPfr();
+
+    this.scene.add(this.batchGroup);
+    this.scene.add(this.cstrGroup);
+    this.scene.add(this.pfrGroup);
+  }
+
+  _buildVessel(type) {
+    const g = new THREE.Group();
+    g.name = type;
+    const inner = new THREE.Group();
+    g.add(inner);
+
+    const M = this.mat;
+    const R = 1.05, hb = 0.4, H = 2.0, ht = 0.45;
+
+    // 1. Cuerpo del recipiente con fondo toriesférico y domo (part: 'vessel')
+    const vesselPart = new THREE.Group();
+    const body = new THREE.Mesh(new THREE.LatheGeometry(vesselPts(R, hb, H, ht, 16), 48), M.steelC);
+    vesselPart.add(body);
+    this._cyl(vesselPart, R * 1.06, 0.1, M.darkSteel, 0, H * 0.5, 0);
+    this._bolts(vesselPart, R * 1.03, H * 0.5 + 0.05, 20, 0.035, M.darkSteel);
+
+    // Deflectores internos (baffles)
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const b = new THREE.Mesh(new THREE.BoxGeometry(0.06, 1.35, 0.12), M.steelC);
+      b.position.set(Math.cos(a) * (R * 0.88), 1.0, Math.sin(a) * (R * 0.88));
+      b.rotation.y = -a;
+      vesselPart.add(b);
+    }
+
+    // Patas de soporte
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+      const lx = R * 0.82 * Math.cos(a);
+      const lz = R * 0.82 * Math.sin(a);
+      this._cyl(vesselPart, 0.055, 0.9, M.steel, lx, -0.45, lz, 12);
+      this._cyl(vesselPart, 0.11, 0.04, M.darkSteel, lx, -0.90, lz, 12);
+    }
+
+    // Halo envolvente para alerta de Runaway
+    const haloMesh = new THREE.Mesh(new THREE.SphereGeometry(R * 1.38, 24, 18), M.runawayHalo.clone());
+    haloMesh.position.y = H * 0.5;
+    vesselPart.add(haloMesh);
+    g.userData.haloMat = haloMesh.material;
+
+    tagPart(vesselPart, 'vessel');
+    inner.add(vesselPart);
+
+    // 2. Motorreductor, eje, impulsores y LED de estado (part: 'agitator')
+    const agitatorPart = new THREE.Group();
+    const motY = H + ht;
+    this._cyl(agitatorPart, 0.32, 0.22, M.darkSteel, 0, motY + 0.11, 0);
+    this._cyl(agitatorPart, 0.22, 0.45, M.motor, 0, motY + 0.44, 0);
+    this._cyl(agitatorPart, 0.24, 0.08, M.darkSteel, 0, motY + 0.70, 0);
+
+    const ledMesh = new THREE.Mesh(new THREE.SphereGeometry(0.048, 12, 10), M.led.clone());
+    ledMesh.position.set(0.24, motY + 0.46, 0.12);
+    agitatorPart.add(ledMesh);
+    g.userData.ledMat = ledMesh.material;
+
+    const agGroup = new THREE.Group();
+    this._cyl(agGroup, 0.035, H + 0.4, M.shaft, 0, (H + 0.4) / 2 - 0.1, 0, 16);
+    for (let l = 0; l < 3; l++) {
+      for (let b = 0; b < 2; b++) {
+        const blade = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.06, 0.025), M.blade);
+        const ang = b * Math.PI + l * 0.4;
+        blade.position.set(Math.cos(ang) * 0.28, 0.35 + l * 0.55, Math.sin(ang) * 0.28);
+        blade.rotation.set(0.3, -ang, 0);
+        agGroup.add(blade);
+      }
+    }
+    agitatorPart.add(agGroup);
+    tagPart(agitatorPart, 'agitator');
+    inner.add(agitatorPart);
+    g.userData.agitator = agGroup;
+
+    // 3. Volumen de líquido con nivel local + menisco de vórtice (part: 'vessel')
+    const liqMat = type === 'cstr' ? M.liquidCstr : M.liquidBatch;
+    const liqGroup = new THREE.Group();
+    liqGroup.position.y = 0.06;
+    const maxLiqH = H * 0.92;
+    const liqGeom = new THREE.CylinderGeometry(R * 0.91, R * 0.88, maxLiqH, 40);
+    liqGeom.translate(0, maxLiqH * 0.5, 0);
+    const liqMesh = new THREE.Mesh(liqGeom, liqMat);
+    liqMesh.renderOrder = 2;
+    liqGroup.add(liqMesh);
+
+    // Cono invertido de vórtice superficial en el tope del líquido
+    const vortexGeom = new THREE.ConeGeometry(R * 0.72, 0.28, 32, 1, true);
+    vortexGeom.rotateX(Math.PI);
+    const vortexMesh = new THREE.Mesh(vortexGeom, liqMat);
+    vortexMesh.position.y = maxLiqH - 0.02;
+    vortexMesh.scale.y = 0.01;
+    liqGroup.add(vortexMesh);
+
+    tagPart(liqGroup, 'vessel');
+    inner.add(liqGroup);
+    g.userData.liqGroup = liqGroup;
+    g.userData.vortexMesh = vortexMesh;
+
+    // 4. Camisa térmica + Partículas de refrigerante en espiral (part: 'jacket')
+    const jacketPart = new THREE.Group();
+    const jacketGeom = new THREE.CylinderGeometry(R * 1.15, R * 1.15, H * 0.65, 36, 1, true);
+    const jacketMesh = new THREE.Mesh(jacketGeom, M.jacket);
+    jacketMesh.position.y = H * 0.45;
+    jacketPart.add(jacketMesh);
+
+    const coolCount = 36;
+    const coolIm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.026, 8, 6), M.coolantParticle, coolCount);
+    jacketPart.add(coolIm);
+    g.userData.jacketParticles = {
+      im: coolIm,
+      data: Array.from({ length: coolCount }, (_, i) => ({
+        ang: (i / coolCount) * Math.PI * 4,
+        u: i / coolCount,
+        r: R * 1.09,
+      })),
+      y0: H * 0.14,
+      y1: H * 0.76,
+    };
+
+    tagPart(jacketPart, 'jacket');
+    inner.add(jacketPart);
+    g.userData.jacketMesh = jacketMesh;
+
+    // 5. Termopozo y Termómetro RTD con aguja de Setpoint T_sp (part: 'thermometer')
+    const thermo = new THREE.Group();
+    thermo.position.set(R * 0.88, H * 0.65, 0.18);
+    this._cyl(thermo, 0.036, 1.25, M.darkSteel, 0, 0, 0, 12);
+    const merc = this._cyl(thermo, 0.020, 0.85, M.mercury, 0, -0.1, 0, 12);
+    const spRing = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.012, 10, 20), M.spMarker);
+    spRing.rotation.x = Math.PI / 2;
+    spRing.position.y = 0.0;
+    thermo.add(spRing);
+
+    tagPart(thermo, 'thermometer');
+    inner.add(thermo);
+    g.userData.mercury = merc;
+    g.userData.spRing = spRing;
+
+    // 6. Válvula neumática de control PID en línea de refrigerante (part: 'valve')
+    const valveGrp = new THREE.Group();
+    valveGrp.position.set(R * 1.22, H * 0.45, 0);
+    this._cyl(valveGrp, 0.085, 0.18, M.valveBody, 0, 0, 0, 16).rotation.z = Math.PI / 2;
+    const stem = this._cyl(valveGrp, 0.022, 0.24, M.steel, 0, 0.12, 0);
+    const wheel = this._cyl(valveGrp, 0.14, 0.035, M.valveWheel, 0, 0.24, 0, 20);
+    tagPart(valveGrp, 'valve');
+    inner.add(valveGrp);
+    g.userData.valveStem = stem;
+    g.userData.valveWheel = wheel;
+
+    // 7. Cañerías de Alimentación y Descarga con partículas de flujo (part: 'feed')
+    const feedPart = new THREE.Group();
+    const inPipe = this._pipe(
+      feedPart,
+      [V3(-1.8, H + 0.58, 0), V3(-0.9, H + 0.58, 0), V3(-0.6, H + 0.35, 0), V3(-0.52, H - 0.05, 0)],
+      0.072
+    );
+    const inFlow = this._createCurveParticles(feedPart, inPipe.curve, 14, M.feedParticle, 0.032);
+    g.userData.inFlow = inFlow;
+
+    if (type === 'cstr') {
+      const outPipe = this._pipe(
+        feedPart,
+        [V3(R * 0.85, 0.25, 0), V3(1.35, 0.2, 0), V3(1.95, 0.15, 0)],
+        0.072
+      );
+      const outMat = M.outParticle.clone();
+      const outFlow = this._createCurveParticles(feedPart, outPipe.curve, 14, outMat, 0.032);
+      g.userData.outFlow = outFlow;
+      g.userData.outFlowMat = outMat;
+    } else {
+      const drainPipe = this._pipe(
+        feedPart,
+        [V3(0, 0.02, 0), V3(0, -0.35, 0), V3(0.35, -0.45, 0), V3(1.15, -0.45, 0)],
+        0.072
+      );
+      // Válvula esférica inferior de descarga de lote
+      const drainValveBody = new THREE.Mesh(new THREE.SphereGeometry(0.12, 14, 12), M.valveBody);
+      drainValveBody.position.set(0.18, -0.41, 0);
+      feedPart.add(drainValveBody);
+      const drainHandle = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.035, 0.05), M.valveWheel);
+      drainHandle.position.set(0.18, -0.28, 0.06);
+      feedPart.add(drainHandle);
+      g.userData.drainHandle = drainHandle;
+
+      const outMat = M.outParticle.clone();
+      const outFlow = this._createCurveParticles(feedPart, drainPipe.curve, 12, outMat, 0.032);
+      g.userData.outFlow = outFlow;
+      g.userData.outFlowMat = outMat;
+    }
+    tagPart(feedPart, 'feed');
+    inner.add(feedPart);
+
+    // 8. Venteo superior de vapor por ebullición (part: 'vessel')
+    const ventX = 0.58, ventY = H + ht * 0.82;
+    this._cyl(vesselPart, 0.065, 0.24, M.darkSteel, ventX, ventY, 0, 12);
+    const steamCount = 18;
+    const steamIm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.055, 8, 6), M.steam, steamCount);
+    steamIm.count = 0;
+    inner.add(steamIm);
+    g.userData.steam = {
+      im: steamIm,
+      data: Array.from({ length: steamCount }, (_, i) => ({
+        ph: i / steamCount,
+        dx: (Math.random() - 0.5) * 0.18,
+        dz: (Math.random() - 0.5) * 0.18,
+      })),
+      x0: ventX,
+      y0: ventY + 0.12,
+    };
+
+    // 9. Partículas de ebullición nucleada
+    const bubCount = 64;
+    const bubIm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.028, 8, 6), M.bubble, bubCount);
+    bubIm.count = 0;
+    inner.add(bubIm);
+    g.userData.bubbles = {
+      im: bubIm,
+      data: Array.from({ length: bubCount }, () => {
+        const ang = Math.random() * Math.PI * 2;
+        const rad = (0.25 + 0.72 * Math.sqrt(Math.random())) * R * 0.85;
+        return {
+          x: Math.cos(ang) * rad,
+          z: Math.sin(ang) * rad,
+          y0: 0.12,
+          y1: H * 0.82,
+          sp: 0.35 + Math.random() * 0.45,
+          ph: Math.random(),
+        };
+      }),
+    };
+
+    // 10. Trazadores de especies químicas (A + B -> P)
+    const tracerCount = 140;
+    const tracerGeom = new THREE.SphereGeometry(0.036, 8, 6);
+    const tracerMat = new THREE.MeshStandardMaterial({
+      roughness: 0.2,
+      metalness: 0.1,
+    });
+    const tracerIm = new THREE.InstancedMesh(tracerGeom, tracerMat, tracerCount);
+    tracerIm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(tracerCount * 3), 3);
+    tagPart(tracerIm, 'vessel');
+    inner.add(tracerIm);
+    g.userData.tracers = {
+      im: tracerIm,
+      data: Array.from({ length: tracerCount }, (_, i) => ({
+        r: 0.12 + Math.random() * (R * 0.72),
+        ang: Math.random() * Math.PI * 2,
+        y: 0.2 + Math.random() * (H * 0.72),
+        vY: (Math.random() - 0.5) * 0.35,
+        species: i % 2 === 0 ? 'A' : 'B',
+      })),
+    };
+
+    inner.position.y = -1.15;
+    return g;
+  }
+
+  _buildPfr() {
+    const g = new THREE.Group();
+    g.name = 'pfr';
+    const inner = new THREE.Group();
+    g.add(inner);
+
+    const M = this.mat;
+    const R = 0.85, H = 2.8;
+
+    // 1. Carcasa exterior y deflectores (part: 'jacket')
+    const shellPart = new THREE.Group();
+    this._cyl(shellPart, R, H, M.steelC, 0, H * 0.5, 0, 36);
+    this._cyl(shellPart, R * 1.08, 0.1, M.darkSteel, 0, H * 0.5, 0);
+    this._bolts(shellPart, R * 1.04, H * 0.5 + 0.05, 18, 0.035, M.darkSteel);
+
+    // Camisa translúcida interna de carcasa para visualizar temperatura de refrigerante Tj
+    const shellFluid = new THREE.Mesh(
+      new THREE.CylinderGeometry(R * 0.96, R * 0.96, H * 0.92, 32, 1, true),
+      M.jacket
+    );
+    shellFluid.position.y = H * 0.5;
+    shellPart.add(shellFluid);
+
+    // Partículas de refrigerante en contracorriente (ascendentes por carcasa)
+    const coolCount = 44;
+    const coolIm = new THREE.InstancedMesh(new THREE.SphereGeometry(0.025, 8, 6), M.coolantParticle, coolCount);
+    shellPart.add(coolIm);
+    g.userData.shellCoolant = {
+      im: coolIm,
+      data: Array.from({ length: coolCount }, (_, i) => {
+        const a = (i / coolCount) * Math.PI * 6;
+        const r = 0.2 + (i % 5) * 0.13;
+        return { x: Math.cos(a) * r, z: Math.sin(a) * r, u: i / coolCount };
+      }),
+      y0: 0.2,
+      y1: H - 0.2,
+    };
+
+    tagPart(shellPart, 'jacket');
+    inner.add(shellPart);
+
+    // Cabezales toriesféricos superior e inferior (part: 'tubes')
+    const headsPart = new THREE.Group();
+    const domeGeom = new THREE.SphereGeometry(R, 32, 16, 0, Math.PI * 2, 0, Math.PI / 2.2);
+    const topDome = new THREE.Mesh(domeGeom, M.darkSteel);
+    topDome.position.y = H;
+    headsPart.add(topDome);
+
+    const botDome = new THREE.Mesh(domeGeom, M.darkSteel);
+    botDome.position.y = 0;
+    botDome.rotation.x = Math.PI;
+    headsPart.add(botDome);
+    tagPart(headsPart, 'tubes');
+    inner.add(headsPart);
+
+    // Válvula de control PID de refrigerante en PFR (part: 'valve')
+    const valveGrp = new THREE.Group();
+    valveGrp.position.set(R * 1.15, H * 0.35, 0);
+    this._cyl(valveGrp, 0.08, 0.16, M.valveBody, 0, 0, 0, 16).rotation.z = Math.PI / 2;
+    const stem = this._cyl(valveGrp, 0.02, 0.22, M.steel, 0, 0.11, 0);
+    const wheel = this._cyl(valveGrp, 0.13, 0.032, M.valveWheel, 0, 0.22, 0, 18);
+    tagPart(valveGrp, 'valve');
+    inner.add(valveGrp);
+    g.userData.valveStem = stem;
+    g.userData.valveWheel = wheel;
+
+    // Termómetro de salida PFR con anillo de Setpoint (part: 'thermometer')
+    const thermo = new THREE.Group();
+    thermo.position.set(-R * 1.05, H * 0.35, 0.15);
+    this._cyl(thermo, 0.034, 1.15, M.darkSteel, 0, 0, 0, 12);
+    const merc = this._cyl(thermo, 0.019, 0.80, M.mercury, 0, -0.08, 0, 12);
+    const spRing = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.011, 10, 20), M.spMarker);
+    spRing.rotation.x = Math.PI / 2;
+    thermo.add(spRing);
+    tagPart(thermo, 'thermometer');
+    inner.add(thermo);
+    g.userData.mercury = merc;
+    g.userData.spRing = spRing;
+
+    // Cañerías entrada superior (z = 0) y salida inferior (z = L) (part: 'feed')
+    const feedPart = new THREE.Group();
+    const inPipe = this._pipe(
+      feedPart,
+      [V3(-1.4, H + 0.8, 0), V3(-0.4, H + 0.8, 0), V3(0, H + 0.5, 0), V3(0, H + 0.1, 0)],
+      0.08
+    );
+    const outPipe = this._pipe(
+      feedPart,
+      [V3(0, -0.1, 0), V3(0, -0.4, 0), V3(0.5, -0.6, 0), V3(1.3, -0.6, 0)],
+      0.08
+    );
+    g.userData.inFlow = this._createCurveParticles(feedPart, inPipe.curve, 12, M.feedParticle, 0.032);
+    const outMat = M.outParticle.clone();
+    g.userData.outFlow = this._createCurveParticles(feedPart, outPipe.curve, 12, outMat, 0.032);
+    g.userData.outFlowMat = outMat;
+    tagPart(feedPart, 'feed');
+    inner.add(feedPart);
+
+    // Haz multitubular: 19 tubos x 20 celdas axiales = 380 segmentos
+    // Celda s = 0 en el TOPE (entrada z = 0) -> Celda s = 19 en el FONDO (salida z = L)
+    const tubeCoords = [[0, 0]];
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      tubeCoords.push([0.28 * Math.cos(a), 0.28 * Math.sin(a)]);
+    }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      tubeCoords.push([0.56 * Math.cos(a), 0.56 * Math.sin(a)]);
+    }
+
+    const segHeight = (H * 0.88) / 20.0;
+    const segGeom = new THREE.CylinderGeometry(0.045, 0.045, segHeight * 0.94, 10);
+    const totalInst = tubeCoords.length * 20;
+    const tubeMat = new THREE.MeshStandardMaterial({ roughness: 0.2, metalness: 0.15 });
+    const tubeIm = new THREE.InstancedMesh(segGeom, tubeMat, totalInst);
+    tubeIm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(totalInst * 3), 3);
+
+    const d = this._dummy;
+    d.scale.setScalar(1);
+    d.rotation.set(0, 0, 0);
+
+    let idx = 0;
+    for (let s = 0; s < 20; s++) {
+      // s=0 arriba (entrada), s=19 abajo (salida)
+      const yPos = 0.16 + (19 - s + 0.5) * segHeight;
+      for (const [tx, tz] of tubeCoords) {
+        d.position.set(tx, yPos, tz);
+        d.updateMatrix();
+        tubeIm.setMatrixAt(idx, d.matrix);
+        idx++;
+      }
+    }
+    tubeIm.instanceMatrix.needsUpdate = true;
+    tagPart(tubeIm, 'tubes');
+    inner.add(tubeIm);
+    g.userData.tubeIm = tubeIm;
+    g.userData.tubeMat = tubeMat;
+    g.userData.tubeCount = tubeCoords.length;
+
+    // Partículas de flujo pistón descendiendo dentro de los tubos
+    const plugCount = tubeCoords.length * 4;
+    const plugIm = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.028, 8, 6),
+      new THREE.MeshStandardMaterial({ roughness: 0.15 }),
+      plugCount
+    );
+    plugIm.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(plugCount * 3), 3);
+    tagPart(plugIm, 'tubes');
+    inner.add(plugIm);
+    g.userData.plugParticles = {
+      im: plugIm,
+      coords: tubeCoords,
+      phases: Float32Array.from({ length: plugCount }, (_, i) => (i / plugCount) % 1.0),
+      yTop: 0.16 + 20 * segHeight,
+      yBot: 0.16,
+    };
+
+    // Anillo toroidal indicador de Hot-Spot (part: 'hotspot')
+    const torusGeom = new THREE.TorusGeometry(R * 0.74, 0.045, 16, 32);
+    torusGeom.rotateX(Math.PI / 2);
+    const hotSpotMesh = new THREE.Mesh(torusGeom, M.hotSpotTorus);
+    hotSpotMesh.visible = false;
+    tagPart(hotSpotMesh, 'hotspot');
+    inner.add(hotSpotMesh);
+    g.userData.hotSpotMesh = hotSpotMesh;
+
+    inner.position.y = -1.45;
+    return g;
+  }
+
+  _initInteractions() {
+    const container = this.container;
+    const signal = this.abortCtrl.signal;
+
+    this.homeQuat = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.12, 0.55, 0, 'YXZ'));
+    this.spinQuat = this.homeQuat.clone();
+    this.targetSpinQuat = this.homeQuat.clone();
+    this.carouselAngle = 0;
+    this.turnQueue = 0;
+    this.resetRequested = false;
+
+    let isDragging = false;
+    let downX = 0, downY = 0;
+    let lastX = 0, lastY = 0;
+    const raycaster = new THREE.Raycaster();
+    const mouse = new THREE.Vector2();
+
+    const getHits = (e) => {
+      const rect = container.getBoundingClientRect();
+      mouse.set(
+        ((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1
+      );
+      raycaster.setFromCamera(mouse, this.camera);
+      return raycaster.intersectObjects(this.scene.children, true);
+    };
+
+    const raycastReactor = (e) => {
+      const hits = getHits(e);
+      for (const hit of hits) {
+        let obj = hit.object;
+        while (obj && obj.parent && obj.parent !== this.scene) obj = obj.parent;
+        if (obj && obj.visible && (obj.name === 'cstr' || obj.name === 'batch' || obj.name === 'pfr')) {
+          return obj.name;
+        }
+      }
+      return null;
+    };
+
+    const raycastPart = (e) => {
+      const hits = getHits(e);
+      for (const hit of hits) {
+        let obj = hit.object;
+        // Verificar que pertenezca al reactor activo y sea visible
+        let root = obj;
+        while (root && root.parent && root.parent !== this.scene) root = root.parent;
+        if (!root || !root.visible || root.name !== this.selectedReactor) continue;
+
+        let cur = obj;
+        while (cur && cur !== this.scene) {
+          if (cur.userData && cur.userData.part) {
+            return cur.userData.part;
+          }
+          cur = cur.parent;
+        }
+      }
+      return null;
+    };
+
+    container.addEventListener('pointerdown', (e) => {
+      isDragging = true;
+      downX = lastX = e.clientX;
+      downY = lastY = e.clientY;
+      if (this.mode === 'gallery') {
+        const hit = raycastReactor(e);
+        if (hit && this.onSelect) {
+          this.onSelect(hit);
+        }
+      }
+    }, { signal });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) {
+        if (this.mode === 'operating') {
+          const hoveredPart = raycastPart(e);
+          container.style.cursor = hoveredPart ? 'pointer' : 'grab';
+        } else {
+          const hoveredReactor = raycastReactor(e);
+          container.style.cursor = hoveredReactor ? 'pointer' : 'grab';
+        }
+        return;
+      }
+      container.style.cursor = 'grabbing';
+      const dx = e.clientX - lastX;
+      const dy = e.clientY - lastY;
+      lastX = e.clientX;
+      lastY = e.clientY;
+
+      const k = Math.PI / 380;
+      this._tmpQuat.setFromAxisAngle(AXIS_Y, dx * k);
+      this._tmpQuatX.setFromAxisAngle(AXIS_X, dy * k);
+      this.targetSpinQuat.premultiply(this._tmpQuat).premultiply(this._tmpQuatX);
+    }, { signal });
+
+    window.addEventListener('pointerup', (e) => {
+      if (!isDragging) return;
+      isDragging = false;
+      container.style.cursor = 'grab';
+      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (this.mode === 'operating' && moved < 6 && this.onSelectPart) {
+        const part = raycastPart(e);
+        if (part) {
+          this.setHighlightPart(part);
+          this.onSelectPart(part);
+        }
+      }
+    }, { signal });
+  }
+
+  // --- API PÚBLICA INVOCADA DESDE RUST/YEW ---
+
+  setView(mode, selectedReactor, carouselBraked, zoomState) {
+    this.mode = mode;
+    this.selectedReactor = selectedReactor;
+    this.carouselBraked = Boolean(carouselBraked);
+    this.zoomState = typeof zoomState === 'number' ? zoomState : 1.0;
+
+    if (mode === 'gallery') {
+      this.setCutaway(false);
+      this.setHighlightPart('');
+      this.targetSpinQuat.copy(this.homeQuat);
+    }
+  }
+
+  setTheme(lightMode) {
+    this.lightMode = lightMode;
+    const isDay = lightMode === 'day';
+    this.renderer.toneMappingExposure = isDay ? 1.45 : 1.35;
+    this.hemiLight.intensity = isDay ? 1.6 : 1.4;
+    this.keyLight.intensity = isDay ? 2.5 : 2.2;
+  }
+
+  setCutaway(on) {
+    const shouldCut = this.mode === 'operating' && Boolean(on);
+    this.cutawayActive = shouldCut;
+    this.cutPlane.constant = shouldCut ? 0.0 : 1000.0;
+    const op = shouldCut ? 0.52 : 0.85;
+    this.mat.liquidCstr.opacity = op;
+    this.mat.liquidBatch.opacity = op;
+    this.mat.liquidCstr.roughness = shouldCut ? 0.05 : 0.15;
+    this.mat.liquidBatch.roughness = shouldCut ? 0.05 : 0.15;
+    this.mat.jacket.opacity = shouldCut ? 0.24 : 0.45;
+  }
+
+  setHighlightPart(part) {
+    this.highlightedPart = part || '';
+  }
+
+  turn(deg) {
+    this.turnQueue += (deg * Math.PI) / 180.0;
+  }
+
+  resetView() {
+    this.resetRequested = true;
+  }
+
+  applyFrame(f) {
+    if (!f) return;
+    this.tgt.conversion  = f.conversion ?? 0.5;
+    this.tgt.theta       = f.theta ?? 0.3;
+    this.tgt.thetaJ      = f.thetaJ ?? 0.15;
+    this.tgt.rateNorm    = f.rateNorm ?? 0.3;
+    this.tgt.runawayRisk = f.runawayRisk ?? 0.0;
+    this.tgt.boiling     = f.boiling ?? 0.0;
+    this.tgt.coolantFlow = f.coolantFlow ?? 0.5;
+    this.tgt.feedFlow    = f.feedFlow ?? 1.0;
+    this.tgt.agitator    = f.agitator ?? 1.0;
+    this.tgt.tMeasK      = f.tMeasK ?? 320.0;
+    this.tgt.tSpK        = f.tSpK ?? 320.0;
+    this.tgt.fill        = f.fillTarget ?? 0.82;
+
+    this.timeScale = f.timeScale ?? 1.0;
+    this.phase = f.phase ?? '';
+    this.stiffness = Boolean(f.stiffness);
+    this.hotSpot = typeof f.hotSpot === 'number' ? f.hotSpot : -1;
+
+    if (f.axialConv && f.axialConv.length === 20) {
+      this.tgtAxialConv.set(f.axialConv);
+    }
+    if (f.axialTheta && f.axialTheta.length === 20) {
+      this.tgtAxialTheta.set(f.axialTheta);
+    }
+  }
+
+  dispose() {
+    cancelAnimationFrame(this.animId);
+    if (this.ro) this.ro.disconnect();
+    this.abortCtrl.abort();
+
+    this.scene.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        if (Array.isArray(obj.material)) {
+          obj.material.forEach((m) => m.dispose());
+        } else {
+          obj.material.dispose();
+        }
+      }
+    });
+    if (this.mat) {
+      Object.values(this.mat).forEach((m) => {
+        if (m && typeof m.dispose === 'function') m.dispose();
+      });
+    }
+    if (this.envRT) this.envRT.dispose();
+
+    this.renderer.dispose();
+    this.renderer.forceContextLoss();
+  }
+
+  // --- LOOP INTERNO DE ANIMACIÓN Y FÍSICA VISUAL A 60 FPS ---
+
+  _resize() {
+    const w = this.container.clientWidth || window.innerWidth || 800;
+    const h = this.container.clientHeight || window.innerHeight || 600;
+    if (w <= 0 || h <= 0) return;
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h, false);
+  }
+
+  _updateCurveParticles(flowObj, speed, visible, dt) {
+    if (!flowObj) return;
+    flowObj.im.visible = visible;
+    if (!visible) return;
+    const d = this._dummy;
+    d.scale.setScalar(1.0);
+    d.rotation.set(0, 0, 0);
+    for (let i = 0; i < flowObj.count; i++) {
+      flowObj.phases[i] = (flowObj.phases[i] + dt * speed) % 1.0;
+      flowObj.curve.getPoint(flowObj.phases[i], d.position);
+      d.updateMatrix();
+      flowObj.im.setMatrixAt(i, d.matrix);
+    }
+    flowObj.im.instanceMatrix.needsUpdate = true;
+  }
+
+  _tick(dt, now) {
+    // 1. Suavizado exponencial de magnitudes físicas (5 Hz -> 60 FPS)
+    const alpha = 1.0 - Math.exp(-dt / 0.25);
+    const c = this.cur, tg = this.tgt;
+    c.conversion  += (tg.conversion  - c.conversion) * alpha;
+    c.theta       += (tg.theta       - c.theta) * alpha;
+    c.thetaJ      += (tg.thetaJ      - c.thetaJ) * alpha;
+    c.rateNorm    += (tg.rateNorm    - c.rateNorm) * alpha;
+    c.runawayRisk += (tg.runawayRisk - c.runawayRisk) * alpha;
+    c.boiling     += (tg.boiling     - c.boiling) * alpha;
+    c.coolantFlow += (tg.coolantFlow - c.coolantFlow) * alpha;
+    c.feedFlow    += (tg.feedFlow    - c.feedFlow) * alpha;
+    c.agitator    += (tg.agitator    - c.agitator) * alpha;
+    c.tMeasK      += (tg.tMeasK      - c.tMeasK) * alpha;
+    c.tSpK        += (tg.tSpK        - c.tSpK) * alpha;
+
+    const fillSpeed = 0.28 * Math.max(this.timeScale, 0.08);
+    c.fill += Math.sign(tg.fill - c.fill) * Math.min(Math.abs(tg.fill - c.fill), fillSpeed * dt);
+
+    for (let i = 0; i < 20; i++) {
+      this.curAxialConv[i] += (this.tgtAxialConv[i] - this.curAxialConv[i]) * alpha;
+      this.curAxialTheta[i] += (this.tgtAxialTheta[i] - this.curAxialTheta[i]) * alpha;
+    }
+
+    // 2. Control de orientación 3D y cámara
+    if (this.resetRequested) {
+      this.targetSpinQuat.copy(this.homeQuat);
+      this.resetRequested = false;
+    }
+    if (Math.abs(this.turnQueue) > 0.001) {
+      const step = this.turnQueue * (1.0 - Math.exp(-dt * 5.0));
+      this._tmpQuat.setFromAxisAngle(AXIS_Y, step);
+      this.targetSpinQuat.premultiply(this._tmpQuat);
+      this.turnQueue -= step;
+    }
+    this.spinQuat.slerp(this.targetSpinQuat, 1.0 - Math.exp(-dt * 12.0));
+
+    const motionScale = this.reducedMotion ? 0.35 : 1.0;
+    const idleHover = Math.sin(now * 0.0015) * 0.025 * motionScale;
+
+    // 3. Posicionamiento según modo Galería vs Operando
+    if (this.mode === 'gallery') {
+      if (!this.carouselBraked) {
+        this.carouselAngle += dt * 0.45 * motionScale;
+      } else {
+        const twoPi = Math.PI * 2;
+        const base =
+          this.selectedReactor === 'cstr'
+            ? 0
+            : this.selectedReactor === 'batch'
+            ? twoPi / 3
+            : (twoPi * 2) / 3;
+        const desired = ((-base % twoPi) + twoPi) % twoPi;
+        const cycle = Math.floor(this.carouselAngle / twoPi);
+        let target = cycle * twoPi + desired;
+        if (target < this.carouselAngle - 0.05) target += twoPi;
+        this.carouselAngle += (target - this.carouselAngle) * 0.09;
+      }
+
+      const list = [
+        { grp: this.cstrGroup, base: 0 },
+        { grp: this.batchGroup, base: (Math.PI * 2) / 3 },
+        { grp: this.pfrGroup, base: (Math.PI * 4) / 3 },
+      ];
+      for (let i = 0; i < list.length; i++) {
+        const { grp, base } = list[i];
+        grp.visible = true;
+        const ang = base + this.carouselAngle;
+        const tx = Math.sin(ang) * 2.85;
+        const tz = (Math.cos(ang) - 1.0) * 1.65;
+        const isSel = this.carouselBraked && this.selectedReactor === grp.name;
+        const sc = isSel ? 0.85 : 0.65;
+        this._tmpVec.set(tx, -0.05 + idleHover, tz);
+        this._tmpScale.set(sc, sc, sc);
+        grp.position.lerp(this._tmpVec, 0.12);
+        grp.scale.lerp(this._tmpScale, 0.12);
+        grp.quaternion.slerp(this.homeQuat, 0.08);
+      }
+    } else {
+      const activeGrp =
+        this.selectedReactor === 'cstr'
+          ? this.cstrGroup
+          : this.selectedReactor === 'batch'
+          ? this.batchGroup
+          : this.pfrGroup;
+      activeGrp.visible = true;
+      this._tmpVec.set(0, -0.05 + idleHover, 0);
+      activeGrp.position.lerp(this._tmpVec, 0.15);
+      activeGrp.quaternion.copy(this.spinQuat);
+      const sc = Math.max(0.85, Math.min(3.4, this.zoomState));
+      activeGrp.scale.set(sc, sc, sc);
+
+      if (this.cstrGroup !== activeGrp) this.cstrGroup.visible = false;
+      if (this.batchGroup !== activeGrp) this.batchGroup.visible = false;
+      if (this.pfrGroup !== activeGrp) this.pfrGroup.visible = false;
+    }
+
+    // 4. Color físico del líquido reactivo (conversión X_A + nivel térmico θ + pulso runaway)
+    const fluidCol = this._tmpCol1.copy(COLOR_REACTANTS).lerp(COLOR_PRODUCT, c.conversion);
+    const warmFactor = Math.min(1.0, Math.max(0.0, (c.theta - 0.35) * 1.8));
+    fluidCol.lerp(COLOR_HOT, warmFactor * 0.45);
+
+    const pulse = (Math.sin(now * 0.008) * 0.5 + 0.5) * motionScale;
+    if (c.runawayRisk > 0.05) {
+      fluidCol.lerp(COLOR_RUNAWAY, c.runawayRisk * pulse * 0.65);
+    }
+
+    this.mat.liquidCstr.color.copy(fluidCol);
+    this.mat.liquidBatch.color.copy(fluidCol);
+
+    // Resaltado visual de todas las piezas interactivas seleccionadas
+    const hlVessel = this.highlightedPart === 'vessel' ? 0.38 * pulse : 0.0;
+    const hlJacket = this.highlightedPart === 'jacket' ? 0.48 * pulse : 0.0;
+    const hlValve  = this.highlightedPart === 'valve'  ? 0.55 * pulse : 0.0;
+    const hlThermo = this.highlightedPart === 'thermometer' ? 0.55 * pulse : 0.0;
+    const hlAgit   = this.highlightedPart === 'agitator' ? 0.52 * pulse : 0.0;
+    const hlFeed   = this.highlightedPart === 'feed' ? 0.45 * pulse : 0.0;
+
+    this.mat.liquidCstr.emissive.copy(c.runawayRisk > 0.2 ? COLOR_RUNAWAY : fluidCol);
+    this.mat.liquidCstr.emissiveIntensity = c.rateNorm * 0.22 + c.runawayRisk * 0.45 * pulse + hlVessel;
+    this.mat.liquidBatch.emissive.copy(this.mat.liquidCstr.emissive);
+    this.mat.liquidBatch.emissiveIntensity = this.mat.liquidCstr.emissiveIntensity;
+
+    // Resaltado de Válvula PID, Agitador y Cañerías
+    this.mat.valveBody.emissive.copy(hlValve > 0 ? COLOR_HIGHLIGHT : COLOR_BLACK);
+    this.mat.valveBody.emissiveIntensity = hlValve;
+    this.mat.valveWheel.emissive.copy(hlValve > 0 ? COLOR_HIGHLIGHT : COLOR_BLACK);
+    this.mat.valveWheel.emissiveIntensity = hlValve;
+
+    this.mat.motor.emissive.copy(hlAgit > 0 ? COLOR_HIGHLIGHT : COLOR_BLACK);
+    this.mat.motor.emissiveIntensity = hlAgit;
+    this.mat.shaft.emissive.copy(hlAgit > 0 ? COLOR_HIGHLIGHT : COLOR_BLACK);
+    this.mat.shaft.emissiveIntensity = hlAgit;
+    this.mat.blade.emissive.copy(hlAgit > 0 ? COLOR_HIGHLIGHT : COLOR_BLACK);
+    this.mat.blade.emissiveIntensity = hlAgit;
+
+    this.mat.pipeSteel.emissive.copy(hlFeed > 0 ? COLOR_HIGHLIGHT : COLOR_BLACK);
+    this.mat.pipeSteel.emissiveIntensity = hlFeed;
+
+    this.mat.mercury.emissiveIntensity = 0.45 + hlThermo * 1.4;
+    this.mat.spMarker.emissiveIntensity = 0.9 + hlThermo * 1.4;
+
+    // Color y actividad de camisa de refrigeración
+    const jacketCol = this._tmpCol2.copy(COLOR_COOLANT).lerp(COLOR_WARM_COOL, c.thetaJ);
+    this.mat.jacket.color.copy(jacketCol);
+    this.mat.jacket.emissive.copy(COLOR_HIGHLIGHT);
+    this.mat.jacket.emissiveIntensity = hlJacket;
+    this.mat.coolantParticle.color.copy(jacketCol);
+    this.mat.coolantParticle.emissive.copy(jacketCol);
+
+    // 5. Nivel local de líquido, vórtice superficial, agitador, termómetro, válvula y flujos en CSTR/Batch
+    const vessels = [this.cstrGroup, this.batchGroup];
+    for (let vIdx = 0; vIdx < vessels.length; vIdx++) {
+      const grp = vessels[vIdx];
+      if (!grp.visible) continue;
+
+      const isBatch = grp.name === 'batch';
+      const fillLvl = this.mode === 'gallery' ? (isBatch ? 0.85 : 0.82) : c.fill;
+      const liqGrp = grp.userData.liqGroup;
+      if (liqGrp) {
+        liqGrp.visible = fillLvl > 0.015;
+        liqGrp.scale.set(1.0, Math.max(0.01, fillLvl), 1.0);
+      }
+
+      // Depresión parabólica del vórtice según velocidad del agitador (ω²)
+      const vortex = grp.userData.vortexMesh;
+      if (vortex) {
+        const ag = this.mode === 'gallery' ? 0.8 : c.agitator;
+        vortex.scale.y = 0.05 + 1.15 * ag * ag;
+      }
+
+      // Rotación del agitador mecánico
+      if (grp.userData.agitator) {
+        const agEff = (this.mode === 'gallery' ? 0.85 : c.agitator * this.timeScale) * motionScale;
+        grp.userData.agitator.rotation.y += dt * 7.5 * agEff;
+      }
+
+      // LED de diagnóstico en el motor (Verde = OK, Ámbar = Rigidez, Rojo pulsante = Runaway)
+      const ledMat = grp.userData.ledMat;
+      if (ledMat) {
+        if (c.runawayRisk > 0.45) {
+          ledMat.color.copy(COLOR_RUNAWAY);
+          ledMat.emissive.copy(COLOR_RUNAWAY);
+          ledMat.emissiveIntensity = 1.0 + 1.8 * pulse;
+        } else if (this.stiffness) {
+          ledMat.color.copy(COLOR_LED_STIFF);
+          ledMat.emissive.copy(COLOR_LED_STIFF);
+          ledMat.emissiveIntensity = 1.4;
+        } else {
+          ledMat.color.copy(COLOR_LED_OK);
+          ledMat.emissive.copy(COLOR_LED_OK);
+          ledMat.emissiveIntensity = 1.2;
+        }
+      }
+
+      // Halo térmico exterior en caso de Runaway
+      if (grp.userData.haloMat) {
+        grp.userData.haloMat.opacity = c.runawayRisk > 0.1 ? c.runawayRisk * (0.12 + 0.18 * pulse) : 0.0;
+      }
+
+      // Termómetro: columna de mercurio (T_medida) + anillo dorado de consigna (T_sp)
+      const normMerc = Math.max(0.05, Math.min(1.2, (c.tMeasK - 290.0) / 70.0));
+      const normSp   = Math.max(0.05, Math.min(1.2, (c.tSpK - 290.0) / 70.0));
+      const merc = grp.userData.mercury;
+      if (merc) {
+        merc.scale.set(1, normMerc, 1);
+        merc.position.y = -0.42 + (normMerc * 0.85) / 2;
+      }
+      const spRing = grp.userData.spRing;
+      if (spRing) {
+        spRing.position.y = -0.42 + normSp * 0.85;
+        const scaleThermo = this.highlightedPart === 'thermometer' ? 1.35 : 1.0;
+        spRing.scale.setScalar(scaleThermo);
+      }
+
+      // Válvula neumática PID: carrera del vástago y rotación del volante proporcional a coolantFlow
+      const stem = grp.userData.valveStem;
+      if (stem) {
+        stem.position.y = 0.08 + c.coolantFlow * 0.13;
+      }
+      const wheel = grp.userData.valveWheel;
+      if (wheel) {
+        wheel.position.y = 0.19 + c.coolantFlow * 0.13;
+        wheel.rotation.y = c.coolantFlow * Math.PI * 2;
+      }
+
+      // Partículas de refrigerante en la camisa
+      const jp = grp.userData.jacketParticles;
+      if (jp) {
+        const d = this._dummy;
+        const speedJ = (0.08 + c.coolantFlow * 0.75) * Math.max(this.timeScale, this.mode === 'gallery' ? 1.0 : 0.0) * motionScale;
+        d.scale.setScalar(0.85 + 0.35 * c.coolantFlow);
+        d.rotation.set(0, 0, 0);
+        for (let i = 0; i < jp.data.length; i++) {
+          const p = jp.data[i];
+          p.u = (p.u + dt * speedJ * 0.45) % 1.0;
+          p.ang += dt * speedJ * 2.4;
+          d.position.set(
+            Math.cos(p.ang) * p.r,
+            jp.y0 + p.u * (jp.y1 - jp.y0),
+            Math.sin(p.ang) * p.r
+          );
+          d.updateMatrix();
+          jp.im.setMatrixAt(i, d.matrix);
+        }
+        jp.im.instanceMatrix.needsUpdate = true;
+      }
+
+      // Flujo en cañerías de entrada y salida/descarga
+      const ts = (this.mode === 'gallery' ? 1.0 : this.timeScale) * motionScale;
+      const inActive = isBatch
+        ? (this.mode === 'operating' && this.phase === 'charging' && ts > 0)
+        : (c.feedFlow > 0.02 && ts > 0);
+      this._updateCurveParticles(grp.userData.inFlow, Math.max(0.25, c.feedFlow * 0.55) * ts, inActive, dt);
+
+      const outActive = isBatch
+        ? (this.mode === 'operating' && this.phase === 'draining' && ts > 0)
+        : (c.feedFlow > 0.02 && ts > 0);
+      if (grp.userData.outFlowMat) {
+        grp.userData.outFlowMat.color.copy(fluidCol);
+        grp.userData.outFlowMat.emissive.copy(fluidCol);
+      }
+      this._updateCurveParticles(grp.userData.outFlow, Math.max(0.28, c.feedFlow * 0.55) * ts, outActive, dt);
+
+      // Manija de la válvula esférica inferior en Batch (gira 90° al descargar)
+      if (grp.userData.drainHandle) {
+        const targetRot = this.phase === 'draining' ? Math.PI / 2 : 0.0;
+        grp.userData.drainHandle.rotation.z += (targetRot - grp.userData.drainHandle.rotation.z) * 0.15;
+      }
+
+      // Burbujas de ebullición y penacho de vapor según c.boiling
+      const bObj = grp.userData.bubbles;
+      if (bObj && fillLvl > 0.1) {
+        const count = Math.round(bObj.data.length * c.boiling);
+        bObj.im.count = count;
+        const d = this._dummy;
+        const maxBubY = Math.max(0.25, fillLvl * 1.75);
+        for (let i = 0; i < count; i++) {
+          const b = bObj.data[i];
+          const u = (b.ph + now * 0.001 * b.sp * (1.0 + c.agitator) * Math.max(ts, 0.1)) % 1.0;
+          d.position.set(b.x, b.y0 + u * (maxBubY - b.y0), b.z);
+          d.scale.setScalar(0.75 + Math.sin(now * 0.006 + i) * 0.3);
+          d.updateMatrix();
+          bObj.im.setMatrixAt(i, d.matrix);
+        }
+        if (count > 0) bObj.im.instanceMatrix.needsUpdate = true;
+      } else if (bObj) {
+        bObj.im.count = 0;
+      }
+
+      const stObj = grp.userData.steam;
+      if (stObj) {
+        const sCount = Math.round(stObj.data.length * c.boiling);
+        stObj.im.count = sCount;
+        const d = this._dummy;
+        for (let i = 0; i < sCount; i++) {
+          const sp = stObj.data[i];
+          const u = (sp.ph + now * 0.0008 * Math.max(ts, 0.1)) % 1.0;
+          d.position.set(stObj.x0 + sp.dx * u * 2.2, stObj.y0 + u * 0.75, sp.dz * u * 2.2);
+          d.scale.setScalar(0.5 + u * 1.4);
+          d.updateMatrix();
+          stObj.im.setMatrixAt(i, d.matrix);
+        }
+        if (sCount > 0) stObj.im.instanceMatrix.needsUpdate = true;
+      }
+
+      // Trazadores químicos (A + B -> P)
+      const trObj = grp.userData.tracers;
+      if (trObj) {
+        const showTracers = fillLvl > 0.08 && (this.cutawayActive || this.highlightedPart === 'vessel');
+        trObj.im.visible = showTracers;
+        if (showTracers) {
+          const im = trObj.im;
+          const count = trObj.data.length;
+          const agit = c.agitator * ts;
+          const conv = c.conversion;
+          const d = this._dummy;
+          const omega = (agit > 0.05 ? agit * 6.2 : 0.15) * (1.0 + 0.5 * c.rateNorm);
+          const maxY = Math.max(0.25, fillLvl * 1.72);
+
+          for (let i = 0; i < count; i++) {
+            const p = trObj.data[i];
+            p.ang += omega * dt * (0.8 / Math.max(p.r, 0.2));
+            const circV = (p.r < 0.45 ? -0.65 : 0.5) * Math.max(agit, 0.1);
+            p.y += circV * dt + p.vY * dt * 0.1;
+
+            if (p.y > maxY) {
+              p.y = 0.18;
+              p.r = 0.15 + Math.random() * 0.25;
+            } else if (p.y < 0.15) {
+              p.y = maxY - 0.05;
+              p.r = 0.45 + Math.random() * 0.32;
+            }
+
+            d.position.set(Math.cos(p.ang) * p.r, p.y, Math.sin(p.ang) * p.r);
+            d.scale.setScalar(0.9 + Math.sin(now * 0.004 + i) * 0.2);
+            d.updateMatrix();
+            im.setMatrixAt(i, d.matrix);
+
+            const isReacted = i / count < conv;
+            const col = isReacted ? COLOR_PRODUCT : p.species === 'A' ? COLOR_SPECIES_A : COLOR_SPECIES_B;
+            im.setColorAt(i, col);
+          }
+          im.instanceMatrix.needsUpdate = true;
+          if (im.instanceColor) im.instanceColor.needsUpdate = true;
+        }
+      }
+    }
+
+    // 6. Haz tubular PFR (19 tubos × 20 celdas axiales + flujo pistón + contracorriente + Hot-Spot)
+    if (this.pfrGroup.visible) {
+      const pfr = this.pfrGroup;
+      const tubeIm = pfr.userData.tubeIm;
+      const count = pfr.userData.tubeCount || 19;
+      const tmpCol = this._tmpCol3;
+      const ts = (this.mode === 'gallery' ? 1.0 : this.timeScale) * motionScale;
+
+      if (pfr.userData.tubeMat) {
+        pfr.userData.tubeMat.emissive.copy(COLOR_HIGHLIGHT);
+        pfr.userData.tubeMat.emissiveIntensity = this.highlightedPart === 'tubes' ? 0.32 * pulse : 0.0;
+      }
+
+      let idx = 0;
+      for (let s = 0; s < 20; s++) {
+        const segConv = this.curAxialConv[s];
+        const segTheta = this.curAxialTheta[s];
+
+        tmpCol.copy(COLOR_REACTANTS).lerp(COLOR_PRODUCT, segConv);
+        if (segTheta > 0.38) {
+          tmpCol.lerp(COLOR_HOT, Math.min(1.0, (segTheta - 0.38) * 1.4));
+        }
+
+        for (let t = 0; t < count; t++) {
+          tubeIm.setColorAt(idx, tmpCol);
+          idx++;
+        }
+      }
+      if (tubeIm.instanceColor) tubeIm.instanceColor.needsUpdate = true;
+
+      // Partículas de flujo pistón descendiendo por los 19 tubos (z=0 arriba -> z=L abajo)
+      const plug = pfr.userData.plugParticles;
+      if (plug) {
+        const d = this._dummy;
+        const speedP = Math.max(0.12, c.feedFlow * 0.35) * ts;
+        d.scale.setScalar(1.0);
+        d.rotation.set(0, 0, 0);
+        for (let i = 0; i < plug.phases.length; i++) {
+          plug.phases[i] = (plug.phases[i] + dt * speedP) % 1.0;
+          const frac = plug.phases[i]; // 0 = entrada superior, 1 = salida inferior
+          const [tx, tz] = plug.coords[i % plug.coords.length];
+          const yPos = plug.yTop - frac * (plug.yTop - plug.yBot);
+          d.position.set(tx, yPos, tz);
+          d.updateMatrix();
+          plug.im.setMatrixAt(i, d.matrix);
+
+          const cellIdx = Math.min(19, Math.floor(frac * 20));
+          tmpCol.copy(COLOR_REACTANTS).lerp(COLOR_PRODUCT, this.curAxialConv[cellIdx]);
+          plug.im.setColorAt(i, tmpCol);
+        }
+        plug.im.instanceMatrix.needsUpdate = true;
+        if (plug.im.instanceColor) plug.im.instanceColor.needsUpdate = true;
+      }
+
+      // Partículas de refrigerante en contracorriente (suben por la carcasa)
+      const sc = pfr.userData.shellCoolant;
+      if (sc) {
+        const d = this._dummy;
+        const speedC = (0.08 + c.coolantFlow * 0.65) * ts;
+        d.scale.setScalar(0.85 + 0.35 * c.coolantFlow);
+        d.rotation.set(0, 0, 0);
+        for (let i = 0; i < sc.data.length; i++) {
+          const p = sc.data[i];
+          p.u = (p.u + dt * speedC * 0.45) % 1.0;
+          const yPos = sc.y0 + p.u * (sc.y1 - sc.y0);
+          const sway = Math.sin(p.u * Math.PI * 4 + i) * 0.08;
+          d.position.set(p.x + sway, yPos, p.z);
+          d.updateMatrix();
+          sc.im.setMatrixAt(i, d.matrix);
+        }
+        sc.im.instanceMatrix.needsUpdate = true;
+      }
+
+      // Cañerías de entrada superior y salida inferior del PFR
+      this._updateCurveParticles(pfr.userData.inFlow, Math.max(0.25, c.feedFlow * 0.55) * ts, c.feedFlow > 0.02 && ts > 0, dt);
+      if (pfr.userData.outFlowMat) {
+        tmpCol.copy(COLOR_REACTANTS).lerp(COLOR_PRODUCT, this.curAxialConv[19]);
+        pfr.userData.outFlowMat.color.copy(tmpCol);
+        pfr.userData.outFlowMat.emissive.copy(tmpCol);
+      }
+      this._updateCurveParticles(pfr.userData.outFlow, Math.max(0.25, c.feedFlow * 0.55) * ts, c.feedFlow > 0.02 && ts > 0, dt);
+
+      // Válvula y termómetro del PFR
+      if (pfr.userData.valveStem) pfr.userData.valveStem.position.y = 0.08 + c.coolantFlow * 0.12;
+      if (pfr.userData.valveWheel) {
+        pfr.userData.valveWheel.position.y = 0.18 + c.coolantFlow * 0.12;
+        pfr.userData.valveWheel.rotation.y = c.coolantFlow * Math.PI * 2;
+      }
+      const merc = pfr.userData.mercury;
+      if (merc) {
+        const normMerc = Math.max(0.05, Math.min(1.2, (c.tMeasK - 290.0) / 70.0));
+        merc.scale.set(1, normMerc, 1);
+        merc.position.y = -0.38 + (normMerc * 0.80) / 2;
+      }
+      const spRing = pfr.userData.spRing;
+      if (spRing) {
+        const normSp = Math.max(0.05, Math.min(1.2, (c.tSpK - 290.0) / 70.0));
+        spRing.position.y = -0.38 + normSp * 0.80;
+        const scaleThermo = this.highlightedPart === 'thermometer' ? 1.35 : 1.0;
+        spRing.scale.setScalar(scaleThermo);
+      }
+
+      // Toroide indicador de Hot-Spot en la celda axial crítica (orientado de arriba s=0 a abajo s=19)
+      const hsMesh = pfr.userData.hotSpotMesh;
+      if (hsMesh) {
+        if (this.hotSpot >= 0 && this.hotSpot < 20) {
+          hsMesh.visible = true;
+          const segH = (2.8 * 0.88) / 20.0;
+          hsMesh.position.y = 0.16 + (19 - this.hotSpot + 0.5) * segH;
+          const hsBoost = this.highlightedPart === 'hotspot' ? 0.25 : 0.0;
+          const hsPulse = Math.sin(now * 0.009) * 0.18 * motionScale + 1.0 + hsBoost;
+          hsMesh.scale.set(hsPulse, hsPulse, hsPulse);
+        } else {
+          hsMesh.visible = false;
+        }
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+}
