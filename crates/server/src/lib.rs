@@ -1,3 +1,432 @@
-//! Crate del servidor y parser de protocolos para simulador.
+//! Servidor multijugador HTTP/1.1, reloj concurrente de salas y ruteador REST.
 
 pub mod http;
+
+use std::collections::HashMap;
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use common::json::Json;
+use common::protocol::dto::{
+    BatchOpRequest, CommandPayload, CreateRoomRequest, CreateRoomResponse, JoinRoomRequest,
+    ReactorType,
+};
+use common::protocol::{FromJson, ToJson};
+use room::Sala;
+
+use crate::http::{HttpMethod, HttpParseError, HttpRequest, HttpResponse};
+
+/// Mapa seguro entre hilos de todas las salas activas en el servidor.
+pub type SharedRooms = Arc<Mutex<HashMap<String, Sala>>>;
+
+static ROOM_COUNTER: AtomicU64 = AtomicU64::new(1);
+
+/// Crea el contenedor compartido de salas con una sala por defecto `A1B2` lista para usar.
+#[must_use]
+pub fn new_shared_rooms() -> SharedRooms {
+    let mut map = HashMap::new();
+    let default_room = Sala::new(
+        "A1B2".to_string(),
+        CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 42,
+        },
+    );
+    map.insert("A1B2".to_string(), default_room);
+    Arc::new(Mutex::new(map))
+}
+
+/// Genera un código corto e inequívoco para una nueva sala (ej. `RX-4821`).
+fn generate_room_code(seed: u64) -> String {
+    let seq = ROOM_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let mix = (seed.wrapping_mul(1103515245).wrapping_add(12345) ^ (seq * 997)) % 9000 + 1000;
+    format!("RX-{mix}")
+}
+
+/// Lanza en background el hilo de reloj físico que avanza `sala.tick()` cada 100 ms.
+pub fn spawn_clock_thread(rooms: SharedRooms) -> thread::JoinHandle<()> {
+    thread::spawn(move || {
+        let interval = Duration::from_millis(100);
+        loop {
+            thread::sleep(interval);
+            if let Ok(mut guard) = rooms.lock() {
+                for sala in guard.values_mut() {
+                    let _ = sala.tick();
+                }
+            }
+        }
+    })
+}
+
+/// Inicia el servidor TCP multijugador en la dirección indicada (ej. `"0.0.0.0:3000"`).
+pub fn run_server(bind_addr: &str) -> std::io::Result<()> {
+    let listener = TcpListener::bind(bind_addr)?;
+    let rooms = new_shared_rooms();
+    let _clock = spawn_clock_thread(Arc::clone(&rooms));
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let rooms_clone = Arc::clone(&rooms);
+                thread::spawn(move || {
+                    handle_client_connection(stream, &rooms_clone);
+                });
+            }
+            Err(_) => continue,
+        }
+    }
+    Ok(())
+}
+
+/// Atiende una conexión TCP individual leyendo la petición HTTP y enviando la respuesta.
+pub fn handle_client_connection(mut stream: TcpStream, rooms: &SharedRooms) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+    let response = match HttpRequest::read_from(&mut stream) {
+        Ok(req) => route_request(&req, rooms),
+        Err(HttpParseError::EmptyConnection) => return,
+        Err(err) => HttpResponse::bad_request(&err.to_string()),
+    };
+
+    let _ = response.write_to(&mut stream);
+}
+
+/// Ruteador principal de los 6 endpoints REST definidos en `PROTOCOLO.md`.
+#[must_use]
+pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    if req.method == HttpMethod::Options {
+        return HttpResponse::no_content();
+    }
+
+    let path = req.path.trim_end_matches('/');
+
+    // 1. POST /api/rooms -> Crear una nueva sala
+    if path == "/api/rooms" {
+        if req.method != HttpMethod::Post {
+            return HttpResponse::method_not_allowed("Se esperaba POST en /api/rooms");
+        }
+        return handle_create_room(req, rooms);
+    }
+
+    // Rutas bajo /api/rooms/{id}/...
+    if let Some(rest) = path.strip_prefix("/api/rooms/") {
+        let mut segments = rest.split('/');
+        let Some(raw_room_id) = segments.next() else {
+            return HttpResponse::not_found("Falta el identificador de sala");
+        };
+        if raw_room_id.is_empty() {
+            return HttpResponse::not_found("Identificador de sala vacío");
+        }
+        let room_id = raw_room_id.to_uppercase();
+        let action = segments.next().unwrap_or("");
+
+        if segments.next().is_some() {
+            return HttpResponse::not_found("Ruta de sala no reconocida");
+        }
+
+        return match (req.method, action) {
+            (HttpMethod::Post, "join") => handle_join_room(&room_id, req, rooms),
+            (HttpMethod::Get, "telemetry") => handle_get_telemetry(&room_id, req, rooms),
+            (HttpMethod::Post, "command") => handle_post_command(&room_id, req, rooms),
+            (HttpMethod::Post, "batch_op") => handle_post_batch_op(&room_id, req, rooms),
+            (HttpMethod::Get, "export") => handle_get_export(&room_id, rooms),
+            (_, "join" | "telemetry" | "command" | "batch_op" | "export") => {
+                HttpResponse::method_not_allowed("Método HTTP no válido para este endpoint")
+            }
+            _ => HttpResponse::not_found(&format!("Endpoint desconocido: {}", req.path)),
+        };
+    }
+
+    HttpResponse::not_found(&format!("Ruta no encontrada: {}", req.path))
+}
+
+fn handle_create_room(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    let json = match Json::parse(&req.body) {
+        Ok(j) => j,
+        Err(e) => return HttpResponse::bad_request(&format!("JSON inválido: {e}")),
+    };
+    let create_req = match CreateRoomRequest::from_json(&json) {
+        Ok(r) => r,
+        Err(e) => return HttpResponse::bad_request(&format!("CreateRoomRequest inválido: {e:?}")),
+    };
+
+    let Ok(mut guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let mut room_id = generate_room_code(create_req.seed);
+    while guard.contains_key(&room_id) {
+        room_id = generate_room_code(create_req.seed.wrapping_add(1));
+    }
+
+    let sala = Sala::new(room_id.clone(), create_req);
+    guard.insert(room_id.clone(), sala);
+
+    let resp = CreateRoomResponse { room_id };
+    HttpResponse::ok_json(resp.to_json().to_string())
+}
+
+fn handle_join_room(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    let json = match Json::parse(&req.body) {
+        Ok(j) => j,
+        Err(e) => return HttpResponse::bad_request(&format!("JSON inválido: {e}")),
+    };
+    let join_req = match JoinRoomRequest::from_json(&json) {
+        Ok(r) => r,
+        Err(e) => return HttpResponse::bad_request(&format!("JoinRoomRequest inválido: {e:?}")),
+    };
+
+    let Ok(mut guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get_mut(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    let join_resp = sala.join(join_req);
+    HttpResponse::ok_json(join_resp.to_json().to_string())
+}
+
+fn handle_get_telemetry(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    let since_seq = req
+        .query_param("since")
+        .or_else(|| req.query_param("since_seq"))
+        .unwrap_or("0")
+        .parse::<u64>()
+        .ok();
+
+    let Some(since) = since_seq else {
+        return HttpResponse::bad_request("El parámetro 'since' debe ser un entero u64");
+    };
+
+    let Ok(guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    let current_epoch = sala.log.current_epoch();
+    let client_epoch = match req.query_param("epoch") {
+        Some(ep_str) => match ep_str.parse::<u64>() {
+            Ok(ep) => ep,
+            Err(_) => {
+                return HttpResponse::bad_request("El parámetro 'epoch' debe ser un entero u64");
+            }
+        },
+        None => current_epoch,
+    };
+
+    let telemetry = sala.telemetry_since(since, client_epoch);
+    HttpResponse::ok_json(telemetry.to_json().to_string())
+}
+
+fn handle_post_command(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    let json = match Json::parse(&req.body) {
+        Ok(j) => j,
+        Err(e) => return HttpResponse::bad_request(&format!("JSON inválido: {e}")),
+    };
+    let cmd = match CommandPayload::from_json(&json) {
+        Ok(c) => c,
+        Err(e) => return HttpResponse::bad_request(&format!("Comando inválido: {e:?}")),
+    };
+
+    let user_name = extract_user_name(req, &json);
+
+    let Ok(mut guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get_mut(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    match sala.apply_command(user_name.as_deref(), cmd) {
+        Ok(()) => HttpResponse::ok_json(r#"{"status":"ok"}"#.to_string()),
+        Err(msg) => HttpResponse::bad_request(&msg),
+    }
+}
+
+fn handle_post_batch_op(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    let json = match Json::parse(&req.body) {
+        Ok(j) => j,
+        Err(e) => return HttpResponse::bad_request(&format!("JSON inválido: {e}")),
+    };
+    let batch_req = match BatchOpRequest::from_json(&json) {
+        Ok(b) => b,
+        Err(e) => return HttpResponse::bad_request(&format!("BatchOpRequest inválido: {e:?}")),
+    };
+
+    let user_name = extract_user_name(req, &json);
+
+    let Ok(mut guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get_mut(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    match sala.apply_batch_op(user_name.as_deref(), batch_req) {
+        Ok(new_phase) => {
+            let body = Json::Obj(vec![
+                ("status".to_string(), Json::string("ok")),
+                ("batch_phase".to_string(), new_phase.to_json()),
+            ]);
+            HttpResponse::ok_json(body.to_string())
+        }
+        Err(msg) => HttpResponse::bad_request(&msg),
+    }
+}
+
+fn handle_get_export(room_id: &str, rooms: &SharedRooms) -> HttpResponse {
+    let Ok(guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    HttpResponse::ok_csv(sala.export_csv())
+}
+
+fn extract_user_name(req: &HttpRequest, json: &Json) -> Option<String> {
+    if let Some(u) = req.query_param("user") {
+        if !u.trim().is_empty() {
+            return Some(u.trim().to_string());
+        }
+    }
+    if let Some(u) = req.header("x-user-name") {
+        if !u.trim().is_empty() {
+            return Some(u.trim().to_string());
+        }
+    }
+    if let Json::Obj(fields) = json {
+        for (k, v) in fields {
+            if k == "user_name" {
+                if let Json::Str(s) = v {
+                    if !s.trim().is_empty() {
+                        return Some(s.trim().to_string());
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use common::protocol::dto::{JoinRoomResponse, TelemetryResponse};
+    use std::io::Cursor;
+
+    fn parse_raw_req(raw: &str) -> HttpRequest {
+        let mut cursor = Cursor::new(raw.as_bytes());
+        HttpRequest::read_from(&mut cursor).expect("Request de prueba válido")
+    }
+
+    #[test]
+    fn test_full_rest_lifecycle_create_join_command_telemetry_export() {
+        let rooms = new_shared_rooms();
+
+        // 1. Crear sala
+        let create_body = r#"{"reactor_type":"cstr","seed":99}"#;
+        let create_req = parse_raw_req(&format!(
+            "POST /api/rooms HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            create_body.len(),
+            create_body
+        ));
+        let create_resp = route_request(&create_req, &rooms);
+        assert_eq!(create_resp.status_code, 200);
+        let created_json = Json::parse(&create_resp.body).expect("JSON válido");
+        let created = CreateRoomResponse::from_json(&created_json).expect("CreateRoomResponse");
+        assert!(created.room_id.starts_with("RX-"));
+
+        // 2. Unirse a la sala creada
+        let join_body = r#"{"user_name":"Docente FIUBA","role":"teacher"}"#;
+        let join_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            join_body.len(),
+            join_body
+        ));
+        let join_resp = route_request(&join_req, &rooms);
+        assert_eq!(join_resp.status_code, 200);
+        let join_dto =
+            JoinRoomResponse::from_json(&Json::parse(&join_resp.body).expect("JSON")).expect("DTO");
+        assert_eq!(join_dto.snapshot.active_users.len(), 1);
+        assert_eq!(join_dto.snapshot.active_users[0].user_name, "Docente FIUBA");
+
+        // 3. Avanzar ticks en la sala y enviar un comando
+        {
+            let mut guard = rooms.lock().expect("lock");
+            let sala = guard.get_mut(&created.room_id).expect("sala existe");
+            let _ = sala.tick();
+            let _ = sala.tick();
+        }
+
+        let cmd_body = r#"{"command":"set_pid_mode","auto":true,"setpoint_k":345.0,"client_seq":1}"#;
+        let cmd_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command?user=Docente%20FIUBA HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            cmd_body.len(),
+            cmd_body
+        ));
+        let cmd_resp = route_request(&cmd_req, &rooms);
+        assert_eq!(cmd_resp.status_code, 200);
+
+        // 4. Consultar telemetría incremental
+        let tel_req = parse_raw_req(&format!(
+            "GET /api/rooms/{}/telemetry?since=0&epoch=1 HTTP/1.1\r\n\r\n",
+            created.room_id
+        ));
+        let tel_resp = route_request(&tel_req, &rooms);
+        assert_eq!(tel_resp.status_code, 200);
+        let tel_dto =
+            TelemetryResponse::from_json(&Json::parse(&tel_resp.body).expect("JSON")).expect("DTO");
+        assert_eq!(tel_dto.samples.len(), 2);
+        assert_eq!(
+            tel_dto.active_users[0].last_control.as_deref(),
+            Some("SetPidMode")
+        );
+
+        // 5. Exportar CSV
+        let exp_req = parse_raw_req(&format!(
+            "GET /api/rooms/{}/export HTTP/1.1\r\n\r\n",
+            created.room_id
+        ));
+        let exp_resp = route_request(&exp_req, &rooms);
+        assert_eq!(exp_resp.status_code, 200);
+        assert_eq!(exp_resp.content_type, "text/csv; charset=utf-8");
+        assert!(exp_resp.body.starts_with("seq_id,epoch,sim_time_s,"));
+    }
+
+    #[test]
+    fn test_error_handling_400_and_404_without_panic() {
+        let rooms = new_shared_rooms();
+
+        // Sala inexistente -> 404
+        let not_found_req =
+            parse_raw_req("GET /api/rooms/NO-EXISTE/telemetry?since=0 HTTP/1.1\r\n\r\n");
+        let resp_404 = route_request(&not_found_req, &rooms);
+        assert_eq!(resp_404.status_code, 404);
+
+        // Apertura de válvula fuera de rango -> 400
+        let bad_cmd = r#"{"command":"set_valve_manual","opening_pct":150.0,"client_seq":1}"#;
+        let bad_req = parse_raw_req(&format!(
+            "POST /api/rooms/A1B2/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            bad_cmd.len(),
+            bad_cmd
+        ));
+        let resp_400 = route_request(&bad_req, &rooms);
+        assert_eq!(resp_400.status_code, 400);
+    }
+}
