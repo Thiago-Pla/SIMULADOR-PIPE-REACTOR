@@ -612,9 +612,27 @@ pub fn app() -> Html {
             }
 
             {
-                if *show_van_heerden {
+                if *show_van_heerden && *selected_reactor == ReactorType::Cstr {
+                    let sample_ref = latest_sample.as_ref();
+                    let snap_ref = latest_snapshot.as_ref();
+                    let fj_live = sample_ref
+                        .map_or(0.005, |s| (s.valve_cmd_pct / 100.0).clamp(0.0, 1.0) * 0.01);
                     html! {
-                        <VanHeerdenModal on_close={on_close_van_heerden} />
+                        <VanHeerdenModal
+                            on_close={on_close_van_heerden}
+                            current_temp={sample_ref.map_or(310.0, |s| s.t_real)}
+                            coolant_temp={sample_ref.map_or(300.0, |s| s.tj)}
+                            feed_flow={snap_ref.map_or(0.01, |snap| snap.f)}
+                            fj={fj_live}
+                            ca0={snap_ref.map_or(2000.0, |snap| snap.ca0)}
+                            cb0={snap_ref.map_or(2000.0, |snap| snap.cb0)}
+                            t0={snap_ref.map_or(300.0, |snap| snap.t0)}
+                            tj0={snap_ref.map_or(290.0, |snap| snap.tj0)}
+                            ca_live={sample_ref.map(|s| s.ca)}
+                            cb_live={sample_ref.map(|s| s.cb)}
+                            pid_sp={Some(*pid_sp)}
+                            is_batch={*selected_reactor == ReactorType::Batch}
+                        />
                     }
                 } else {
                     html! {}

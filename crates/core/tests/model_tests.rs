@@ -681,3 +681,163 @@ fn test_pfr_convergencia_espacial_orden_uno() {
         "Ratio err_20/err_40={ratio_20_40:.3} se desvió del orden 1 esperado (~2.0)"
     );
 }
+
+#[test]
+fn test_stoichiometric_invariant_cstr_and_pfr_two_stream() {
+    //valida que Fa/Fb que (Ca0 - Ca) = (Cb0 - Cb)
+    use core::sim;
+    use core::types::{PFR_CELLS, PfrState};
+
+    let params = ReactorParams::saponification();
+    // Alimentación bicomponente asimétrica: FA != FB
+    let feed = TwoStreamFeed::new(0.006, 0.004, 1500.0, 1000.0, 305.0, 295.0);
+    let u = feed.mix_into_inputs(0.005, 293.15);
+
+    let cstr = CstrModel::new(params.clone());
+    let mut x_cstr = State::new(u.ca0, u.cb0, u.t0, 295.0);
+    let dt = 0.1;
+
+    for step in 0..300 {
+        x_cstr = sim::rk4_step(&cstr, &x_cstr, &u, dt);
+        let consumed_a = u.ca0 - x_cstr.ca;
+        let consumed_b = u.cb0 - x_cstr.cb;
+        assert!(
+            (consumed_a - consumed_b).abs() < 1e-11,
+            "CSTR paso {step}: desviación estequiométrica {}",
+            (consumed_a - consumed_b).abs()
+        );
+    }
+    assert!(x_cstr.ca < u.ca0 - 1.0, "Debe existir reacción en CSTR");
+
+    let pfr = PfrModel::new(params);
+    let mut x_pfr = PfrState::uniform(State::new(u.ca0, u.cb0, u.t0, 295.0));
+
+    for step in 0..300 {
+        x_pfr = sim::rk4_step(&pfr, &x_pfr, &u, dt);
+        for (i, cell) in x_pfr.cells.iter().enumerate() {
+            let consumed_a = u.ca0 - cell.ca;
+            let consumed_b = u.cb0 - cell.cb;
+            assert!(
+                (consumed_a - consumed_b).abs() < 1e-11,
+                "PFR celda {i}, paso {step}: desviación {}",
+                (consumed_a - consumed_b).abs()
+            );
+        }
+    }
+    assert!(
+        x_pfr.cells[PFR_CELLS - 1].ca < u.ca0 - 1.0,
+        "Debe existir reacción en PFR"
+    );
+}
+
+#[test]
+fn test_adiabatic_invariant_batch_and_pfr() {
+    use core::sim;
+    use core::types::{PFR_CELLS, PfrState};
+
+    let mut params = ReactorParams::reference();
+    params.coef_transferencia_ua = 0.0; // Condición estrictamente adiabática (UA = 0)
+    let heat_coeff = (-params.entalpia_reaccion) / (params.densidad_proceso * params.cp_proceso);
+
+    let feed = TwoStreamFeed::new(0.005, 0.005, 2000.0, 2000.0, 310.0, 310.0);
+    let u = feed.mix_into_inputs(0.0, 290.0);
+
+    // 1. Batch adiabático
+    let batch = BatchModel::new(params.clone());
+    let mut x_batch = State::new(u.ca0, u.cb0, u.t0, 290.0);
+    let dt = 0.05;
+    for step in 0..800 {
+        x_batch = sim::rk4_step(&batch, &x_batch, &u, dt);
+        let dt_expected = heat_coeff * (u.ca0 - x_batch.ca);
+        let dt_actual = x_batch.t - u.t0;
+        assert!(
+            (dt_actual - dt_expected).abs() < 1e-10,
+            "Batch adiabático paso {step}: dT_actual={dt_actual}, dT_esperado={dt_expected}"
+        );
+    }
+    assert!(
+        x_batch.t > u.t0 + 1.0,
+        "Batch adiabático debe calentarse por calor de reacción (T={})",
+        x_batch.t
+    );
+
+    // 2. PFR adiabático en las 20 celdas
+    let pfr = PfrModel::new(params);
+    let mut x_pfr = PfrState::uniform(State::new(u.ca0, u.cb0, u.t0, 290.0));
+    for step in 0..800 {
+        x_pfr = sim::rk4_step(&pfr, &x_pfr, &u, dt);
+        for (i, cell) in x_pfr.cells.iter().enumerate() {
+            let dt_expected = heat_coeff * (u.ca0 - cell.ca);
+            let dt_actual = cell.t - u.t0;
+            assert!(
+                (dt_actual - dt_expected).abs() < 1e-10,
+                "PFR adiabático celda {i}, paso {step}: err={}",
+                (dt_actual - dt_expected).abs()
+            );
+        }
+    }
+    assert!(x_pfr.cells[PFR_CELLS - 1].t > u.t0 + 1.0);
+}
+
+#[test]
+fn test_saponification_isothermal_analytical_batch_cstr_pfr() {
+    use core::sim;
+    use core::types::{PFR_CELLS, PfrState};
+
+    let params = ReactorParams::saponification();
+    let u = ReactorParams::saponification_feed().mix_into_inputs(0.005, 293.15);
+    let t_fixed = u.t0; // 300 K
+    let k = params.reaction_rate_constant(t_fixed);
+
+    // 1. Batch isotérmico vs 1/CA - 1/CA0 = k*t
+    let iso_batch = IsothermalBatchModel {
+        model: BatchModel::new(params.clone()),
+        fixed_t: t_fixed,
+    };
+    let mut x_b = State::new(u.ca0, u.cb0, t_fixed, t_fixed);
+    let dt: f64 = 0.1;
+    let total_t: f64 = 120.0;
+    let steps = (total_t / dt).round() as usize;
+    for _ in 0..steps {
+        x_b = sim::rk4_step(&iso_batch, &x_b, &u, dt);
+    }
+    let exact_batch = 1.0 / ((1.0 / u.ca0) + k * total_t);
+    assert!(
+        (x_b.ca - exact_batch).abs() / exact_batch < 1e-6,
+        "Batch saponificación: sim={}, exact={exact_batch}",
+        x_b.ca
+    );
+
+    // 2. CSTR isotérmico estacionario vs F*(CA0 - CA) = V*k*CA*CB
+    let iso_cstr = IsothermalCstrModel {
+        model: CstrModel::new(params.clone()),
+        fixed_t: t_fixed,
+    };
+    let mut x_c = State::new(u.ca0, u.cb0, t_fixed, t_fixed);
+    for _ in 0..20_000 {
+        x_c = sim::rk4_step(&iso_cstr, &x_c, &u, dt);
+    }
+    let exact_cstr = analytical_steady_state_ca(&params, u.f, u.ca0, t_fixed);
+    assert!(
+        (x_c.ca - exact_cstr).abs() / exact_cstr < 1e-6,
+        "CSTR saponificación: sim={}, exact={exact_cstr}",
+        x_c.ca
+    );
+    let balance_res = u.f * (u.ca0 - x_c.ca) - params.volumen_reactor * k * x_c.ca * x_c.cb;
+    assert!(balance_res.abs() < 1e-6);
+
+    // 3. PFR isotérmico (20 celdas) vs recurrencia analítica de tanques en serie
+    let iso_pfr = IsothermalPfrModel {
+        model: PfrModel::new(params.clone()),
+    };
+    let mut x_p = PfrState::uniform(State::new(u.ca0, u.cb0, t_fixed, t_fixed));
+    for _ in 0..20_000 {
+        x_p = sim::rk4_step(&iso_pfr, &x_p, &u, dt);
+    }
+    let alpha = k * (params.volumen_reactor / PFR_CELLS as f64) / u.f;
+    let c_ref = pfr_recurrence(u.ca0, alpha, PFR_CELLS);
+    for (i, cell) in x_p.cells.iter().enumerate() {
+        let rel = (cell.ca - c_ref[i + 1]).abs() / c_ref[i + 1];
+        assert!(rel < 1e-6, "PFR saponificación celda {i}: rel={rel}");
+    }
+}
