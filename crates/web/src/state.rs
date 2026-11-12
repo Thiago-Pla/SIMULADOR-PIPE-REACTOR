@@ -242,6 +242,7 @@ mod tests {
             samples,
             snapshot: None,
             active_users: Vec::new(),
+            recent_events: Vec::new(),
         }
     }
 
@@ -325,6 +326,7 @@ mod tests {
             tj0: 290.0,
             latest_sample: muestra(150, 1, 15.0),
             active_users: Vec::new(),
+            recent_events: Vec::new(),
         };
 
         let mut resp = respuesta(1, None, vec![muestra(151, 1, 15.1)]);
