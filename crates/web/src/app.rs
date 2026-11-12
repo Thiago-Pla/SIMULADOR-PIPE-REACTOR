@@ -185,6 +185,7 @@ pub fn app() -> Html {
     let theme = use_state(|| Theme::Dusk);
     let focus_mode = use_state(|| false);
     let zoom_state = use_state(|| 1.0);
+    let cutaway_state = use_state(|| false);
     let show_left_panel = use_state(|| true);
     let show_right_panel = use_state(|| true);
     let show_van_heerden = use_state(|| false);
@@ -899,6 +900,13 @@ pub fn app() -> Html {
         })
     };
 
+    let on_toggle_cutaway = {
+        let cutaway_state = cutaway_state.clone();
+        Callback::from(move |()| {
+            cutaway_state.set(!*cutaway_state);
+        })
+    };
+
     let on_zoom_change = {
         let zoom_state = zoom_state.clone();
         Callback::from(move |z: f64| {
@@ -984,93 +992,137 @@ pub fn app() -> Html {
                                 on_enter_with_mode={Some(on_enter_with_mode)}
                                 initial_room_code={(*url_room).clone()}
                             />
+                            <GithubTeamModal />
                         </div>
                     },
-                    ModoVista::Operando => html! {
-                        <div class="relative w-full h-full flex flex-col">
-                            <TimeBar
-                                selected_reactor={*selected_reactor}
-                                room_id={(*room_id_state).clone()}
-                                on_go_to_lobby={on_go_to_lobby.clone()}
-                                speed={*speed}
-                                on_speed_change={on_speed_change}
-                                sim_time={*sim_time}
-                                on_rewind={on_rewind}
-                                on_export_csv={on_export_csv}
-                                focus_mode={*focus_mode}
-                                on_toggle_focus={on_toggle_focus}
-                                show_left_panel={*show_left_panel}
-                                on_toggle_left_panel={on_toggle_left_panel}
-                                show_right_panel={*show_right_panel}
-                                on_toggle_right_panel={on_toggle_right_panel}
-                            >
-                                <crate::components::export_btn::ExportBtn
-                                    samples={(*history_state).clone()}
-                                    reactor_name={Some(format!("{:?}", *selected_reactor).to_lowercase())}
-                                />
-                            </TimeBar>
-                            <div class="flex-1 flex overflow-hidden">
-                                {
-                                    if !*focus_mode && *show_left_panel {
-                                        html! {
-                                            <ScenariosPanel
-                                                current_reactor={*selected_reactor}
-                                                on_select_reactor={on_select_reactor.clone()}
-                                                on_apply_scenario={on_apply_scenario}
-                                                on_apply_disturbance={on_apply_disturbance}
-                                                on_open_van_heerden={on_open_van_heerden.clone()}
-                                                on_go_to_lobby={on_go_to_lobby.clone()}
-                                                is_lobby={false}
-                                            />
-                                        }
-                                    } else {
-                                        html! {}
-                                    }
-                                }
-                                <div class="flex-1 flex flex-col overflow-hidden relative">
-                                    <div class="flex-1 relative min-h-0 bg-[var(--bg)]">
-                                        <ReactorStage3D
-                                            mode="operating"
-                                            selected_reactor={*selected_reactor}
-                                            carousel_braked={*carousel_braked}
-                                            focus_mode={*focus_mode}
-                                            zoom_state={*zoom_state}
-                                            on_zoom_change={on_zoom_change}
-                                            light_mode={theme.as_str()}
-                                            telemetry={(*latest_sample).clone()}
-                                            snapshot={(*latest_snapshot).clone()}
-                                            speed={*speed}
-                                        />
+                    ModoVista::Operando => {
+                        let has_alarm = latest_sample.as_ref().is_some_and(|s| {
+                            s.stiffness_warning || s.axial_t.as_ref().is_some_and(|arr| arr.iter().any(|&t| t > 355.0))
+                        });
 
-                                        // Widget flotante de Estado de Sala, Link ?room=CODE y Operadores Activos
-                                        { render_room_activity_overlay(
-                                            &room_id_state,
-                                            *is_online,
-                                            &active_users,
-                                            *show_activity_panel,
-                                            on_toggle_activity,
-                                        ) }
+                        html! {
+                            <div class="relative w-full h-full flex flex-col opsmaster-grid-bg bg-[var(--bg)] overflow-hidden">
+                                <TimeBar
+                                    selected_reactor={*selected_reactor}
+                                    room_id={(*room_id_state).clone()}
+                                    on_go_to_lobby={on_go_to_lobby.clone()}
+                                    speed={*speed}
+                                    on_speed_change={on_speed_change}
+                                    sim_time={*sim_time}
+                                    on_rewind={on_rewind}
+                                    on_export_csv={on_export_csv}
+                                    focus_mode={*focus_mode}
+                                    on_toggle_focus={on_toggle_focus}
+                                    show_left_panel={*show_left_panel}
+                                    on_toggle_left_panel={on_toggle_left_panel}
+                                    show_right_panel={*show_right_panel}
+                                    on_toggle_right_panel={on_toggle_right_panel}
+                                    has_alarm={has_alarm}
+                                >
+                                    <crate::components::export_btn::ExportBtn
+                                        samples={(*history_state).clone()}
+                                        reactor_name={Some(format!("{:?}", *selected_reactor).to_lowercase())}
+                                    />
+                                </TimeBar>
+                                <div class="flex-1 flex overflow-hidden p-3 gap-3">
+                                    {
+                                        if !*focus_mode && *show_left_panel {
+                                            html! {
+                                                <div class="h-full flex-shrink-0 z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
+                                                    <ScenariosPanel
+                                                        current_reactor={*selected_reactor}
+                                                        on_select_reactor={on_select_reactor.clone()}
+                                                        on_apply_scenario={on_apply_scenario}
+                                                        on_apply_disturbance={on_apply_disturbance}
+                                                        on_open_van_heerden={on_open_van_heerden.clone()}
+                                                        on_go_to_lobby={on_go_to_lobby.clone()}
+                                                        is_lobby={false}
+                                                    />
+                                                </div>
+                                            }
+                                        } else {
+                                            html! {}
+                                        }
+                                    }
+                                    <div class="flex-1 flex flex-col overflow-hidden relative rounded-2xl border border-[var(--line)] shadow-2xl bg-[var(--bg)]/90 backdrop-blur-md">
+                                        <div class="flex-1 relative min-h-0 bg-transparent">
+                                            <ReactorStage3D
+                                                mode="operating"
+                                                selected_reactor={*selected_reactor}
+                                                carousel_braked={*carousel_braked}
+                                                focus_mode={*focus_mode}
+                                                zoom_state={*zoom_state}
+                                                cutaway_active={*cutaway_state}
+                                                on_zoom_change={on_zoom_change}
+                                                light_mode={theme.as_str()}
+                                                telemetry={(*latest_sample).clone()}
+                                                snapshot={(*latest_snapshot).clone()}
+                                                speed={*speed}
+                                            />
+
+                                            { render_room_activity_overlay(
+                                                &room_id_state,
+                                                *is_online,
+                                                &active_users,
+                                                *show_activity_panel,
+                                                on_toggle_activity,
+                                            ) }
+                                        </div>
+                                        {
+                                            if !*focus_mode {
+                                                html! {
+                                                    <div class="flex-shrink-0 border-t border-[var(--line)] bg-[var(--panel)]/90 backdrop-blur-xl overflow-hidden">
+                                                        <TelemetryCharts
+                                                            history={(*history_state).clone()}
+                                                            current={(*latest_sample).clone()}
+                                                        />
+                                                        {
+                                                            if *selected_reactor == ReactorType::Pfr {
+                                                                html! {
+                                                                    <PfrAxialChart
+                                                                        axial_ca={pfr_axial_ca}
+                                                                        axial_t={pfr_axial_t}
+                                                                    />
+                                                                }
+                                                            } else {
+                                                                html! {}
+                                                            }
+                                                        }
+                                                    </div>
+                                                }
+                                            } else {
+                                                html! {}
+                                            }
+                                        }
                                     </div>
                                     {
-                                        if !*focus_mode {
+                                        if !*focus_mode && *show_right_panel {
                                             html! {
-                                                <div class="h-56 flex-shrink-0 bg-[var(--panel)] border-t border-[var(--line)] overflow-y-auto">
-                                                    <TelemetryCharts
-                                                        history={(*history_state).clone()}
-                                                        current={(*latest_sample).clone()}
+                                                <div class="w-[330px] h-full flex-shrink-0 z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
+                                                    <DetailCard
+                                                        reactor_kind={*selected_reactor}
+                                                        t_real={latest_sample.as_ref().map(|s| s.t_real)}
+                                                        t_measured={latest_sample.as_ref().map(|s| s.t_measured)}
+                                                        ca={latest_sample.as_ref().map(|s| s.ca / ca0_ref)}
+                                                        tj={latest_sample.as_ref().map(|s| s.tj)}
+                                                        pid_auto={*pid_auto}
+                                                        pid_sp={*pid_sp}
+                                                        manual_valve_pct={latest_sample.as_ref().map_or(*manual_valve, |s| s.valve_cmd_pct)}
+                                                        kp={pid_params.0}
+                                                        ti={pid_params.1}
+                                                        td={pid_params.2}
+                                                        stiffness_warning={latest_sample.as_ref().is_some_and(|s| s.stiffness_warning)}
+                                                        batch_phase={latest_sample.as_ref().and_then(|s| s.batch_phase)}
+                                                        zoom_state={*zoom_state}
+                                                        cutaway_active={*cutaway_state}
+                                                        on_toggle_pid_mode={on_toggle_pid_mode}
+                                                        on_setpoint_change={on_setpoint_change}
+                                                        on_manual_valve_change={on_manual_valve_change}
+                                                        on_params_change={on_params_change}
+                                                        on_toggle_closeup={on_toggle_closeup}
+                                                        on_toggle_cutaway={on_toggle_cutaway}
+                                                        on_batch_op={on_batch_op}
                                                     />
-                                                    {
-                                                        if *selected_reactor == ReactorType::Pfr {
-                                                            html! {
-                                                                <PfrAxialChart
-                                                                    axial_ca={pfr_axial_ca}
-                                                                    axial_t={pfr_axial_t}
-                                                                />
-                                                            }
-                                                        } else {
-                                                            html! {}
-                                                        }
-                                                    }
                                                 </div>
                                             }
                                         } else {
@@ -1078,40 +1130,8 @@ pub fn app() -> Html {
                                         }
                                     }
                                 </div>
-                                {
-                                    if !*focus_mode && *show_right_panel {
-                                        html! {
-                                            <div class="w-[340px] h-full p-2.5 bg-[var(--panel)] border-l border-[var(--line)] overflow-hidden">
-                                                <DetailCard
-                                                    reactor_kind={*selected_reactor}
-                                                    t_real={latest_sample.as_ref().map(|s| s.t_real)}
-                                                    t_measured={latest_sample.as_ref().map(|s| s.t_measured)}
-                                                    ca={latest_sample.as_ref().map(|s| s.ca / ca0_ref)}
-                                                    tj={latest_sample.as_ref().map(|s| s.tj)}
-                                                    pid_auto={*pid_auto}
-                                                    pid_sp={*pid_sp}
-                                                    manual_valve_pct={latest_sample.as_ref().map_or(*manual_valve, |s| s.valve_cmd_pct)}
-                                                    kp={pid_params.0}
-                                                    ti={pid_params.1}
-                                                    td={pid_params.2}
-                                                    stiffness_warning={latest_sample.as_ref().is_some_and(|s| s.stiffness_warning)}
-                                                    batch_phase={latest_sample.as_ref().and_then(|s| s.batch_phase)}
-                                                    zoom_state={*zoom_state}
-                                                    on_toggle_pid_mode={on_toggle_pid_mode}
-                                                    on_setpoint_change={on_setpoint_change}
-                                                    on_manual_valve_change={on_manual_valve_change}
-                                                    on_params_change={on_params_change}
-                                                    on_toggle_closeup={on_toggle_closeup}
-                                                    on_batch_op={on_batch_op}
-                                                />
-                                            </div>
-                                        }
-                                    } else {
-                                        html! {}
-                                    }
-                                }
                             </div>
-                        </div>
+                        }
                     },
                 }
             }
@@ -1132,14 +1152,11 @@ pub fn app() -> Html {
                     html! {}
                 }
             }
-
-            <GithubTeamModal />
         </div>
     }
 }
 
 /// Renderiza el panel compacto de estado de sala multijugador y operadores conectados.
-/// Cuando el Módulo C integre `RoomActivityStack`, este bloque también puede delegar directamente en él.
 fn render_room_activity_overlay(
     room_id: &str,
     is_online: bool,
@@ -1155,34 +1172,16 @@ fn render_room_activity_overlay(
         );
 
     html! {
-        <div class="absolute top-3 right-3 z-20 flex flex-col items-end gap-1.5 text-xs">
-            <div class="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--panel)]/90 backdrop-blur-md border border-[var(--line)] shadow-lg">
-                <span class={if is_online {
-                    "w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
-                } else {
-                    "w-2 h-2 rounded-full bg-sky-400"
-                }} />
-                <span class="font-mono font-bold text-[10.5px] text-white">
-                    { if is_online { format!("ONLINE · #{room_id}") } else { format!("LOCAL · #{room_id}") } }
-                </span>
-                <button
-                    type="button"
-                    onclick={on_toggle}
-                    class="ml-1 px-1.5 py-0.5 rounded bg-[var(--chip)] text-[10px] text-sky-400 hover:text-white font-semibold cursor-pointer"
-                >
-                    { format!("👥 {}", active_users.len()) }
-                </button>
-            </div>
-
+        <div class="absolute bottom-3.5 right-3.5 z-20 flex flex-col items-end gap-1.5 text-xs">
             {
                 if is_expanded {
                     html! {
                         <div class="w-64 bg-[var(--panel)]/95 backdrop-blur-md border border-[var(--line)] rounded-xl p-2.5 shadow-xl flex flex-col gap-2">
                             <div class="flex items-center justify-between border-b border-[var(--line)] pb-1.5">
-                                <span class="text-[10px] uppercase tracking-wider font-bold text-[var(--muted)]">
+                                <span class="text-[10.5px] uppercase tracking-wider font-bold text-white">
                                     { "Operadores en Sala" }
                                 </span>
-                                <span class="text-[9.5px] font-mono text-sky-400 truncate max-w-[130px]" title={share_link.clone()}>
+                                <span class="text-[10px] font-bold text-sky-300 truncate max-w-[130px]" title={share_link.clone()}>
                                     { format!("?room={room_id}") }
                                 </span>
                             </div>
@@ -1197,12 +1196,12 @@ fn render_room_activity_overlay(
                                             <div key={u.user_name.clone()} class="flex items-center justify-between p-1.5 rounded-lg bg-[var(--chip)] border border-[var(--line)] text-[10.5px]">
                                                 <div class="flex items-center gap-1.5 truncate">
                                                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                                                    <span class="font-semibold text-white truncate">{ &u.user_name }</span>
-                                                    <span class={classes!("px-1", "py-0.2", "rounded", "text-[9px]", "border", role_badge.1)}>
+                                                    <span class="font-bold text-white truncate">{ &u.user_name }</span>
+                                                    <span class={classes!("px-1.5", "py-0.5", "rounded", "text-[9px]", "font-bold", "border", role_badge.1)}>
                                                         { role_badge.0 }
                                                     </span>
                                                 </div>
-                                                <span class="text-[9.5px] font-mono text-[var(--muted)] ml-1 truncate">
+                                                <span class="text-[10px] font-medium text-white ml-1 truncate">
                                                     { u.last_control.as_deref().unwrap_or("en línea") }
                                                 </span>
                                             </div>
@@ -1216,6 +1215,24 @@ fn render_room_activity_overlay(
                     html! {}
                 }
             }
+
+            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--panel)]/95 backdrop-blur-md border border-[var(--line)] shadow-lg">
+                <span class={if is_online {
+                    "w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
+                } else {
+                    "w-2 h-2 rounded-full bg-sky-400"
+                }} />
+                <span class="font-bold text-[11px] text-white tabular-nums">
+                    { if is_online { format!("ONLINE · #{room_id}") } else { format!("LOCAL · #{room_id}") } }
+                </span>
+                <button
+                    type="button"
+                    onclick={on_toggle}
+                    class="ml-1 px-2 py-0.5 rounded-md bg-[var(--chip)] text-[10.5px] text-white hover:bg-white/15 font-bold cursor-pointer border border-[var(--line)] tabular-nums"
+                >
+                    { format!("Operadores: {}", active_users.len()) }
+                </button>
+            </div>
         </div>
     }
 }

@@ -1,45 +1,90 @@
 :root {
-  --bg: #0d0f14;
-  --panel: #161922;
+  --bg: #0b0d13;
+  --bg-grid: rgba(255, 255, 255, 0.025);
+  --panel: rgba(22, 25, 34, 0.94);
+  --panel-solid: #161922;
   --panel-elevated: #1e222e;
-  --line: #2b3140;
-  --ink: #f3f4f8;
-  --muted: #98a2b3;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ink: #ffffff;
+  --ink-inverted: #0d0f14;
+  --muted: #ffffff;
+  --muted-dim: #ffffff;
   --sage: #0284c7;
   --sage-ink: #ffffff;
   --sage-tint: #172554;
-  --chip: #222736;
+  --chip: #202533;
+  --chip-hover: #292f40;
+  --accent-white: #ffffff;
+  --accent-emerald: #10b981;
+  --accent-coral: #ef4444;
+  --accent-amber: #f59e0b;
+  --accent-sky: #38bdf8;
   --shadow: 0, 0, 0;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --font-sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-sf: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "SF Pro", system-ui, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
 }
 
 [data-light="day"] {
-  --bg: #11141b;
-  --panel: #181d26;
-  --panel-elevated: #222834;
-  --line: #2e3545;
-  --ink: #f8fafc;
-  --muted: #a0aec0;
+  --bg: #0e1118;
+  --bg-grid: rgba(255, 255, 255, 0.03);
+  --panel: rgba(24, 28, 38, 0.95);
+  --panel-solid: #181c26;
+  --panel-elevated: #222836;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ink: #ffffff;
+  --ink-inverted: #0d0f14;
+  --muted: #ffffff;
+  --muted-dim: #ffffff;
   --sage: #0284c7;
   --sage-ink: #ffffff;
   --sage-tint: #1e293b;
-  --chip: #262c3b;
+  --chip: #242a3a;
+  --chip-hover: #2e3548;
   --shadow: 0, 0, 0;
 }
 
 [data-light="dusk"] {
-  --bg: #090b0e;
-  --panel: #12141a;
-  --panel-elevated: #1a1c24;
-  --line: #242733;
-  --ink: #eaeef4;
-  --muted: #8b94a7;
+  --bg: #0b0d13;
+  --bg-grid: rgba(255, 255, 255, 0.025);
+  --panel: rgba(22, 25, 34, 0.94);
+  --panel-solid: #161922;
+  --panel-elevated: #1e222e;
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --ink: #ffffff;
+  --ink-inverted: #0d0f14;
+  --muted: #ffffff;
+  --muted-dim: #ffffff;
   --sage: #38bdf8;
   --sage-ink: #082f49;
   --sage-tint: #0c4a6e;
-  --chip: #1c1f29;
+  --chip: #202533;
+  --chip-hover: #292f40;
   --shadow: 0, 0, 0;
+}
+
+body,
+button,
+input,
+select,
+textarea,
+code,
+pre,
+svg text,
+.font-mono,
+.font-sans,
+.font-serif-custom,
+.font-sans-custom,
+.font-mono-custom {
+  font-family: var(--font-sf) !important;
+  font-variant-numeric: tabular-nums !important;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  letter-spacing: -0.011em;
+  text-rendering: optimizeLegibility;
 }
 
 body {
@@ -49,12 +94,78 @@ body {
   height: 100vh;
   overflow: hidden;
   background-color: var(--bg);
-  color: var(--ink);
-  font-family: var(--font-sf);
+  color: #ffffff;
+}
+
+/* Eliminar flechas nativas de inputs numéricos */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.opsmaster-grid-bg {
+  background-image: 
+    linear-gradient(to right, rgba(255, 255, 255, 0.02) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.02) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.scada-text-justify {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  line-height: 1.48;
+  color: #ffffff;
+}
+
+.scada-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.scada-kv-pill {
+  background-color: var(--chip);
+  border: 1px solid var(--line);
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.65rem;
+  font-weight: 600;
+  color: #ffffff;
   font-variant-numeric: tabular-nums;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  letter-spacing: -0.011em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.opsmaster-slider-track {
+  position: relative;
+  height: 2.35rem;
+  background-color: var(--chip);
+  border: 1px solid var(--line);
+  border-radius: 0.75rem;
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent,
+    transparent calc(16.66% - 1px),
+    rgba(255, 255, 255, 0.1) calc(16.66% - 1px),
+    rgba(255, 255, 255, 0.1) 16.66%
+  );
+}
+
+.opsmaster-card {
+  background-color: var(--panel);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--line);
+  box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.06);
 }
 
 /* Reglas estrictas para el lienzo 3D de Three.js — Previene distorsión de relación de aspecto o colapso vertical */
@@ -73,29 +184,18 @@ body {
   display: block;
 }
 
-.font-serif-custom {
-  font-family: var(--font-sf);
-  letter-spacing: -0.022em;
-}
-
-.font-sans-custom {
-  font-family: var(--font-sf);
-  letter-spacing: -0.011em;
-}
-
 /* Custom Mac-style sleek dark scrollbars */
 ::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+  width: 5px;
+  height: 5px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--line);
+  background: rgba(255, 255, 255, 0.18);
   border-radius: 999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--muted);
+  background: rgba(255, 255, 255, 0.32);
 }
-

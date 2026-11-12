@@ -111,21 +111,24 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
 
     html! {
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
-            <div class="bg-[var(--panel)] border border-[var(--line)] rounded-2xl shadow-2xl max-w-xl w-full p-5 text-xs text-[var(--ink)]">
+            <div class="bg-[var(--panel)] border border-[var(--line)] rounded-2xl shadow-2xl max-w-xl w-full p-5 text-xs text-white">
                 <div class="flex items-center justify-between mb-3 border-b border-[var(--line)] pb-2.5">
                     <div>
-                        <h2 class="text-xl font-bold tracking-tight text-[var(--ink)]">
+                        <h2 class="text-xl font-bold tracking-tight text-white">
                             { "Diagrama de van Heerden (Estabilidad CSTR)" }
                         </h2>
-                        <p class="text-[11px] text-[var(--muted)] mt-0.5">
+                        <p class="text-[11px] text-white mt-0.5 font-medium">
                             { "Criterio de bifurcación térmica: Calor Generado Q_g(T) vs Calor Retirado Q_r(T)" }
                         </p>
                     </div>
                     <button
                         onclick={on_close_click}
-                        class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--chip)] text-base text-[var(--muted)] hover:text-white transition-colors"
+                        class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--chip)] text-white transition-colors cursor-pointer"
                     >
-                        { "✕" }
+                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                            <line x1="18" y1="6" x2="6" y2="18" />
+                            <line x1="6" y1="6" x2="18" y2="18" />
+                        </svg>
                     </button>
                 </div>
 
@@ -135,7 +138,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         y1={format!("{}", pad_top + plot_h)}
                         x2={format!("{}", width - pad_right)}
                         y2={format!("{}", pad_top + plot_h)}
-                        stroke="#3b4252"
+                        stroke="rgba(255,255,255,0.28)"
                         stroke-width="1.2"
                     />
                     <line
@@ -143,7 +146,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         y1={format!("{}", pad_top)}
                         x2={format!("{}", pad_left)}
                         y2={format!("{}", pad_top + plot_h)}
-                        stroke="#3b4252"
+                        stroke="rgba(255,255,255,0.28)"
                         stroke-width="1.2"
                     />
 
@@ -165,7 +168,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         fill="#f43f5e"
                         font-weight="700"
                         font-size="11"
-                        font-family="system-ui"
                     >
                         { "Q_g(T) (Cinética Arrhenius)" }
                     </text>
@@ -175,7 +177,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         fill="#38bdf8"
                         font-weight="700"
                         font-size="11"
-                        font-family="system-ui"
                     >
                         { "Q_r(T) (Remoción Térmica)" }
                     </text>
@@ -184,9 +185,8 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         y={format!("{:.2}", get_y(current_qg) - 10.0)}
                         fill="#10b981"
                         font-weight="700"
-                        font-size="10.5"
+                        font-size="11"
                         text-anchor="middle"
-                        font-family="system-ui"
                     >
                         { format!("Estado Actual ({:.1} K)", props.current_temp) }
                     </text>
@@ -195,9 +195,9 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         x={format!("{}", width / 2.0)}
                         y={format!("{}", height - 10.0)}
                         text-anchor="middle"
-                        fill="#98a2b3"
+                        fill="#ffffff"
                         font-size="11"
-                        font-family="system-ui"
+                        font-weight="600"
                     >
                         { "Temperatura del Reactor T (K)" }
                     </text>
@@ -205,17 +205,17 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         x="16"
                         y={format!("{}", height / 2.0)}
                         text-anchor="middle"
-                        fill="#98a2b3"
+                        fill="#ffffff"
                         font-size="11"
+                        font-weight="600"
                         transform={format!("rotate(-90 16 {})", height / 2.0)}
-                        font-family="system-ui"
                     >
                         { "Flujo de Calor Q (kW)" }
                     </text>
                 </svg>
 
-                <div class="mt-3 p-3 rounded-xl bg-[var(--chip)] text-[11px] text-[var(--muted)] leading-relaxed">
-                    <strong class="text-[var(--ink)]">{ "Criterio de Estabilidad:" }</strong>
+                <div class="scada-text-justify mt-3 p-3 rounded-xl bg-[var(--chip)] text-[11px] text-white leading-relaxed">
+                    <strong class="text-white">{ "Criterio de Estabilidad:" }</strong>
                     { " Las intersecciones donde la pendiente dQ_g/dT < dQ_r/dT son estados estacionarios auto-estables. Si dQ_g/dT > dQ_r/dT, el estado es inestable y el reactor se embalará térmicamente sin control PID activo." }
                 </div>
             </div>
