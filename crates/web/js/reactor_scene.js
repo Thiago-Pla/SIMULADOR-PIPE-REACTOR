@@ -85,6 +85,7 @@ export class ReactorScene {
     this.phase = '';
     this.stiffness = false;
     this.hotSpot = -1;
+    this.lastEpoch = null;
 
     this.curAxialConv = new Float64Array(20);
     this.tgtAxialConv = new Float64Array(20);
@@ -941,6 +942,18 @@ export class ReactorScene {
     }
     if (f.axialTheta && f.axialTheta.length === 20) {
       this.tgtAxialTheta.set(f.axialTheta);
+    }
+
+    const epochVal = typeof f.epoch === 'number' ? f.epoch : null;
+    const epochChanged = epochVal !== null && this.lastEpoch !== null && epochVal !== this.lastEpoch;
+    if (epochVal !== null) {
+      this.lastEpoch = epochVal;
+    }
+
+    if (f.snapImmediate === true || epochChanged) {
+      Object.assign(this.cur, this.tgt);
+      this.curAxialConv.set(this.tgtAxialConv);
+      this.curAxialTheta.set(this.tgtAxialTheta);
     }
   }
 
