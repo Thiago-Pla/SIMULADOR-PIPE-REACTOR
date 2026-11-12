@@ -66,16 +66,24 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                     <span class="font-medium text-[11.5px]">{ "Galería 3D (Lobby)" }</span>
                 </button>
 
-                <button
-                    onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
-                    class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[var(--ink)] hover:bg-[var(--chip)] transition-all cursor-pointer"
-                >
-                    <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M3 3v18h18" />
-                        <path d="M19 9c-5 0-6 8-12 8" />
-                    </svg>
-                    <span class="font-medium text-[11.5px]">{ "Curvas van Heerden" }</span>
-                </button>
+                {
+                    if props.current_reactor == ReactorType::Cstr {
+                        html! {
+                            <button
+                                onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
+                                class="flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-left text-[var(--ink)] hover:bg-[var(--chip)] transition-all cursor-pointer"
+                            >
+                                <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                    <path d="M3 3v18h18" />
+                                    <path d="M19 9c-5 0-6 8-12 8" />
+                                </svg>
+                                <span class="font-medium text-[11.5px]">{ "Curvas van Heerden" }</span>
+                            </button>
+                        }
+                    } else {
+                        html! {}
+                    }
+                }
             </nav>
 
             // Sección de Escenarios Típicos

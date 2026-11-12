@@ -1,124 +1,339 @@
+use pipe_core::model::{CstrModel, ReactorParams, find_steady_states};
+use pipe_core::types::Inputs;
 use yew::prelude::*;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct EquilibriumPoint {
+    pub temp_k: f64,
+    pub heat_kw: f64,
+    pub is_stable: bool,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct VanHeerdenDiagramData {
+    pub min_t: f64,
+    pub max_t: f64,
+    pub max_q_kw: f64,
+    pub temps: Vec<f64>,
+    pub qg_vals_kw: Vec<f64>,
+    pub qr_vals_kw: Vec<f64>,
+    pub equilibria: Vec<EquilibriumPoint>,
+    pub current_temp_k: f64,
+    pub current_q_gen_kw: f64,
+    pub current_q_rem_kw: f64,
+    pub has_flow: bool,
+}
 
 #[derive(Properties, PartialEq, Clone)]
 pub struct VanHeerdenModalProps {
-    #[prop_or(325.0)]
+    #[prop_or(310.0)]
     pub current_temp: f64,
-    #[prop_or(295.0)]
+    #[prop_or(300.0)]
     pub coolant_temp: f64,
     #[prop_or_default]
     pub on_close: Callback<()>,
     #[prop_or(1.0)]
     pub volume: f64,
-    #[prop_or(0.05)]
+    #[prop_or(0.01)]
     pub feed_flow: f64,
-    #[prop_or(1.0)]
+    #[prop_or(0.005)]
+    pub fj: f64,
+    #[prop_or(2000.0)]
     pub ca0: f64,
+    #[prop_or(2000.0)]
+    pub cb0: f64,
     #[prop_or(300.0)]
     pub t0: f64,
-    #[prop_or(-85000.0)]
+    #[prop_or(290.0)]
+    pub tj0: f64,
+    #[prop_or(-200_000.0)]
     pub delta_h: f64,
-    #[prop_or(4.2e6)]
+    #[prop_or(1.0e8)]
     pub k0: f64,
-    #[prop_or(5200.0)]
+    #[prop_or(10_000.0)]
     pub ea_over_r: f64,
-    #[prop_or(4184.0)]
+    #[prop_or(4_184_000.0)]
     pub rho_cp: f64,
-    #[prop_or(380.0)]
+    #[prop_or(20_000.0)]
     pub ua: f64,
+    #[prop_or_default]
+    pub ca_live: Option<f64>,
+    #[prop_or_default]
+    pub cb_live: Option<f64>,
+    #[prop_or_default]
+    pub pid_sp: Option<f64>,
+    #[prop_or(false)]
+    pub is_batch: bool,
+}
+
+#[inline]
+fn clean_finite(val: f64, fallback: f64) -> f64 {
+    if val.is_finite() { val } else { fallback }
+}
+
+fn build_cstr_model_and_inputs(props: &VanHeerdenModalProps) -> (CstrModel, Inputs) {
+    let mut params = ReactorParams::reference();
+    params.volumen_reactor = clean_finite(props.volume, 1.0).max(1e-6);
+    params.densidad_proceso = 1000.0;
+    params.cp_proceso = (clean_finite(props.rho_cp, 4_184_000.0) / 1000.0).max(1.0);
+    params.coef_transferencia_ua = clean_finite(props.ua, 20_000.0).max(1.0);
+    params.entalpia_reaccion = clean_finite(props.delta_h, -200_000.0);
+    params.factor_preexponencial_k0 = clean_finite(props.k0, 1.0e8).max(1e-12);
+    params.energia_activacion_sobre_r = clean_finite(props.ea_over_r, 10_000.0).max(1.0);
+
+    let inputs = Inputs::new(
+        clean_finite(props.feed_flow, 0.01).max(0.0),
+        clean_finite(props.ca0, 2000.0).max(0.0),
+        clean_finite(props.cb0, 2000.0).max(0.0),
+        clean_finite(props.t0, 300.0).clamp(200.0, 600.0),
+        clean_finite(props.fj, 0.005).max(0.0),
+        clean_finite(props.tj0, 290.0).clamp(200.0, 600.0),
+    );
+
+    (CstrModel::new(params), inputs)
+}
+
+/// Calcula las curvas estacionarias de van Heerden, los equilibrios y el punto operativo actual.
+#[must_use]
+pub fn compute_van_heerden_diagram(props: &VanHeerdenModalProps) -> VanHeerdenDiagramData {
+    let (model, inputs) = build_cstr_model_and_inputs(props);
+    let has_flow = inputs.f > 1e-12;
+
+    let current_temp_k = clean_finite(props.current_temp, 310.0).clamp(250.0, 600.0);
+    let coolant_temp_k = clean_finite(props.coolant_temp, inputs.tj0).clamp(240.0, 600.0);
+
+    let steady_states = find_steady_states(&model, &inputs);
+    let equilibria: Vec<EquilibriumPoint> = steady_states
+        .iter()
+        .map(|ss| {
+            let eps = 0.05_f64;
+            let (qg_lo, qr_lo) = model.van_heerden_heat_kw(&inputs, (ss.t - eps).max(200.0));
+            let (qg_hi, qr_hi) = model.van_heerden_heat_kw(&inputs, ss.t + eps);
+            let dqg_dt = (qg_hi - qg_lo) / (2.0 * eps);
+            let dqr_dt = (qr_hi - qr_lo) / (2.0 * eps);
+            let (heat_kw, _) = model.van_heerden_heat_kw(&inputs, ss.t);
+            EquilibriumPoint {
+                temp_k: ss.t,
+                heat_kw,
+                is_stable: dqg_dt < dqr_dt,
+            }
+        })
+        .collect();
+
+    let mut min_t = 285.0_f64.min(inputs.t0 - 10.0).min(current_temp_k - 10.0);
+    let mut max_t = 395.0_f64.max(current_temp_k + 15.0);
+    for eq in &equilibria {
+        min_t = min_t.min(eq.temp_k - 14.0);
+        max_t = max_t.max(eq.temp_k + 16.0);
+    }
+    if let Some(sp) = props.pid_sp
+        && sp.is_finite()
+    {
+        min_t = min_t.min(sp - 10.0);
+        max_t = max_t.max(sp + 10.0);
+    }
+    min_t = min_t.clamp(220.0, 550.0).floor();
+    max_t = max_t.clamp(min_t + 30.0, 1200.0).ceil();
+
+    let n_steps = ((max_t - min_t).round() as usize).max(30);
+    let mut temps = Vec::with_capacity(n_steps + 1);
+    let mut qg_vals_kw = Vec::with_capacity(n_steps + 1);
+    let mut qr_vals_kw = Vec::with_capacity(n_steps + 1);
+    let mut max_q_kw = 50.0_f64;
+
+    for i in 0..=n_steps {
+        let t = min_t + (i as f64);
+        let (qg, qr) = model.van_heerden_heat_kw(&inputs, t);
+        if qg.is_finite() && qg > max_q_kw {
+            max_q_kw = qg;
+        }
+        if qr.is_finite() && qr > max_q_kw {
+            max_q_kw = qr;
+        }
+        temps.push(t);
+        qg_vals_kw.push(if qg.is_finite() { qg } else { 0.0 });
+        qr_vals_kw.push(if qr.is_finite() { qr } else { 0.0 });
+    }
+    for eq in &equilibria {
+        if eq.heat_kw.is_finite() && eq.heat_kw > max_q_kw {
+            max_q_kw = eq.heat_kw;
+        }
+    }
+
+    let current_q_gen_kw = match (props.ca_live, props.cb_live) {
+        (Some(ca), Some(cb)) if ca.is_finite() && cb.is_finite() => {
+            let r = model.reaction_rate(ca.max(0.0), cb.max(0.0), current_temp_k);
+            ((-model.params.entalpia_reaccion) * model.params.volumen_reactor * r) / 1000.0
+        }
+        _ => model.van_heerden_heat_kw(&inputs, current_temp_k).0,
+    };
+
+    let rho_cp = model.params.densidad_proceso * model.params.cp_proceso;
+    let current_q_rem_kw = (inputs.f * rho_cp * (current_temp_k - inputs.t0)
+        + model.params.coef_transferencia_ua * (current_temp_k - coolant_temp_k))
+        / 1000.0;
+
+    if current_q_gen_kw.is_finite() && current_q_gen_kw > max_q_kw {
+        max_q_kw = current_q_gen_kw;
+    }
+    max_q_kw *= 1.12;
+
+    VanHeerdenDiagramData {
+        min_t,
+        max_t,
+        max_q_kw,
+        temps,
+        qg_vals_kw,
+        qr_vals_kw,
+        equilibria,
+        current_temp_k,
+        current_q_gen_kw: if current_q_gen_kw.is_finite() {
+            current_q_gen_kw
+        } else {
+            0.0
+        },
+        current_q_rem_kw: if current_q_rem_kw.is_finite() {
+            current_q_rem_kw
+        } else {
+            0.0
+        },
+        has_flow,
+    }
+}
+
+fn build_clipped_svg_path(
+    vals: &[f64],
+    temps: &[f64],
+    get_x: &dyn Fn(f64) -> f64,
+    get_y: &dyn Fn(f64) -> f64,
+) -> String {
+    let mut path = String::with_capacity(vals.len() * 14);
+    let mut pen_down = false;
+
+    for win in temps.windows(2).zip(vals.windows(2)) {
+        let (t_pair, q_pair) = win;
+        let (t0, t1) = (t_pair[0], t_pair[1]);
+        let (q0, q1) = (q_pair[0], q_pair[1]);
+
+        if q0 < 0.0 && q1 < 0.0 {
+            pen_down = false;
+            continue;
+        }
+
+        let (start_t, start_q, end_t, end_q) = if q0 < 0.0 && q1 >= 0.0 {
+            let frac = (0.0 - q0) / (q1 - q0).max(1e-12);
+            (t0 + frac * (t1 - t0), 0.0, t1, q1)
+        } else if q0 >= 0.0 && q1 < 0.0 {
+            let frac = q0 / (q0 - q1).max(1e-12);
+            (t0, q0, t0 + frac * (t1 - t0), 0.0)
+        } else {
+            (t0, q0, t1, q1)
+        };
+
+        if !pen_down {
+            path.push_str(&format!("M {:.2} {:.2} ", get_x(start_t), get_y(start_q)));
+            pen_down = true;
+        }
+        path.push_str(&format!("L {:.2} {:.2} ", get_x(end_t), get_y(end_q)));
+
+        if end_q <= 0.0 && q1 < 0.0 {
+            pen_down = false;
+        }
+    }
+    path
+}
+
+fn nice_y_scale(raw_max: f64) -> (f64, Vec<f64>) {
+    let target = raw_max.max(50.0);
+    let rough_step = target / 5.0;
+    let mag = 10.0_f64.powf(rough_step.log10().floor());
+    let norm = rough_step / mag;
+    let nice_norm = if norm <= 1.0 {
+        1.0
+    } else if norm <= 2.0 {
+        2.0
+    } else if norm <= 2.5 {
+        2.5
+    } else if norm <= 5.0 {
+        5.0
+    } else {
+        10.0
+    };
+    let step = nice_norm * mag;
+    let nice_max = (target / step).ceil() * step;
+    let count = ((nice_max / step).round() as usize).max(2);
+    let ticks = (0..=count).map(|i| i as f64 * step).collect();
+    (nice_max, ticks)
 }
 
 #[function_component(VanHeerdenModal)]
 pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
-    let width = 580.0_f64;
-    let height = 300.0_f64;
-    let pad_top = 30.0_f64;
-    let pad_right = 30.0_f64;
-    let pad_bottom = 40.0_f64;
-    let pad_left = 55.0_f64;
+    let diagram = compute_van_heerden_diagram(props);
+
+    let width = 760.0_f64;
+    let height = 350.0_f64;
+    let pad_top = 24.0_f64;
+    let pad_right = 28.0_f64;
+    let pad_bottom = 46.0_f64;
+    let pad_left = 68.0_f64;
     let plot_w = width - pad_left - pad_right;
     let plot_h = height - pad_top - pad_bottom;
 
-    let min_t = 290.0_f64;
-    let max_t = 390.0_f64;
+    let min_t = diagram.min_t;
+    let max_t = diagram.max_t;
+    let (max_q, y_ticks_vals) = nice_y_scale(diagram.max_q_kw);
 
-    let tau = props.volume / props.feed_flow.max(1e-6);
-    let delta_h_pos = -props.delta_h;
-    let rho_cp_f = props.rho_cp * props.feed_flow;
-    let ua = props.ua;
+    let get_x = move |t: f64| -> f64 { pad_left + ((t - min_t) / (max_t - min_t)) * plot_w };
+    let get_y = move |q: f64| -> f64 { pad_top + plot_h - (q / max_q) * plot_h };
+    let get_y_clamped = move |q: f64| -> f64 { get_y(q.clamp(0.0, max_q)) };
 
-    let compute_qg = |t: f64| -> f64 {
-        let k = props.k0 * (-props.ea_over_r / t.max(1.0)).exp();
-        let ca = props.ca0 / (1.0 + k * tau);
-        let r = k * ca;
-        (delta_h_pos * props.volume * r) / 1000.0
+    let path_qg = build_clipped_svg_path(&diagram.qg_vals_kw, &diagram.temps, &get_x, &get_y);
+    let path_qr = build_clipped_svg_path(&diagram.qr_vals_kw, &diagram.temps, &get_x, &get_y);
+
+    let cur_x = get_x(diagram.current_temp_k);
+    let cur_y = get_y_clamped(diagram.current_q_gen_kw);
+    let delta_q_kw = diagram.current_q_gen_kw - diagram.current_q_rem_kw;
+    let (net_label, net_color_class) = if delta_q_kw > 25.0 {
+        (format!("Calentando (+{delta_q_kw:.0} kW)"), "text-rose-300")
+    } else if delta_q_kw < -25.0 {
+        (format!("Enfriando ({delta_q_kw:.0} kW)"), "text-sky-300")
+    } else {
+        (
+            format!("Cuasi-equilibrio ({delta_q_kw:+.0} kW)"),
+            "text-emerald-300",
+        )
     };
 
-    let compute_qr = |t: f64| -> f64 {
-        let q_feed = rho_cp_f * (t - props.t0);
-        let q_cool = ua * (t - props.coolant_temp);
-        (q_feed + q_cool) / 1000.0
-    };
-
-    let mut temps = Vec::with_capacity(51);
-    let mut qg_vals = Vec::with_capacity(51);
-    let mut qr_vals = Vec::with_capacity(51);
-    let mut max_q = 60.0_f64;
-
-    let mut t_iter = 290_i32;
-    while t_iter <= 390 {
-        let t = f64::from(t_iter);
-        let qg = compute_qg(t);
-        let qr = compute_qr(t);
-        if qg > max_q {
-            max_q = qg;
-        }
-        if qr > max_q {
-            max_q = qr;
-        }
-        temps.push(t);
-        qg_vals.push(qg);
-        qr_vals.push(qr);
-        t_iter += 2;
-    }
-
-    let get_x = |t: f64| -> f64 { pad_left + ((t - min_t) / (max_t - min_t)) * plot_w };
-    let get_y = |q: f64| -> f64 { pad_top + plot_h - (q.max(0.0) / max_q) * plot_h };
-
-    let mut path_qg = String::new();
-    let mut path_qr = String::new();
-    for (i, &t) in temps.iter().enumerate() {
-        let cmd = if i == 0 { 'M' } else { 'L' };
-        path_qg.push_str(&format!(
-            "{} {:.2} {:.2} ",
-            cmd,
-            get_x(t),
-            get_y(qg_vals[i])
-        ));
-        path_qr.push_str(&format!(
-            "{} {:.2} {:.2} ",
-            cmd,
-            get_x(t),
-            get_y(qr_vals[i])
-        ));
-    }
-
-    let current_qg = compute_qg(props.current_temp);
     let on_close_click = {
         let on_close = props.on_close.clone();
         Callback::from(move |_: MouseEvent| on_close.emit(()))
     };
 
+    let x_tick_step = if (max_t - min_t) > 130.0 { 25.0 } else { 20.0 };
+    let first_tick = (min_t / x_tick_step).ceil() * x_tick_step;
+    let mut x_ticks = Vec::new();
+    let mut tk = first_tick;
+    while tk <= max_t {
+        x_ticks.push(tk);
+        tk += x_tick_step;
+    }
+
     html! {
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
-            <div class="bg-[var(--panel)] border border-[var(--line)] rounded-2xl shadow-2xl max-w-xl w-full p-5 text-xs text-[var(--ink)]">
+            <div class="bg-[var(--panel)] border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-5 sm:p-6 text-xs text-[var(--ink)] max-h-[95vh] overflow-y-auto">
                 <div class="flex items-center justify-between mb-3 border-b border-[var(--line)] pb-2.5">
                     <div>
                         <h2 class="text-xl font-bold tracking-tight text-[var(--ink)]">
                             { "Diagrama de van Heerden (Estabilidad CSTR)" }
                         </h2>
                         <p class="text-[11px] text-[var(--muted)] mt-0.5">
-                            { "Criterio de bifurcación térmica: Calor Generado Q_g(T) vs Calor Retirado Q_r(T)" }
+                            { format!(
+                                "Caudal alimentación (F): {:.1} L/s · Refrigerante (Fj): {:.1} L/s · Entrada [A] = {:.2} M · [B] = {:.2} M",
+                                props.feed_flow * 1000.0,
+                                props.fj * 1000.0,
+                                props.ca0 / 1000.0,
+                                props.cb0 / 1000.0
+                            ) }
                         </p>
                     </div>
                     <button
@@ -129,96 +344,460 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                     </button>
                 </div>
 
-                <svg viewBox={format!("0 0 {} {}", width, height)} class="w-full h-64 bg-[var(--bg)] rounded-xl border border-[var(--line)] p-2">
+                {
+                    if props.is_batch || !diagram.has_flow {
+                        html! {
+                            <div class="mb-2.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px]">
+                                { "El diagrama estacionario aplica a operación continua (CSTR con caudal de alimentación > 0). Se muestra solo el calor instantáneo actual." }
+                            </div>
+                        }
+                    } else {
+                        html! {}
+                    }
+                }
+
+                // Leyenda limpia fuera del área de curvas para evitar superposiciones
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-2.5 px-1 text-[11px] text-[var(--muted)]">
+                    <span class="inline-flex items-center gap-1.5 font-medium text-rose-400">
+                        <span class="w-4 h-0.5 bg-rose-500 rounded-full inline-block" />
+                        { "Calor generado (Qg)" }
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 font-medium text-sky-400">
+                        <span class="w-4 h-0.5 bg-sky-400 rounded-full inline-block" />
+                        { "Calor removido (Qr)" }
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 font-medium text-purple-300">
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-500 border border-white inline-block" />
+                        { format!("Operación actual ({:.1} K)", diagram.current_temp_k) }
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 font-medium text-emerald-400">
+                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                        { "Equilibrio estable" }
+                    </span>
+                    <span class="inline-flex items-center gap-1.5 font-medium text-amber-400">
+                        <span class="w-2.5 h-2.5 rounded-full border-2 border-amber-400 border-dashed inline-block" />
+                        { "Inestable / Consigna PID" }
+                    </span>
+                </div>
+
+                <div class="relative bg-[var(--bg)] rounded-xl border border-[var(--line)] p-2">
+                    <div class="absolute top-3 right-3 z-20 group">
+                        <button
+                            type="button"
+                            aria-label="Información sobre Operación actual"
+                            class="w-5 h-5 rounded-full bg-slate-600/80 hover:bg-slate-500 border border-slate-400/50 text-slate-100 text-[11px] font-serif italic font-bold flex items-center justify-center cursor-help transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400/60"
+                        >
+                            { "i" }
+                        </button>
+                        <div class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-7 w-72 sm:w-80 p-3 rounded-xl bg-slate-900/95 border border-[var(--line)] shadow-2xl text-[11px] text-slate-200 leading-relaxed z-30 space-y-1.5">
+                            <p class="font-semibold text-purple-300">
+                                { "Operación actual (punto violeta)" }
+                            </p>
+                            <p class="text-slate-300">
+                                { "Muestra la temperatura del reactor y el calor instantáneo que libera la reacción en este segundo." }
+                            </p>
+                            <ul class="list-disc pl-4 space-y-1 text-slate-300">
+                                <li>
+                                    <strong class="text-emerald-300">{ "Sobre punto verde: " }</strong>
+                                    { "ya alcanzó ese equilibrio estable." }
+                                </li>
+                                <li>
+                                    <strong class="text-slate-100">{ "Fuera del equilibrio: " }</strong>
+                                    { "está en transitorio calentando, enfriando o cruzando hacia ignición." }
+                                </li>
+                                <li>
+                                    <strong class="text-rose-300">{ "Fuera de la curva roja: " }</strong>
+                                    { "las concentraciones internas aún cambian tras un arranque o perturbación." }
+                                </li>
+                            </ul>
+                        </div>
+                    </div>
+
+                    <svg viewBox={format!("0 0 {} {}", width, height)} class="w-full h-auto">
+                    // Grilla horizontal (Q en kW)
+                    {
+                        for y_ticks_vals.iter().enumerate().map(|(idx, &q_val)| {
+                            let y = get_y(q_val);
+                            html! {
+                                <g>
+                                    <line
+                                        x1={format!("{:.2}", pad_left)}
+                                        y1={format!("{:.2}", y)}
+                                        x2={format!("{:.2}", width - pad_right)}
+                                        y2={format!("{:.2}", y)}
+                                        stroke="#242b38"
+                                        stroke-width="1"
+                                        stroke-dasharray={if idx == 0 { "" } else { "3 3" }}
+                                    />
+                                    <text
+                                        x={format!("{:.2}", pad_left - 8.0)}
+                                        y={format!("{:.2}", y + 3.5)}
+                                        text-anchor="end"
+                                        fill="#8b9bb0"
+                                        font-size="10.5"
+                                        font-family="monospace"
+                                    >
+                                        { format!("{:.0}", q_val) }
+                                    </text>
+                                </g>
+                            }
+                        })
+                    }
+
+                    // Grilla vertical (T en K)
+                    {
+                        for x_ticks.into_iter().map(|t_val| {
+                            let x = get_x(t_val);
+                            html! {
+                                <g>
+                                    <line
+                                        x1={format!("{:.2}", x)}
+                                        y1={format!("{:.2}", pad_top)}
+                                        x2={format!("{:.2}", x)}
+                                        y2={format!("{:.2}", pad_top + plot_h)}
+                                        stroke="#242b38"
+                                        stroke-width="1"
+                                        stroke-dasharray="3 3"
+                                    />
+                                    <text
+                                        x={format!("{:.2}", x)}
+                                        y={format!("{:.2}", pad_top + plot_h + 16.0)}
+                                        text-anchor="middle"
+                                        fill="#8b9bb0"
+                                        font-size="10.5"
+                                        font-family="monospace"
+                                    >
+                                        { format!("{:.0}", t_val) }
+                                    </text>
+                                </g>
+                            }
+                        })
+                    }
+
+                    // Ejes principales
                     <line
                         x1={format!("{}", pad_left)}
                         y1={format!("{}", pad_top + plot_h)}
                         x2={format!("{}", width - pad_right)}
                         y2={format!("{}", pad_top + plot_h)}
-                        stroke="#3b4252"
-                        stroke-width="1.2"
+                        stroke="#4b5563"
+                        stroke-width="1.4"
                     />
                     <line
                         x1={format!("{}", pad_left)}
                         y1={format!("{}", pad_top)}
                         x2={format!("{}", pad_left)}
                         y2={format!("{}", pad_top + plot_h)}
-                        stroke="#3b4252"
-                        stroke-width="1.2"
+                        stroke="#4b5563"
+                        stroke-width="1.4"
                     />
 
-                    <path d={path_qg} fill="none" stroke="#f43f5e" stroke-width="2.5" />
-                    <path d={path_qr} fill="none" stroke="#38bdf8" stroke-width="2.0" />
+                    // Setpoint PID (si está definido)
+                    {
+                        if let Some(sp) = props.pid_sp.filter(|v| v.is_finite() && *v >= min_t && *v <= max_t) {
+                            let sx = get_x(sp);
+                            let align_left = sp > (min_t + max_t) * 0.55;
+                            let label_x = if align_left { sx - 6.0 } else { sx + 6.0 };
+                            let anchor = if align_left { "end" } else { "start" };
+                            html! {
+                                <g>
+                                    <line
+                                        x1={format!("{sx:.2}")}
+                                        y1={format!("{pad_top:.2}")}
+                                        x2={format!("{sx:.2}")}
+                                        y2={format!("{:.2}", pad_top + plot_h)}
+                                        stroke="#f59e0b"
+                                        stroke-width="1.4"
+                                        stroke-dasharray="5 4"
+                                    />
+                                    <text
+                                        x={format!("{label_x:.2}")}
+                                        y={format!("{:.2}", pad_top + 14.0)}
+                                        text-anchor={anchor}
+                                        fill="#fbbf24"
+                                        font-size="10.5"
+                                        font-weight="700"
+                                        font-family="monospace"
+                                    >
+                                        { format!("Consigna PID: {:.1} K", sp) }
+                                    </text>
+                                </g>
+                            }
+                        } else {
+                            html! {}
+                        }
+                    }
 
+                    // Curvas Q_g(T) y Q_r(T) ya recortadas matemáticamente al eje Q >= 0
+                    {
+                        if diagram.has_flow {
+                            html! {
+                                <g>
+                                    <path d={path_qg} fill="none" stroke="#f43f5e" stroke-width="2.75" stroke-linecap="round" />
+                                    <path d={path_qr} fill="none" stroke="#38bdf8" stroke-width="2.25" stroke-linecap="round" />
+                                </g>
+                            }
+                        } else {
+                            html! {}
+                        }
+                    }
+
+                    // Puntos estacionarios detectados (Estables vs Inestable)
+                    {
+                        diagram.equilibria.iter().map(|eq| {
+                            let ex = get_x(eq.temp_k);
+                            let ey = get_y_clamped(eq.heat_kw);
+                            let near_right = ex > (width - pad_right - 42.0);
+                            let anchor = if near_right { "end" } else { "middle" };
+                            let lx = if near_right { ex - 6.0 } else { ex };
+                            if eq.is_stable {
+                                let ly = if ey < pad_top + 28.0 { ey + 17.0 } else { ey - 10.0 };
+                                html! {
+                                    <g>
+                                        <circle cx={format!("{ex:.2}")} cy={format!("{ey:.2}")} r="5" fill="#10b981" stroke="#06281e" stroke-width="1.6" />
+                                        <text x={format!("{lx:.2}")} y={format!("{ly:.2}")} text-anchor={anchor} fill="#34d399" font-size="10" font-weight="700" font-family="monospace">
+                                            { format!("{:.1} K", eq.temp_k) }
+                                        </text>
+                                    </g>
+                                }
+                            } else {
+                                html! {
+                                    <g>
+                                        <circle cx={format!("{ex:.2}")} cy={format!("{ey:.2}")} r="5.5" fill="#111827" stroke="#f59e0b" stroke-width="2" stroke-dasharray="2 2" />
+                                        <text x={format!("{lx:.2}")} y={format!("{:.2}", ey + 17.0)} text-anchor={anchor} fill="#fbbf24" font-size="10" font-weight="700" font-family="monospace">
+                                            { format!("Inestable {:.1} K", eq.temp_k) }
+                                        </text>
+                                    </g>
+                                }
+                            }
+                        }).collect::<Html>()
+                    }
+
+                    // Retícula y marcador del estado actual del reactor en vivo
+                    <line
+                        x1={format!("{cur_x:.2}")}
+                        y1={format!("{pad_top:.2}")}
+                        x2={format!("{cur_x:.2}")}
+                        y2={format!("{:.2}", pad_top + plot_h)}
+                        stroke="#a855f7"
+                        stroke-width="1.2"
+                        stroke-dasharray="2 3"
+                        opacity="0.75"
+                    />
+                    <circle cx={format!("{cur_x:.2}")} cy={format!("{cur_y:.2}")} r="10" fill="#a855f7" opacity="0.22" />
                     <circle
-                        cx={format!("{:.2}", get_x(props.current_temp))}
-                        cy={format!("{:.2}", get_y(current_qg))}
-                        r="5"
-                        fill="#10b981"
+                        cx={format!("{cur_x:.2}")}
+                        cy={format!("{cur_y:.2}")}
+                        r="5.5"
+                        fill="#a855f7"
                         stroke="#ffffff"
                         stroke-width="2"
                     />
 
                     <text
-                        x={format!("{:.2}", get_x(365.0))}
-                        y={format!("{:.2}", get_y(compute_qg(365.0)) - 10.0)}
-                        fill="#f43f5e"
-                        font-weight="700"
-                        font-size="11"
-                        font-family="system-ui"
-                    >
-                        { "Q_g(T) (Cinética Arrhenius)" }
-                    </text>
-                    <text
-                        x={format!("{:.2}", get_x(350.0))}
-                        y={format!("{:.2}", get_y(compute_qr(350.0)) + 18.0)}
-                        fill="#38bdf8"
-                        font-weight="700"
-                        font-size="11"
-                        font-family="system-ui"
-                    >
-                        { "Q_r(T) (Remoción Térmica)" }
-                    </text>
-                    <text
-                        x={format!("{:.2}", get_x(props.current_temp))}
-                        y={format!("{:.2}", get_y(current_qg) - 10.0)}
-                        fill="#10b981"
-                        font-weight="700"
-                        font-size="10.5"
-                        text-anchor="middle"
-                        font-family="system-ui"
-                    >
-                        { format!("Estado Actual ({:.1} K)", props.current_temp) }
-                    </text>
-
-                    <text
-                        x={format!("{}", width / 2.0)}
+                        x={format!("{}", pad_left + plot_w / 2.0)}
                         y={format!("{}", height - 10.0)}
                         text-anchor="middle"
                         fill="#98a2b3"
-                        font-size="11"
+                        font-size="11.5"
                         font-family="system-ui"
                     >
-                        { "Temperatura del Reactor T (K)" }
+                        { "Temperatura del reactor (K)" }
                     </text>
                     <text
-                        x="16"
-                        y={format!("{}", height / 2.0)}
+                        x="18"
+                        y={format!("{}", pad_top + plot_h / 2.0)}
                         text-anchor="middle"
                         fill="#98a2b3"
-                        font-size="11"
-                        transform={format!("rotate(-90 16 {})", height / 2.0)}
+                        font-size="11.5"
+                        transform={format!("rotate(-90 18 {})", pad_top + plot_h / 2.0)}
                         font-family="system-ui"
                     >
-                        { "Flujo de Calor Q (kW)" }
+                        { "Potencia térmica (kW)" }
                     </text>
-                </svg>
+                    </svg>
+                </div>
 
-                <div class="mt-3 p-3 rounded-xl bg-[var(--chip)] text-[11px] text-[var(--muted)] leading-relaxed">
-                    <strong class="text-[var(--ink)]">{ "Criterio de Estabilidad:" }</strong>
-                    { " Las intersecciones donde la pendiente dQ_g/dT < dQ_r/dT son estados estacionarios auto-estables. Si dQ_g/dT > dQ_r/dT, el estado es inestable y el reactor se embalará térmicamente sin control PID activo." }
+                <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
+                        <div class="text-[var(--muted)]">{ "Temp. Reactor / Camisa" }</div>
+                        <div class="font-mono font-semibold text-[var(--ink)]">
+                            { format!("{:.1} K / {:.1} K", diagram.current_temp_k, props.coolant_temp) }
+                        </div>
+                    </div>
+                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
+                        <div class="text-[var(--muted)]">{ "Calor Generado vs Removido" }</div>
+                        <div class="font-mono font-semibold text-[var(--ink)]">
+                            { format!("{:.0} vs {:.0} kW", diagram.current_q_gen_kw, diagram.current_q_rem_kw) }
+                        </div>
+                    </div>
+                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
+                        <div class="text-[var(--muted)]">{ "Balance Térmico Neto" }</div>
+                        <div class={format!("font-mono font-semibold {net_color_class}")}>{ net_label }</div>
+                    </div>
+                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
+                        <div class="text-[var(--muted)]">{ "Puntos de Equilibrio" }</div>
+                        <div class="font-mono font-semibold text-emerald-300">
+                            {
+                                if !diagram.has_flow {
+                                    "Sin equilibrio (caudal nulo)".to_string()
+                                } else {
+                                    match diagram.equilibria.len() {
+                                        0 => "Fuera de rango".to_string(),
+                                        1 => format!("1 estable ({:.1} K)", diagram.equilibria[0].temp_k),
+                                        3 => "3 puntos (zona de histéresis)".to_string(),
+                                        n => format!("{n} equilibrios"),
+                                    }
+                                }
+                            }
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mt-2.5 p-2.5 rounded-xl bg-[var(--chip)] text-[11px] text-[var(--muted)] leading-relaxed">
+                    <strong class="text-[var(--ink)]">{ "Cómo leer el gráfico:" }</strong>
+                    { " Cada cruce entre las curvas es un estado estacionario. Los puntos verdes son estables (si sube la temperatura, se remueve más calor del que se genera). El punto ámbar es inestable y marca el umbral entre extinción e ignición térmica." }
                 </div>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn diagram_finds_three_equilibria_for_reference_cstr() {
+        let props = VanHeerdenModalProps {
+            current_temp: 325.0,
+            coolant_temp: 300.0,
+            on_close: Callback::noop(),
+            volume: 1.0,
+            feed_flow: 0.01,
+            fj: 0.005,
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            delta_h: -200_000.0,
+            k0: 1.0e8,
+            ea_over_r: 10_000.0,
+            rho_cp: 4_184_000.0,
+            ua: 20_000.0,
+            ca_live: None,
+            cb_live: None,
+            pid_sp: Some(320.0),
+            is_batch: false,
+        };
+
+        let diagram = compute_van_heerden_diagram(&props);
+        assert!(diagram.has_flow);
+        assert_eq!(diagram.equilibria.len(), 3);
+        assert!(diagram.equilibria[0].is_stable);
+        assert!(!diagram.equilibria[1].is_stable);
+        assert!(diagram.equilibria[2].is_stable);
+        assert!((diagram.equilibria[0].temp_k - 305.9).abs() < 1.5);
+        assert!((diagram.equilibria[1].temp_k - 322.7).abs() < 1.5);
+        assert!((diagram.equilibria[2].temp_k - 356.3).abs() < 1.5);
+    }
+
+    #[test]
+    fn diagram_collapses_to_cold_extinction_at_high_coolant_flow() {
+        let props = VanHeerdenModalProps {
+            current_temp: 310.0,
+            coolant_temp: 292.0,
+            on_close: Callback::noop(),
+            volume: 1.0,
+            feed_flow: 0.01,
+            fj: 0.01, // Válvula al 100 %: 10 L/s
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            delta_h: -200_000.0,
+            k0: 1.0e8,
+            ea_over_r: 10_000.0,
+            rho_cp: 4_184_000.0,
+            ua: 20_000.0,
+            ca_live: Some(1800.0),
+            cb_live: Some(1800.0),
+            pid_sp: None,
+            is_batch: false,
+        };
+
+        let diagram = compute_van_heerden_diagram(&props);
+        assert_eq!(diagram.equilibria.len(), 1);
+        assert!(diagram.equilibria[0].is_stable);
+        assert!(diagram.equilibria[0].temp_k < 312.0);
+        assert!(diagram.current_q_gen_kw.is_finite() && diagram.current_q_gen_kw > 0.0);
+        assert!(diagram.current_q_rem_kw.is_finite() && diagram.current_q_rem_kw > 0.0);
+    }
+
+    #[test]
+    fn diagram_handles_zero_flow_without_nan() {
+        let props = VanHeerdenModalProps {
+            current_temp: 320.0,
+            coolant_temp: 300.0,
+            on_close: Callback::noop(),
+            volume: 1.0,
+            feed_flow: 0.0,
+            fj: 0.0,
+            ca0: 1000.0,
+            cb0: 1000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            delta_h: -200_000.0,
+            k0: 1.0e8,
+            ea_over_r: 10_000.0,
+            rho_cp: 4_184_000.0,
+            ua: 20_000.0,
+            ca_live: Some(800.0),
+            cb_live: Some(800.0),
+            pid_sp: None,
+            is_batch: true,
+        };
+
+        let diagram = compute_van_heerden_diagram(&props);
+        assert!(!diagram.has_flow);
+        assert!(diagram.equilibria.is_empty());
+        assert!(diagram.current_q_gen_kw.is_finite() && diagram.current_q_gen_kw > 0.0);
+        assert!(diagram.current_q_rem_kw.is_finite());
+        assert!(diagram.qg_vals_kw.iter().all(|v| v.is_finite()));
+        assert!(diagram.qr_vals_kw.iter().all(|v| v.is_finite()));
+    }
+
+    #[test]
+    fn diagram_keeps_extreme_perturbation_equilibrium_inside_bounds() {
+        let props = VanHeerdenModalProps {
+            current_temp: 439.0,
+            coolant_temp: 427.8,
+            on_close: Callback::noop(),
+            volume: 1.0,
+            feed_flow: 0.01,
+            fj: 0.0,
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 365.0,
+            tj0: 290.0,
+            delta_h: -200_000.0,
+            k0: 1.0e8,
+            ea_over_r: 10_000.0,
+            rho_cp: 4_184_000.0,
+            ua: 20_000.0,
+            ca_live: None,
+            cb_live: None,
+            pid_sp: Some(310.0),
+            is_batch: false,
+        };
+
+        let diagram = compute_van_heerden_diagram(&props);
+        assert_eq!(diagram.equilibria.len(), 1);
+        let eq = &diagram.equilibria[0];
+        assert!(eq.is_stable);
+        assert!(eq.temp_k > 445.0 && eq.temp_k < 470.0);
+        // El equilibrio no debe escaparse del rango graficado
+        assert!(eq.temp_k >= diagram.min_t && eq.temp_k <= diagram.max_t);
+        assert!(eq.heat_kw <= diagram.max_q_kw);
     }
 }

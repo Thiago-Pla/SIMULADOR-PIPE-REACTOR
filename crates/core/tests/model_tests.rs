@@ -683,7 +683,8 @@ fn test_pfr_convergencia_espacial_orden_uno() {
 }
 
 #[test]
-fn test_stoichiometric_invariant_cstr_and_pfr_two_stream() { //valida que Fa/Fb que (Ca0 - Ca) = (Cb0 - Cb)
+fn test_stoichiometric_invariant_cstr_and_pfr_two_stream() {
+    //valida que Fa/Fb que (Ca0 - Ca) = (Cb0 - Cb)
     use core::sim;
     use core::types::{PFR_CELLS, PfrState};
 

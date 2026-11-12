@@ -367,32 +367,67 @@ impl CstrModel {
         self.params.reaction_rate(ca, cb, temp_k)
     }
 
-    /// Calcula la generación de calor $Q_g(T)$ y la remoción de calor $Q_r(T)$ para el diagrama de van Heerden.
+    /// Concentraciones estacionarias $(C_A, C_B)$ a temperatura fija $T$,
+    /// usando forma racionalizada estable para evitar cancelación numérica y divisiones por cero.
     #[must_use]
-    pub fn van_heerden_heat(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+    pub fn steady_concentrations_at_temp(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+        let ca0 = clean_non_negative(u.ca0);
+        let cb0 = clean_non_negative(u.cb0);
+        if !u.f.is_finite() || u.f <= 1e-12 {
+            // Sin flujo continuo, el reactivo limitante se agota asintóticamente.
+            return ((ca0 - cb0).max(0.0), (cb0 - ca0).max(0.0));
+        }
+
         let tau: f64 = self.params.volumen_reactor / u.f;
         let k: f64 = self.reaction_rate_constant(temp_k);
+        let kt = k * tau;
+        if kt <= 0.0 || ca0 <= 0.0 || cb0 <= 0.0 {
+            return (ca0, cb0);
+        }
 
-        // Si CA0 == CB0, concentración analítica a temperatura dada:
-        let ca_ss = if (u.ca0 - u.cb0).abs() < 1e-12 {
-            analytical_steady_state_ca(&self.params, u.f, u.ca0, temp_k)
+        let ca_ss = if (ca0 - cb0).abs() < 1e-12 {
+            analytical_steady_state_ca(&self.params, u.f, ca0, temp_k)
         } else {
-            let b_term: f64 = 1.0 + k * tau * (u.cb0 - u.ca0);
-            let discriminant = b_term * b_term + 4.0 * k * tau * u.ca0;
-            (-b_term + discriminant.sqrt()) / (2.0 * k * tau)
-        };
-        let cb_ss = u.cb0 - (u.ca0 - ca_ss);
-        let r = k * ca_ss.max(0.0) * cb_ss.max(0.0);
+            let b_term: f64 = 1.0 + kt * (cb0 - ca0);
+            let discriminant = (b_term * b_term + 4.0 * kt * ca0).sqrt();
+            if b_term >= 0.0 {
+                (2.0 * ca0) / (b_term + discriminant)
+            } else {
+                (-b_term + discriminant) / (2.0 * kt)
+            }
+        }
+        .clamp(0.0, ca0);
 
-        // Temperatura estacionaria de la chaqueta para la temperatura del reactor T:
-        let c_coolant = u.fj * self.params.densidad_refrigerante * self.params.cp_refrigerante;
-        let tj_ss = (c_coolant * u.tj0 + self.params.coef_transferencia_ua * temp_k)
-            / (c_coolant + self.params.coef_transferencia_ua);
+        let cb_ss = (cb0 - (ca0 - ca_ss)).clamp(0.0, cb0);
+        (ca_ss, cb_ss)
+    }
+
+    /// Calcula la generación de calor $Q_g(T)$ y la remoción de calor $Q_r(T)$ \[`K/s`\]
+    /// para el diagrama de van Heerden en régimen estacionario de materia y chaqueta.
+    #[must_use]
+    pub fn van_heerden_heat(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+        let f = clean_non_negative(u.f);
+        let fj = clean_non_negative(u.fj);
+        let t0 = clean_temp_k(u.t0, temp_k);
+        let tj0 = clean_temp_k(u.tj0, temp_k);
+        let k: f64 = self.reaction_rate_constant(temp_k);
+
+        let (ca_ss, cb_ss) = self.steady_concentrations_at_temp(u, temp_k);
+        let r = if f <= 1e-12 { 0.0 } else { k * ca_ss * cb_ss };
+
+        // Temperatura estacionaria de la chaqueta para la temperatura del reactor T.
+        let c_coolant = fj * self.params.densidad_refrigerante * self.params.cp_refrigerante;
+        let tj_ss = if c_coolant + self.params.coef_transferencia_ua > 0.0 {
+            (c_coolant * tj0 + self.params.coef_transferencia_ua * temp_k)
+                / (c_coolant + self.params.coef_transferencia_ua)
+        } else {
+            temp_k
+        };
 
         let q_gen = (-self.params.entalpia_reaccion
             / (self.params.densidad_proceso * self.params.cp_proceso))
             * r;
-        let q_rem = (u.f / self.params.volumen_reactor) * (temp_k - u.t0)
+        let q_rem = (f / self.params.volumen_reactor) * (temp_k - t0)
             + (self.params.coef_transferencia_ua
                 / (self.params.densidad_proceso
                     * self.params.cp_proceso
@@ -400,6 +435,19 @@ impl CstrModel {
                 * (temp_k - tj_ss);
 
         (q_gen, q_rem)
+    }
+
+    /// Calcula $Q_g(T)$ y $Q_r(T)$ expresados en kilovatios \[`kW`\] para visualización e ingeniería.
+    #[must_use]
+    pub fn van_heerden_heat_kw(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+        let (q_gen_ks, q_rem_ks) = self.van_heerden_heat(u, temp_k);
+        let thermal_cap_kw_per_ks =
+            (self.params.densidad_proceso * self.params.cp_proceso * self.params.volumen_reactor)
+                / 1000.0;
+        (
+            q_gen_ks * thermal_cap_kw_per_ks,
+            q_rem_ks * thermal_cap_kw_per_ks,
+        )
     }
 }
 
@@ -618,11 +666,15 @@ impl Dynamics<PfrState> for PfrModel {
 /// Calcula el estado estacionario analítico para la concentración $C_A$ a una temperatura fija $T$.
 #[must_use]
 pub fn analytical_steady_state_ca(params: &ReactorParams, f: f64, ca0: f64, temp_k: f64) -> f64 {
-    let t = temp_k.max(1.0);
+    let ca0_clean = clean_non_negative(ca0);
+    if !f.is_finite() || f <= 1e-12 || ca0_clean <= 0.0 {
+        return 0.0;
+    }
+    let t = clean_temp_k(temp_k, 300.0);
     let k = params.factor_preexponencial_k0 * (-params.energia_activacion_sobre_r / t).exp();
     let tau = params.volumen_reactor / f;
-    let denom = 1.0 + (1.0 + 4.0 * k * tau * ca0).sqrt();
-    (2.0 * ca0) / denom
+    let denom = 1.0 + (1.0 + 4.0 * k * tau * ca0_clean).sqrt();
+    (2.0 * ca0_clean) / denom
 }
 
 /// Encuentra numéricamente todos los estados estacionarios $(C_A, C_B, T, T_j)$
@@ -630,12 +682,28 @@ pub fn analytical_steady_state_ca(params: &ReactorParams, f: f64, ca0: f64, temp
 /// de van Heerden $f(T) = Q_g(T) - Q_r(T) = 0$.
 #[must_use]
 pub fn find_steady_states(model: &CstrModel, u: &Inputs) -> Vec<State> {
-    let mut states = Vec::new();
-    let t_min = 290.0;
-    let t_max = 420.0;
-    let steps = 1300;
+    if !u.f.is_finite() || u.f <= 1e-12 {
+        return Vec::new();
+    }
+
+    let t0 = clean_temp_k(u.t0, 300.0);
+    let tj0 = clean_temp_k(u.tj0, 290.0);
+    let ca0 = clean_non_negative(u.ca0);
+    let cb0 = clean_non_negative(u.cb0);
+    let rho_cp = model.params.densidad_proceso * model.params.cp_proceso;
+    let dt_adiab = if rho_cp > 0.0 {
+        ((-model.params.entalpia_reaccion).max(0.0) * ca0.min(cb0)) / rho_cp
+    } else {
+        0.0
+    };
+
+    // Cota termodinámica para cubrir también perturbaciones fuertes (T0 alto o Fj = 0).
+    let t_min = 250.0_f64.min(t0 - 15.0).min(tj0 - 15.0).max(150.0);
+    let t_max = 500.0_f64.max(t0.max(tj0) + dt_adiab + 40.0).min(1200.0);
+    let steps = ((t_max - t_min) / 0.15).ceil().max(1000.0) as usize;
     let dt = (t_max - t_min) / (steps as f64);
 
+    let mut states = Vec::new();
     let mut prev_t = t_min;
     let (g0, r0) = model.van_heerden_heat(u, t_min);
     let mut prev_f = g0 - r0;
@@ -645,7 +713,8 @@ pub fn find_steady_states(model: &CstrModel, u: &Inputs) -> Vec<State> {
         let (g, r) = model.van_heerden_heat(u, t_curr);
         let f_curr = g - r;
 
-        if prev_f * f_curr <= 0.0 {
+        let crossed = (prev_f < 0.0 && f_curr >= 0.0) || (prev_f > 0.0 && f_curr <= 0.0);
+        if crossed {
             let mut a = prev_t;
             let mut b = t_curr;
             for _ in 0..50 {
@@ -661,22 +730,17 @@ pub fn find_steady_states(model: &CstrModel, u: &Inputs) -> Vec<State> {
                 }
             }
             let t_root = 0.5 * (a + b);
+            let (ca_root, cb_root) = model.steady_concentrations_at_temp(u, t_root);
 
-            let ca_root = if (u.ca0 - u.cb0).abs() < 1e-12 {
-                analytical_steady_state_ca(&model.params, u.f, u.ca0, t_root)
+            let fj = clean_non_negative(u.fj);
+            let tj0 = clean_temp_k(u.tj0, t_root);
+            let c_coolant = fj * model.params.densidad_refrigerante * model.params.cp_refrigerante;
+            let tj_root = if c_coolant + model.params.coef_transferencia_ua > 0.0 {
+                (c_coolant * tj0 + model.params.coef_transferencia_ua * t_root)
+                    / (c_coolant + model.params.coef_transferencia_ua)
             } else {
-                let tau = model.params.volumen_reactor / u.f;
-                let k = model.reaction_rate_constant(t_root);
-                let b_term = 1.0 + k * tau * (u.cb0 - u.ca0);
-                let disc = b_term * b_term + 4.0 * k * tau * u.ca0;
-                (-b_term + disc.sqrt()) / (2.0 * k * tau)
+                t_root
             };
-            let cb_root = u.cb0 - (u.ca0 - ca_root);
-
-            let c_coolant =
-                u.fj * model.params.densidad_refrigerante * model.params.cp_refrigerante;
-            let tj_root = (c_coolant * u.tj0 + model.params.coef_transferencia_ua * t_root)
-                / (c_coolant + model.params.coef_transferencia_ua);
 
             states.push(State {
                 ca: ca_root,
@@ -781,5 +845,39 @@ mod tests {
             &ReactorParams::van_heerden_feed().mix_into_inputs(0.005, 290.0),
         );
         assert_eq!(ss.len(), 3);
+    }
+
+    #[test]
+    fn van_heerden_handles_zero_flows_and_matches_kw_scaling() {
+        let model = CstrModel::with_reference_params();
+        let u_std = ReactorParams::default_reference_inputs();
+
+        let (qg_ks, qr_ks) = model.van_heerden_heat(&u_std, 330.0);
+        let (qg_kw, qr_kw) = model.van_heerden_heat_kw(&u_std, 330.0);
+        let cap_kw_per_ks = (model.params.densidad_proceso
+            * model.params.cp_proceso
+            * model.params.volumen_reactor)
+            / 1000.0;
+        assert!((qg_kw - qg_ks * cap_kw_per_ks).abs() < 1e-9);
+        assert!((qr_kw - qr_ks * cap_kw_per_ks).abs() < 1e-9);
+
+        // Con caudal nulo (p. ej. modo Batch) y sin refrigerante, no debe producir NaN
+        let u_zero = Inputs::new(0.0, 2000.0, 1500.0, 300.0, 0.0, 290.0);
+        let (qg_z, qr_z) = model.van_heerden_heat_kw(&u_zero, 330.0);
+        assert_eq!(qg_z, 0.0);
+        assert_eq!(qr_z, 0.0);
+        assert!(find_steady_states(&model, &u_zero).is_empty());
+
+        // Caso asimétrico ca0 != cb0 a baja temperatura (k*tau pequeño) sin cancelación numérica
+        let u_asym = Inputs::new(0.01, 2500.0, 1200.0, 300.0, 0.005, 290.0);
+        let (ca_asym, cb_asym) = model.steady_concentrations_at_temp(&u_asym, 290.0);
+        assert!(ca_asym.is_finite() && ca_asym <= u_asym.ca0 && ca_asym >= 0.0);
+        assert!((ca_asym - cb_asym - (u_asym.ca0 - u_asym.cb0)).abs() < 1e-9);
+
+        // Perturbación fuerte: refrigerante nulo (Fj = 0) y T0 elevada -> equilibrio > 420 K
+        let u_hot = Inputs::new(0.01, 2000.0, 2000.0, 365.0, 0.0, 290.0);
+        let ss_hot = find_steady_states(&model, &u_hot);
+        assert_eq!(ss_hot.len(), 1);
+        assert!(ss_hot[0].t > 445.0 && ss_hot[0].t < 470.0);
     }
 }
