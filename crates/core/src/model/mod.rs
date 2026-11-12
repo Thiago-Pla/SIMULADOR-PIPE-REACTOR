@@ -1,6 +1,6 @@
 use crate::traits::Dynamics;
 use crate::types::{
-    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, PfrState, State,
+    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, PfrState, State, T_MIN_K,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +44,35 @@ impl ReactorParams {
         }
     }
 
+    /// Preset para el caso clásico de multiplicidad térmica e histéresis de van Heerden.
+    #[must_use]
+    pub const fn van_heerden_multiplicity() -> Self {
+        Self::reference()
+    }
+
+    /// Preset real de saponificación de acetato de etilo con hidróxido de sodio:
+    /// $\mathrm{AcOEt\,(A) + NaOH\,(B) \rightarrow AcONa + EtOH}$.
+    ///
+    /// Parámetros cinéticos y térmicos en SI:
+    /// - $k_0 = 1{,}68 \times 10^4\ \mathrm{m^3/(mol\cdot s)}$
+    /// - $E_a/R = 5\,773\ \mathrm{K}$
+    /// - $\Delta H_r = -54\,000\ \mathrm{J/mol}$
+    #[must_use]
+    pub const fn saponification() -> Self {
+        Self {
+            volumen_reactor: 1.0,
+            volumen_refrigerante: 0.2,
+            densidad_proceso: 1000.0,
+            cp_proceso: 4184.0,
+            densidad_refrigerante: 1000.0,
+            cp_refrigerante: 4184.0,
+            coef_transferencia_ua: 20_000.0,
+            entalpia_reaccion: -54_000.0,
+            factor_preexponencial_k0: 1.68e4,
+            energia_activacion_sobre_r: 5_773.0,
+        }
+    }
+
     /// Entradas operativas
     #[must_use]
     pub const fn default_reference_inputs() -> Inputs {
@@ -55,6 +84,18 @@ impl ReactorParams {
             fj: 0.005,
             tj0: 290.0,
         }
+    }
+
+    /// Alimentación bicomponente equivalente a [`Self::default_reference_inputs`].
+    #[must_use]
+    pub const fn van_heerden_feed() -> TwoStreamFeed {
+        TwoStreamFeed::reference()
+    }
+
+    /// Alimentación bicomponente estándar para el caso de saponificación ($\mathrm{AcOEt + NaOH}$).
+    #[must_use]
+    pub const fn saponification_feed() -> TwoStreamFeed {
+        TwoStreamFeed::saponification()
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -100,6 +141,86 @@ impl ReactorParams {
         let cb_eff = cb.max(0.0);
         let k = self.reaction_rate_constant(temp_k);
         k * ca_eff * cb_eff
+    }
+}
+
+/// Alimentación por dos tuberías independientes (Reactivo A y Reactivo B).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwoStreamFeed {
+    /// Caudal volumétrico de la corriente A \[`m³/s`\].
+    pub fa: f64,
+    /// Caudal volumétrico de la corriente B \[`m³/s`\].
+    pub fb: f64,
+    /// Concentración de A en el tanque de alimentación A \[`mol/m³`\].
+    pub ca_tank: f64,
+    /// Concentración de B en el tanque de alimentación B \[`mol/m³`\].
+    pub cb_tank: f64,
+    /// Temperatura de la corriente A \[`K`\].
+    pub ta0: f64,
+    /// Temperatura de la corriente B \[`K`\].
+    pub tb0: f64,
+}
+
+#[inline]
+fn clean_non_negative(val: f64) -> f64 {
+    if val.is_finite() { val.max(0.0) } else { 0.0 }
+}
+
+#[inline]
+fn clean_temp_k(val: f64, fallback: f64) -> f64 {
+    if val.is_finite() {
+        val.max(T_MIN_K)
+    } else {
+        fallback
+    }
+}
+
+impl TwoStreamFeed {
+    #[must_use]
+    pub const fn new(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64, ta0: f64, tb0: f64) -> Self {
+        Self {
+            fa,
+            fb,
+            ca_tank,
+            cb_tank,
+            ta0,
+            tb0,
+        }
+    }
+
+    /// Corrientes de referencia que producen `F = 0.01 m³/s`, `CA0 = CB0 = 2000 mol/m³` y `T0 = 300 K`.
+    #[must_use]
+    pub const fn reference() -> Self {
+        Self::new(0.005, 0.005, 4000.0, 4000.0, 300.0, 300.0)
+    }
+
+    /// Corrientes equimolares típicas de laboratorio para saponificación (`0.5 M` tras mezcla).
+    #[must_use]
+    pub const fn saponification() -> Self {
+        Self::new(0.005, 0.005, 1000.0, 1000.0, 300.0, 300.0)
+    }
+
+    /// Calcula el caudal total y las concentraciones/temperatura efectivas diluidas al mezclarse en la entrada.
+    #[must_use]
+    pub fn mix_into_inputs(&self, fj: f64, tj0: f64) -> Inputs {
+        let fa = clean_non_negative(self.fa);
+        let fb = clean_non_negative(self.fb);
+        let ca_tank = clean_non_negative(self.ca_tank);
+        let cb_tank = clean_non_negative(self.cb_tank);
+        let ta0 = clean_temp_k(self.ta0, 300.0);
+        let tb0 = clean_temp_k(self.tb0, 300.0);
+        let fj_clean = clean_non_negative(fj);
+        let tj0_clean = clean_temp_k(tj0, 290.0);
+
+        let f_total = fa + fb;
+        if f_total <= 1e-12 {
+            return Inputs::new(0.0, ca_tank, cb_tank, ta0, fj_clean, tj0_clean);
+        }
+
+        let ca0 = (fa * ca_tank) / f_total;
+        let cb0 = (fb * cb_tank) / f_total;
+        let t0 = (fa * ta0 + fb * tb0) / f_total;
+        Inputs::new(f_total, ca0, cb0, t0, fj_clean, tj0_clean)
     }
 }
 
@@ -347,6 +468,46 @@ impl BatchModel {
         Ok(next)
     }
 
+    /// Calcula el estado inicial diluido a partir de dos volúmenes cargados $V_A$ y $V_B$ \[`m³`\].
+    #[must_use]
+    pub fn mixed_initial_state(
+        va: f64,
+        vb: f64,
+        ca_tank: f64,
+        cb_tank: f64,
+        ta0: f64,
+        tb0: f64,
+        tj_init: f64,
+    ) -> State {
+        let mixed =
+            TwoStreamFeed::new(va, vb, ca_tank, cb_tank, ta0, tb0).mix_into_inputs(0.0, tj_init);
+        if mixed.f <= 1e-12 {
+            return State::new(0.0, 0.0, mixed.t0, mixed.tj0);
+        }
+        State::new(mixed.ca0, mixed.cb0, mixed.t0, mixed.tj0)
+    }
+
+    /// Ejecuta la carga bicomponente en el lote (transicionando a `Charging` si corresponde)
+    /// y devuelve el estado inicial mezclado resultante.
+    #[allow(clippy::too_many_arguments)]
+    pub fn charge_two_streams(
+        &mut self,
+        va: f64,
+        vb: f64,
+        ca_tank: f64,
+        cb_tank: f64,
+        ta0: f64,
+        tb0: f64,
+        tj_init: f64,
+    ) -> Result<State, InvalidBatchTransition> {
+        if self.phase != BatchPhase::Charging {
+            self.apply_op(BatchOp::Charge)?;
+        }
+        Ok(Self::mixed_initial_state(
+            va, vb, ca_tank, cb_tank, ta0, tb0, tj_init,
+        ))
+    }
+
     /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius
     #[inline]
     #[must_use]
@@ -553,4 +714,72 @@ pub fn conservation_residuals(model: &CstrModel, x: &State, u: &Inputs) -> (f64,
         energy_residual_reactor,
         energy_residual_jacket,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_stream_feed_mixes_and_dilutes_streams_accurately() {
+        let ref_feed = TwoStreamFeed::reference();
+        let ref_inputs = ref_feed.mix_into_inputs(0.005, 290.0);
+        assert_eq!(ref_inputs, ReactorParams::default_reference_inputs());
+
+        // Mezcla asimétrica: 3 partes A (4000 M, 320 K) + 1 parte B (2000 M, 280 K)
+        let asym = TwoStreamFeed::new(0.009, 0.003, 4000.0, 2000.0, 320.0, 280.0);
+        let u = asym.mix_into_inputs(0.004, 295.0);
+        assert!((u.f - 0.012).abs() < 1e-12);
+        assert!((u.ca0 - 3000.0).abs() < 1e-12);
+        assert!((u.cb0 - 500.0).abs() < 1e-12);
+        assert!((u.t0 - 310.0).abs() < 1e-12);
+
+        // Caudal total nulo: sin NaN ni división por cero
+        let zero = TwoStreamFeed::new(0.0, 0.0, 4000.0, 2000.0, 300.0, 310.0);
+        let u_zero = zero.mix_into_inputs(0.005, 290.0);
+        assert_eq!(u_zero.f, 0.0);
+        assert!(u_zero.ca0.is_finite() && u_zero.cb0.is_finite() && u_zero.t0.is_finite());
+    }
+
+    #[test]
+    fn batch_model_charges_initial_state_from_two_volumes() {
+        let mut batch = BatchModel::new(ReactorParams::saponification());
+        let state = batch
+            .charge_two_streams(0.6, 0.4, 2000.0, 1500.0, 310.0, 290.0, 295.0)
+            .expect("carga inicial válida desde Idle");
+        assert_eq!(batch.phase, BatchPhase::Charging);
+        assert!((state.ca - 1200.0).abs() < 1e-12);
+        assert!((state.cb - 600.0).abs() < 1e-12);
+        assert!((state.t - 302.0).abs() < 1e-12);
+        assert_eq!(state.tj, 295.0);
+
+        // Durante Reacting no se puede recargar
+        batch.apply_op(BatchOp::StartReaction).unwrap();
+        assert!(
+            batch
+                .charge_two_streams(0.5, 0.5, 2000.0, 2000.0, 300.0, 300.0, 295.0)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn saponification_and_van_heerden_presets_are_valid_and_consistent() {
+        let sap = ReactorParams::saponification();
+        assert!(sap.validate().is_ok());
+        assert_eq!(sap.factor_preexponencial_k0, 1.68e4);
+        assert_eq!(sap.energia_activacion_sobre_r, 5_773.0);
+        assert_eq!(sap.entalpia_reaccion, -54_000.0);
+
+        let sap_u = ReactorParams::saponification_feed().mix_into_inputs(0.005, 293.15);
+        assert!((sap_u.ca0 - 500.0).abs() < 1e-12);
+        assert!((sap_u.cb0 - 500.0).abs() < 1e-12);
+
+        let vh = ReactorParams::van_heerden_multiplicity();
+        assert!(vh.validate().is_ok());
+        let ss = find_steady_states(
+            &CstrModel::new(vh),
+            &ReactorParams::van_heerden_feed().mix_into_inputs(0.005, 290.0),
+        );
+        assert_eq!(ss.len(), 3);
+    }
 }
