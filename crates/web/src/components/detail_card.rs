@@ -37,6 +37,16 @@ pub struct DetailCardProps {
     #[prop_or(1.0)]
     pub zoom_state: f64,
 
+    // Caudales bicomponente Tubo A y Tubo B [m^3/s]
+    #[prop_or(0.005)]
+    pub flow_a: f64,
+    #[prop_or(0.005)]
+    pub flow_b: f64,
+    #[prop_or(2000.0)]
+    pub ca_tank: f64,
+    #[prop_or(2000.0)]
+    pub cb_tank: f64,
+
     #[prop_or_default]
     pub on_toggle_pid_mode: Callback<bool>,
     #[prop_or_default]
@@ -45,6 +55,8 @@ pub struct DetailCardProps {
     pub on_manual_valve_change: Callback<f64>,
     #[prop_or_default]
     pub on_params_change: Callback<(f64, f64, f64)>,
+    #[prop_or_default]
+    pub on_feed_change: Callback<(f64, f64)>,
     #[prop_or_default]
     pub on_toggle_closeup: Callback<()>,
     /// Operaciones de batch (cargar, reaccionar, vaciar) que emite el BatchPanel.
@@ -198,7 +210,20 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </div>
 
                     <div class="bg-[var(--chip)] p-2 rounded-lg border border-[var(--line)] flex flex-col">
-                        <span class="text-[var(--muted)] text-[10px]">{ "T_j chaqueta fria" }</span>
+                        <div class="flex justify-between items-center text-[10px]">
+                            <span class="text-[var(--muted)]">{ "T_j chaqueta fria" }</span>
+                            {
+                                if props.pid_auto {
+                                    html! {
+                                        <span class="text-[8.5px] px-1 py-0.2 rounded font-bold bg-sky-500/20 text-sky-400 border border-sky-500/30">
+                                            { "🤖 AUTO" }
+                                        </span>
+                                    }
+                                } else {
+                                    html! {}
+                                }
+                            }
+                        </div>
                         <span class="font-bold text-sm text-sky-400 mt-0.5">
                             {
                                 if let Some(tj) = props.tj {
@@ -263,10 +288,15 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 kp={props.kp}
                 ti={props.ti}
                 td={props.td}
+                flow_a={props.flow_a}
+                flow_b={props.flow_b}
+                ca_tank={props.ca_tank}
+                cb_tank={props.cb_tank}
                 on_toggle_mode={props.on_toggle_pid_mode.clone()}
                 on_setpoint_change={props.on_setpoint_change.clone()}
                 on_manual_valve_change={props.on_manual_valve_change.clone()}
                 on_params_change={props.on_params_change.clone()}
+                on_feed_change={props.on_feed_change.clone()}
             />
 
             <button

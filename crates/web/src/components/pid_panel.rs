@@ -1,10 +1,39 @@
-//! Panel del controlador PID.
+//! Panel del controlador PID e instrumentación de caudal bicomponente.
 
 use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 
-/// propiedades del componente PidPanel.
+/// Convierte caudal volumétrico de m³/s a L/s.
+#[inline]
+#[must_use]
+pub fn m3_s_to_l_s(flow_m3_s: f64) -> f64 {
+    flow_m3_s * 1000.0
+}
+
+/// Convierte caudal volumétrico de L/s a m³/s.
+#[inline]
+#[must_use]
+pub fn l_s_to_m3_s(flow_l_s: f64) -> f64 {
+    flow_l_s / 1000.0
+}
+
+/// Calcula las concentraciones diluidas efectivas a la entrada tras mezclarse los dos tubos de alimentación:
+/// C_A0 = F_A * C_A,tanque / (F_A + F_B)
+/// C_B0 = F_B * C_B,tanque / (F_A + F_B)
+#[must_use]
+pub fn diluted_concentrations(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64) -> (f64, f64) {
+    let f_total = fa.max(0.0) + fb.max(0.0);
+    if f_total <= 1e-12 {
+        (ca_tank, cb_tank)
+    } else {
+        let ca0 = (fa.max(0.0) * ca_tank) / f_total;
+        let cb0 = (fb.max(0.0) * cb_tank) / f_total;
+        (ca0, cb0)
+    }
+}
+
+/// Propiedades del componente PidPanel.
 #[derive(Properties, PartialEq, Clone)]
 pub struct PidPanelProps {
     #[prop_or(true)]
@@ -20,6 +49,16 @@ pub struct PidPanelProps {
     #[prop_or(0.0)]
     pub td: f64,
 
+    // Caudales bicomponente Tubo A y Tubo B [m^3/s]
+    #[prop_or(0.005)]
+    pub flow_a: f64,
+    #[prop_or(0.005)]
+    pub flow_b: f64,
+    #[prop_or(2000.0)]
+    pub ca_tank: f64,
+    #[prop_or(2000.0)]
+    pub cb_tank: f64,
+
     #[prop_or_default]
     pub on_toggle_mode: Callback<bool>,
     #[prop_or_default]
@@ -28,9 +67,11 @@ pub struct PidPanelProps {
     pub on_manual_valve_change: Callback<f64>,
     #[prop_or_default]
     pub on_params_change: Callback<(f64, f64, f64)>,
+    #[prop_or_default]
+    pub on_feed_change: Callback<(f64, f64)>,
 }
 
-/// Parametro del controlador PID que edita el usuario.
+/// Parámetro del controlador PID que edita el usuario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PidField {
     Kp,
@@ -38,10 +79,9 @@ enum PidField {
     Td,
 }
 
-/// Reemplaza un parametro en la terna (kp, ti, td) y devuelve "None" si el valor
-/// no es valido. Usa las mismas reglas que valida el backend (Sala::apply_command):
-/// `kp > 0`, `ti > 0`, `td >= 0` y todos finitos; asi no se envian comandos que
-/// el servidor rechazaria.
+/// Reemplaza un parámetro en la terna (kp, ti, td) y devuelve "None" si el valor
+/// no es válido. Usa las mismas reglas que valida el backend (Sala::apply_command):
+/// `kp > 0`, `ti > 0`, `td >= 0` y todos finitos.
 fn updated_params(
     current: (f64, f64, f64),
     field: PidField,
@@ -59,16 +99,22 @@ fn updated_params(
     }
 }
 
-/// Panel interactivo de PID
+/// Panel interactivo de PID y caudales de alimentación
 #[function_component(PidPanel)]
 pub fn pid_panel(props: &PidPanelProps) -> Html {
     let is_auto = props.auto;
+
+    let fa_ls = m3_s_to_l_s(props.flow_a);
+    let fb_ls = m3_s_to_l_s(props.flow_b);
+    let f_total_ls = fa_ls + fb_ls;
+    let (ca0, cb0) =
+        diluted_concentrations(props.flow_a, props.flow_b, props.ca_tank, props.cb_tank);
 
     html! {
         <div class="border-t border-[var(--line)] pt-3 mb-3 flex-1 select-none text-xs">
             <div class="flex items-center justify-between mb-2">
                 <span class="text-[10px] tracking-wider uppercase font-semibold text-[var(--muted)]">
-                    { "PID" }
+                    { "Control PID e Instrumentación" }
                 </span>
                 <button
                     onclick={
@@ -87,8 +133,8 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
             <div class="mb-2 bg-[var(--chip)] p-2 rounded-lg border border-[var(--line)]">
                 <div class="flex justify-between text-[11px] mb-1">
-                    <span class="font-medium text-[var(--muted)]">{ "T_sp:" }</span>
-                    <span class="font-bold text-[var(--ink)]">{ format!("{:.1} K", props.setpoint_k) }</span>
+                    <span class="font-medium text-[var(--muted)]">{ "T_sp Consigna:" }</span>
+                    <span class="font-bold text-[var(--ink)] font-mono">{ format!("{:.1} K", props.setpoint_k) }</span>
                 </div>
                 <input
                     type="range"
@@ -110,42 +156,126 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                 />
             </div>
 
-            {
-                if !is_auto {
-                    html! {
-                        <div class="mb-2 bg-amber-950/30 p-2 rounded-lg border border-amber-600/40">
-                            <div class="flex justify-between text-[11px] mb-1">
-                                <span class="font-medium text-amber-200">
-                                    { "Apertura Manual Válvula:" }
-                                </span>
-                                <span class="font-bold text-amber-300">
-                                    { format!("{:.1}%", props.manual_valve_pct) }
-                                </span>
-                            </div>
-                            <input
-                                type="range"
-                                min="0"
-                                max="100"
-                                step="1"
-                                value={format!("{:.1}", props.manual_valve_pct)}
-                                oninput={
-                                    let cb = props.on_manual_valve_change.clone();
-                                    move |e: InputEvent| {
-                                        let Some(target) = e.target() else { return };
-                                        let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                        if let Ok(val) = input.value().parse::<f64>() {
-                                            cb.emit(val);
-                                        }
-                                    }
+            <div class={if is_auto {
+                "mb-2 bg-sky-950/20 p-2 rounded-lg border border-sky-500/30 transition-all"
+            } else {
+                "mb-2 bg-amber-950/30 p-2 rounded-lg border border-amber-600/40 transition-all"
+            }}>
+                <div class="flex justify-between items-center text-[11px] mb-1">
+                    <div class="flex items-center gap-1.5">
+                        <span class={if is_auto { "font-medium text-sky-200" } else { "font-medium text-amber-200" }}>
+                            { "Apertura Válvula:" }
+                        </span>
+                        <span class={if is_auto {
+                            "px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40"
+                        } else {
+                            "px-1.5 py-0.2 rounded text-[9.5px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40"
+                        }}>
+                            { if is_auto { "🤖 AUTO (Calculado por PID)" } else { "MANUAL" } }
+                        </span>
+                    </div>
+                    <span class={if is_auto { "font-bold text-sky-300 font-mono" } else { "font-bold text-amber-300 font-mono" }}>
+                        { format!("{:.1}%", props.manual_valve_pct) }
+                    </span>
+                </div>
+                <input
+                    type="range"
+                    min="0"
+                    max="100"
+                    step="1"
+                    disabled={is_auto}
+                    value={format!("{:.1}", props.manual_valve_pct)}
+                    oninput={
+                        let cb = props.on_manual_valve_change.clone();
+                        move |e: InputEvent| {
+                            if !is_auto {
+                                let Some(target) = e.target() else { return };
+                                let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+                                if let Ok(val) = input.value().parse::<f64>() {
+                                    cb.emit(val);
                                 }
-                                class="w-full accent-amber-500 cursor-pointer"
-                            />
-                        </div>
+                            }
+                        }
                     }
-                } else {
-                    html! {}
-                }
-            }
+                    class={if is_auto {
+                        "w-full accent-sky-400 cursor-not-allowed opacity-80"
+                    } else {
+                        "w-full accent-amber-500 cursor-pointer"
+                    }}
+                />
+            </div>
+
+            <div class="mb-2 bg-[var(--chip)] p-2 rounded-lg border border-[var(--line)]">
+                <div class="flex justify-between items-center text-[10px] uppercase font-semibold text-[var(--muted)] mb-1.5">
+                    <span>{ "Alimentación (F_A / F_B)" }</span>
+                    <span class="font-mono text-[var(--ink)] font-bold">{ format!("Total: {:.1} L/s", f_total_ls) }</span>
+                </div>
+
+                <div class="mb-1.5">
+                    <div class="flex justify-between text-[10.5px] mb-0.5">
+                        <span class="font-medium text-emerald-400">{ "Tubo A (F_A):" }</span>
+                        <span class="font-bold text-[var(--ink)] font-mono">{ format!("{:.1} L/s", fa_ls) }</span>
+                    </div>
+                    <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        step="0.1"
+                        value={format!("{:.1}", fa_ls)}
+                        oninput={
+                            let cb = props.on_feed_change.clone();
+                            let current_fb = props.flow_b;
+                            move |e: InputEvent| {
+                                let Some(target) = e.target() else { return };
+                                let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+                                if let Ok(val_ls) = input.value().parse::<f64>() {
+                                    let val_m3 = l_s_to_m3_s(val_ls);
+                                    cb.emit((val_m3, current_fb));
+                                }
+                            }
+                        }
+                        class="w-full accent-emerald-500 cursor-pointer"
+                    />
+                </div>
+
+                <div class="mb-1.5">
+                    <div class="flex justify-between text-[10.5px] mb-0.5">
+                        <span class="font-medium text-indigo-400">{ "Tubo B (F_B):" }</span>
+                        <span class="font-bold text-[var(--ink)] font-mono">{ format!("{:.1} L/s", fb_ls) }</span>
+                    </div>
+                    <input
+                        type="range"
+                        min="0"
+                        max="20"
+                        step="0.1"
+                        value={format!("{:.1}", fb_ls)}
+                        oninput={
+                            let cb = props.on_feed_change.clone();
+                            let current_fa = props.flow_a;
+                            move |e: InputEvent| {
+                                let Some(target) = e.target() else { return };
+                                let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+                                if let Ok(val_ls) = input.value().parse::<f64>() {
+                                    let val_m3 = l_s_to_m3_s(val_ls);
+                                    cb.emit((current_fa, val_m3));
+                                }
+                            }
+                        }
+                        class="w-full accent-indigo-500 cursor-pointer"
+                    />
+                </div>
+
+                <div class="grid grid-cols-2 gap-1.5 text-[9.5px] pt-1.5 border-t border-[var(--line)]">
+                    <div class="flex flex-col">
+                        <span class="text-[var(--muted)]">{ "C_A0 diluido entrada:" }</span>
+                        <span class="font-bold text-emerald-400 font-mono">{ format!("{:.0} mol/m³", ca0) }</span>
+                    </div>
+                    <div class="flex flex-col">
+                        <span class="text-[var(--muted)]">{ "C_B0 diluido entrada:" }</span>
+                        <span class="font-bold text-indigo-400 font-mono">{ format!("{:.0} mol/m³", cb0) }</span>
+                    </div>
+                </div>
+            </div>
 
             <div class="grid grid-cols-3 gap-1.5">
                 <div class="bg-[var(--chip)] p-1.5 rounded-lg border border-[var(--line)]">
@@ -262,5 +392,37 @@ mod tests {
         assert_eq!(updated_params(BASE, PidField::Kp, f64::NAN), None);
         assert_eq!(updated_params(BASE, PidField::Ti, f64::INFINITY), None);
         assert_eq!(updated_params(BASE, PidField::Td, f64::NEG_INFINITY), None);
+    }
+
+    #[test]
+    fn test_flow_unit_conversions() {
+        assert!((m3_s_to_l_s(0.005) - 5.0).abs() < 1e-12);
+        assert!((l_s_to_m3_s(5.0) - 0.005).abs() < 1e-12);
+        assert!((m3_s_to_l_s(0.01) - 10.0).abs() < 1e-12);
+    }
+
+    #[test]
+    fn test_diluted_concentrations_equal_flows() {
+        // Con caudales iguales, la concentración de entrada se diluye a la mitad (1000 mol/m3)
+        let (ca0, cb0) = diluted_concentrations(0.005, 0.005, 2000.0, 2000.0);
+        assert!((ca0 - 1000.0).abs() < 1e-9);
+        assert!((cb0 - 1000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_diluted_concentrations_unequal_flows() {
+        // Fa = 0.003, Fb = 0.001 -> F_total = 0.004
+        // Ca0 = 0.003 * 2000 / 0.004 = 1500
+        // Cb0 = 0.001 * 2000 / 0.004 = 500
+        let (ca0, cb0) = diluted_concentrations(0.003, 0.001, 2000.0, 2000.0);
+        assert!((ca0 - 1500.0).abs() < 1e-9);
+        assert!((cb0 - 500.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_diluted_concentrations_zero_total_flow_safe() {
+        let (ca0, cb0) = diluted_concentrations(0.0, 0.0, 2000.0, 1500.0);
+        assert_eq!(ca0, 2000.0);
+        assert_eq!(cb0, 1500.0);
     }
 }
