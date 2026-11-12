@@ -457,22 +457,7 @@ export class ReactorScene {
     inner.add(jacketPart);
     g.userData.jacketMesh = jacketMesh;
 
-    // 5. Termopozo y Termómetro RTD con aguja de Setpoint T_sp (part: 'thermometer')
-    const thermo = new THREE.Group();
-    thermo.position.set(R * 0.88, H * 0.65, 0.18);
-    this._cyl(thermo, 0.036, 1.25, M.darkSteel, 0, 0, 0, 12);
-    const merc = this._cyl(thermo, 0.020, 0.85, M.mercury, 0, -0.1, 0, 12);
-    const spRing = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.012, 10, 20), M.spMarker);
-    spRing.rotation.x = Math.PI / 2;
-    spRing.position.y = 0.0;
-    thermo.add(spRing);
-
-    tagPart(thermo, 'thermometer');
-    inner.add(thermo);
-    g.userData.mercury = merc;
-    g.userData.spRing = spRing;
-
-    // 6. Válvula neumática de control PID en línea de refrigerante (part: 'valve')
+    // 5. Válvula neumática de control PID en línea de refrigerante (part: 'valve')
     const valveGrp = new THREE.Group();
     valveGrp.position.set(R * 1.22, H * 0.45, 0);
     this._cyl(valveGrp, 0.085, 0.18, M.valveBody, 0, 0, 0, 16).rotation.z = Math.PI / 2;
@@ -656,19 +641,6 @@ export class ReactorScene {
     inner.add(valveGrp);
     g.userData.valveStem = stem;
     g.userData.valveWheel = wheel;
-
-    // Termómetro de salida PFR con anillo de Setpoint (part: 'thermometer')
-    const thermo = new THREE.Group();
-    thermo.position.set(-R * 1.05, H * 0.35, 0.15);
-    this._cyl(thermo, 0.034, 1.15, M.darkSteel, 0, 0, 0, 12);
-    const merc = this._cyl(thermo, 0.019, 0.80, M.mercury, 0, -0.08, 0, 12);
-    const spRing = new THREE.Mesh(new THREE.TorusGeometry(0.05, 0.011, 10, 20), M.spMarker);
-    spRing.rotation.x = Math.PI / 2;
-    thermo.add(spRing);
-    tagPart(thermo, 'thermometer');
-    inner.add(thermo);
-    g.userData.mercury = merc;
-    g.userData.spRing = spRing;
 
     // Cañerías entrada superior (z = 0) y salida inferior (z = L) (part: 'feed')
     const feedPart = new THREE.Group();

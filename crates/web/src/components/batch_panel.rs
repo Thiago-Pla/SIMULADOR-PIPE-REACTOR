@@ -1,3 +1,5 @@
+//! Panel de fases operativas de reactores por lotes (Batch).
+
 use common::protocol::dto::{BatchOpDto, BatchPhaseDto};
 use yew::prelude::*;
 
@@ -32,44 +34,44 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
     };
 
     let hint_text = if is_idle {
-        "Reactor en espera. Clic en '1. Cargar' para ingresar reactivos."
+        "El reactor discontinuo se encuentra en reposo y vacío. Haga clic en '1. Cargar' para ingresar los reactivos y preparar el volumen de operación."
     } else if is_charging {
-        "Lote cargado con reactivo A. Clic en '2. Reaccionar' para iniciar cinética y lazo PID."
+        "El tanque está siendo llenado con reactivo A y catalizador. Al finalizar la carga, presione '2. Reaccionar' para activar la agitación y la cinética térmica."
     } else if is_reacting {
-        "Reacción exotérmica en curso. El lazo PID controla la camisa de refrigeración."
+        "Reacción exotérmica en curso. El lazo PID modula la apertura de la camisa de refrigeración para sostener la temperatura de consigna."
     } else if is_draining {
-        "Descargando producto B obtenido en el lote."
+        "Descarga por gravedad del producto B obtenido en el lote. Al vaciarse, la unidad retornará a estado inactivo."
     } else {
         ""
     };
 
     html! {
-        <div class="border-t border-[var(--line)] pt-3 mb-3.5">
-            <div class="flex items-center justify-between mb-1.5">
-                <span class="text-[10px] tracking-wider uppercase font-semibold text-[var(--muted)]">
-                    { "Fases del Lote (Batch)" }
+        <div class="border-t border-[var(--line)] pt-3 mb-3 flex flex-col gap-2">
+            <div class="flex items-center justify-between">
+                <span class="text-[10.5px] tracking-[0.14em] uppercase font-bold text-white">
+                    { "FASES DEL LOTE (BATCH)" }
                 </span>
-                <span class="text-[9.5px] font-mono text-sky-400">
+                <span class="text-[10.5px] font-bold text-sky-300 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30">
                     { match props.current_phase {
-                        Some(BatchPhaseDto::Idle) | None => "Reposo (Idle)",
-                        Some(BatchPhaseDto::Charging) => "Cargando",
-                        Some(BatchPhaseDto::Reacting) => "Reaccionando",
-                        Some(BatchPhaseDto::Draining) => "Vaciando",
+                        Some(BatchPhaseDto::Idle) | None => "REPOSO",
+                        Some(BatchPhaseDto::Charging) => "CARGANDO",
+                        Some(BatchPhaseDto::Reacting) => "REACCIONANDO",
+                        Some(BatchPhaseDto::Draining) => "DESCARGANDO",
                     } }
                 </span>
             </div>
 
-            <div class="grid grid-cols-3 gap-1.5 mb-2">
+            <div class="grid grid-cols-3 gap-2">
                 <button
                     onclick={on_charge}
                     class={classes!(
-                        "py-1.5", "px-2", "rounded-lg", "text-[10.5px]", "font-semibold", "border", "transition-all", "cursor-pointer",
+                        "py-2", "px-1.5", "rounded-xl", "text-[11px]", "font-bold", "border", "transition-all", "cursor-pointer", "shadow-sm",
                         if is_charging {
-                            "bg-sky-600 text-white border-sky-500 shadow-sm"
+                            "bg-sky-500 text-white border-sky-400 ring-2 ring-sky-300/40"
                         } else if is_idle {
-                            "bg-sky-500/20 text-sky-300 border-sky-500/50 hover:bg-sky-500/30"
+                            "bg-sky-500/20 text-white border-sky-500/40 hover:bg-sky-500/30"
                         } else {
-                            "bg-[var(--chip)] text-[var(--muted)] border-[var(--line)] hover:border-sky-500/50"
+                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/20"
                         }
                     )}
                 >
@@ -78,13 +80,13 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 <button
                     onclick={on_react}
                     class={classes!(
-                        "py-1.5", "px-2", "rounded-lg", "text-[10.5px]", "font-semibold", "border", "transition-all", "cursor-pointer",
+                        "py-2", "px-1.5", "rounded-xl", "text-[11px]", "font-bold", "border", "transition-all", "cursor-pointer", "shadow-sm",
                         if is_reacting {
-                            "bg-pink-600 text-white border-pink-500 shadow-sm"
+                            "bg-pink-500 text-white border-pink-400 ring-2 ring-pink-300/40"
                         } else if is_charging {
-                            "bg-pink-500/20 text-pink-300 border-pink-500/50 hover:bg-pink-500/30"
+                            "bg-pink-500/20 text-white border-pink-500/40 hover:bg-pink-500/30"
                         } else {
-                            "bg-[var(--chip)] text-[var(--muted)] border-[var(--line)] hover:border-pink-500/50"
+                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/20"
                         }
                     )}
                 >
@@ -93,11 +95,11 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 <button
                     onclick={on_drain}
                     class={classes!(
-                        "py-1.5", "px-2", "rounded-lg", "text-[10.5px]", "font-semibold", "border", "transition-all", "cursor-pointer",
+                        "py-2", "px-1.5", "rounded-xl", "text-[11px]", "font-bold", "border", "transition-all", "cursor-pointer", "shadow-sm",
                         if is_draining {
-                            "bg-indigo-600 text-white border-indigo-500 shadow-sm"
+                            "bg-indigo-500 text-white border-indigo-400 ring-2 ring-indigo-300/40"
                         } else {
-                            "bg-[var(--chip)] text-[var(--muted)] border-[var(--line)] hover:border-indigo-500/50"
+                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/20"
                         }
                     )}
                 >
@@ -105,9 +107,9 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 </button>
             </div>
 
-            <div class="text-[9px] text-[var(--muted)] italic leading-tight px-1">
+            <p class="scada-text-justify text-[10px] text-white leading-relaxed m-0 px-0.5">
                 { hint_text }
-            </div>
+            </p>
         </div>
     }
 }

@@ -1,5 +1,5 @@
-//! Vista de Lobby / Galería 3D para selección de reactor e ingreso a sala.
-//! Dueño: D (P0)
+//! Vista de Lobby / Galería 3D para selección de reactor e ingreso a sala (Local u Online).
+//! Dueño: D (P0 / P1)
 
 use common::protocol::dto::{ReactorType, Role};
 use wasm_bindgen::JsCast;
@@ -8,6 +8,25 @@ use yew::prelude::*;
 
 use crate::components::fiuba_medallion::FiubaMedallion;
 
+/// Modalidad de ingreso elegida por el usuario desde el Lobby.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LobbyEntryMode {
+    /// Simulación local en el navegador (WASM).
+    Local,
+    /// Crear una nueva sala multijugador en el servidor HTTP (`POST /api/rooms`).
+    CreateOnline,
+    /// Unirse a una sala existente mediante su código (`POST /api/rooms/{code}/join`).
+    JoinOnline(String),
+}
+
+/// Datos emitidos por `LobbyView` al iniciar o unirse a la simulación.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LobbyEnterRequest {
+    pub user_name: String,
+    pub role: Role,
+    pub mode: LobbyEntryMode,
+}
+
 #[derive(Properties, PartialEq)]
 pub struct LobbyViewProps {
     pub selected_reactor: ReactorType,
@@ -15,6 +34,17 @@ pub struct LobbyViewProps {
     pub on_select_reactor: Callback<ReactorType>,
     pub on_toggle_carousel_braked: Callback<bool>,
     pub on_enter_simulation: Callback<(String, Role)>,
+    #[prop_or_default]
+    pub on_enter_with_mode: Option<Callback<LobbyEnterRequest>>,
+    #[prop_or_default]
+    pub initial_room_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ConnectionTab {
+    Local,
+    CreateOnline,
+    JoinOnline,
 }
 
 struct ReactorCardInfo {
@@ -58,6 +88,24 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
     let user_name = use_state(|| "Operador 1".to_string());
     let role = use_state(|| Role::Student);
 
+    let initial_code = props.initial_room_code.clone().unwrap_or_default();
+    let has_initial_code = !initial_code.is_empty();
+
+    let tab = use_state(move || {
+        if has_initial_code {
+            ConnectionTab::JoinOnline
+        } else {
+            ConnectionTab::Local
+        }
+    });
+    let room_code = use_state(move || {
+        if initial_code.is_empty() {
+            "A1B2".to_string()
+        } else {
+            initial_code
+        }
+    });
+
     let on_input_user = {
         let user_name = user_name.clone();
         Callback::from(move |e: InputEvent| {
@@ -66,6 +114,18 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                 .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
             {
                 user_name.set(input.value());
+            }
+        })
+    };
+
+    let on_input_code = {
+        let room_code = room_code.clone();
+        Callback::from(move |e: InputEvent| {
+            if let Some(input) = e
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlInputElement>().ok())
+            {
+                room_code.set(input.value().to_uppercase());
             }
         })
     };
@@ -88,16 +148,47 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
 
     let on_enter = {
         let on_enter_sim = props.on_enter_simulation.clone();
+        let on_enter_with_mode = props.on_enter_with_mode.clone();
         let user_name = user_name.clone();
         let role = role.clone();
+        let tab = tab.clone();
+        let room_code = room_code.clone();
+
         Callback::from(move |_| {
             let name = if user_name.trim().is_empty() {
                 "Operador 1".to_string()
             } else {
-                (*user_name).clone()
+                user_name.trim().to_string()
             };
-            on_enter_sim.emit((name, *role));
+
+            if let Some(cb) = &on_enter_with_mode {
+                let mode = match *tab {
+                    ConnectionTab::Local => LobbyEntryMode::Local,
+                    ConnectionTab::CreateOnline => LobbyEntryMode::CreateOnline,
+                    ConnectionTab::JoinOnline => {
+                        let clean_code = if room_code.trim().is_empty() {
+                            "A1B2".to_string()
+                        } else {
+                            room_code.trim().to_uppercase()
+                        };
+                        LobbyEntryMode::JoinOnline(clean_code)
+                    }
+                };
+                cb.emit(LobbyEnterRequest {
+                    user_name: name,
+                    role: *role,
+                    mode,
+                });
+            } else {
+                on_enter_sim.emit((name, *role));
+            }
         })
+    };
+
+    let button_label = match *tab {
+        ConnectionTab::Local => "Iniciar Simulación Local",
+        ConnectionTab::CreateOnline => "Crear Sala Online",
+        ConnectionTab::JoinOnline => "Unirse a Sala Online",
     };
 
     html! {
@@ -187,9 +278,9 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                     }
                 </div>
 
-                // Barra de ingreso a la sala de simulación
+                // Barra de ingreso a la sala de simulación (Local / Crear Sala / Unirse con Código)
                 <div class="bg-[var(--panel)] border border-[var(--line)] rounded-xl p-2.5 shadow-lg flex flex-wrap items-center justify-between gap-3 text-xs">
-                    <div class="flex items-center gap-3">
+                    <div class="flex flex-wrap items-center gap-3">
                         <div class="flex items-center gap-1.5">
                             <span class="text-[var(--muted)] text-[11px]">{ "Operador:" }</span>
                             <input
@@ -210,13 +301,69 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                                 <option value="Docente" selected={*role == Role::Teacher}>{ "Docente" }</option>
                             </select>
                         </div>
+
+                        // Selector de Modo: Local | Crear Online | Unirse con Código
+                        <div class="flex items-center gap-1 bg-[var(--bg)] p-0.5 rounded-lg border border-[var(--line)]">
+                            <button
+                                type="button"
+                                onclick={let tab = tab.clone(); move |_| tab.set(ConnectionTab::Local)}
+                                class={if *tab == ConnectionTab::Local {
+                                    "px-2.5 py-1 rounded-md text-[10.5px] font-bold bg-sky-500 text-white transition-all cursor-pointer"
+                                } else {
+                                    "px-2.5 py-1 rounded-md text-[10.5px] font-medium text-[var(--muted)] hover:text-white transition-all cursor-pointer"
+                                }}
+                            >
+                                { "Simulación Local" }
+                            </button>
+                            <button
+                                type="button"
+                                onclick={let tab = tab.clone(); move |_| tab.set(ConnectionTab::CreateOnline)}
+                                class={if *tab == ConnectionTab::CreateOnline {
+                                    "px-2.5 py-1 rounded-md text-[10.5px] font-bold bg-emerald-500 text-white transition-all cursor-pointer"
+                                } else {
+                                    "px-2.5 py-1 rounded-md text-[10.5px] font-medium text-[var(--muted)] hover:text-white transition-all cursor-pointer"
+                                }}
+                            >
+                                { "Crear Sala Online" }
+                            </button>
+                            <button
+                                type="button"
+                                onclick={let tab = tab.clone(); move |_| tab.set(ConnectionTab::JoinOnline)}
+                                class={if *tab == ConnectionTab::JoinOnline {
+                                    "px-2.5 py-1 rounded-md text-[10.5px] font-bold bg-indigo-500 text-white transition-all cursor-pointer"
+                                } else {
+                                    "px-2.5 py-1 rounded-md text-[10.5px] font-medium text-[var(--muted)] hover:text-white transition-all cursor-pointer"
+                                }}
+                            >
+                                { "Unirse con Código" }
+                            </button>
+                        </div>
+
+                        {
+                            if *tab == ConnectionTab::JoinOnline {
+                                html! {
+                                    <div class="flex items-center gap-1.5">
+                                        <span class="text-[var(--muted)] text-[11px]">{ "Sala:" }</span>
+                                        <input
+                                            type="text"
+                                            placeholder="Ej: RX-4829"
+                                            value={(*room_code).clone()}
+                                            oninput={on_input_code}
+                                            class="bg-[var(--chip)] border border-indigo-500/50 rounded-lg px-2 py-1 text-xs text-sky-300 font-mono font-bold w-24 uppercase focus:outline-none focus:border-sky-400"
+                                        />
+                                    </div>
+                                }
+                            } else {
+                                html! {}
+                            }
+                        }
                     </div>
 
                     <button
                         onclick={on_enter}
                         class="px-5 py-2 rounded-lg bg-sky-500 text-white font-semibold text-xs tracking-wide shadow-md hover:bg-sky-400 active:scale-95 transition-all flex items-center gap-1.5 cursor-pointer"
                     >
-                        <span>{ "Iniciar Simulación en Vivo" }</span>
+                        <span>{ button_label }</span>
                         <span>{ "→" }</span>
                     </button>
                 </div>

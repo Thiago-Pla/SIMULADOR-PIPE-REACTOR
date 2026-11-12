@@ -1,14 +1,14 @@
 use std::fmt::Write as _;
 use yew::prelude::*;
 
-pub const CHART_WIDTH: f64 = 600.0;
-pub const CHART_HEIGHT: f64 = 110.0;
-pub const PAD_TOP: f64 = 18.0;
-pub const PAD_RIGHT: f64 = 20.0;
-pub const PAD_BOTTOM: f64 = 20.0;
-pub const PAD_LEFT: f64 = 42.0;
-pub const PLOT_W: f64 = CHART_WIDTH - PAD_LEFT - PAD_RIGHT; // 538.0
-pub const PLOT_H: f64 = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM; // 72.0
+pub const CHART_WIDTH: f64 = 1200.0;
+pub const CHART_HEIGHT: f64 = 135.0;
+pub const PAD_TOP: f64 = 20.0;
+pub const PAD_RIGHT: f64 = 28.0;
+pub const PAD_BOTTOM: f64 = 24.0;
+pub const PAD_LEFT: f64 = 52.0;
+pub const PLOT_W: f64 = CHART_WIDTH - PAD_LEFT - PAD_RIGHT;
+pub const PLOT_H: f64 = CHART_HEIGHT - PAD_TOP - PAD_BOTTOM;
 
 pub const DEFAULT_T_MIN: f64 = 290.0;
 pub const DEFAULT_T_MAX: f64 = 365.0;
@@ -152,17 +152,17 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
     let is_scale_expanded = t_max_scale > DEFAULT_T_MAX + 5.0;
 
     html! {
-        <div class="bg-[var(--chip)] border border-[var(--line)] rounded-lg p-2 mx-2.5 mb-2 select-none">
-            <div class="flex items-center justify-between text-xs mb-1.5 px-1">
-                <div class="flex items-center gap-2">
-                    <span class="font-semibold text-[var(--ink)]">
+        <div class="opsmaster-card rounded-2xl p-3 mx-2 mb-2 select-none flex flex-col">
+            <div class="flex items-center justify-between text-xs mb-2 px-1">
+                <div class="flex items-center gap-2.5">
+                    <span class="font-extrabold text-[12px] text-white tracking-wide">
                         { format!("Perfil Axial PFR (20 Celdas) · Hot Spot en z = {:.2} L", z_hot_spot) }
                     </span>
                     {
                         if is_scale_expanded {
                             html! {
-                                <span class="text-[9.5px] px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-medium">
-                                    { format!("Escala auto-adaptada (hasta {:.0} K)", t_max_scale) }
+                                <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold tabular-nums">
+                                    { format!("Escala adaptada: {:.0} K", t_max_scale) }
                                 </span>
                             }
                         } else {
@@ -170,185 +170,180 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         }
                     }
                 </div>
-                <div class="flex gap-3 text-[10.5px]">
-                    <span class="text-rose-400 font-semibold flex items-center gap-1">
-                        <span class="inline-block w-2 h-2 rounded-full bg-rose-500" />
+                <div class="flex gap-4 text-[11.5px] tabular-nums">
+                    <span class="text-rose-400 font-extrabold flex items-center gap-1.5">
+                        <span class="inline-block w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                         { format!("T(z) Pico: {:.1} K", max_t) }
                     </span>
-                    <span class="text-pink-400 font-medium">
+                    <span class="text-white font-extrabold">
                         { format!("C_A(Salida): {:.3} M", ca_out_molar) }
                     </span>
                 </div>
             </div>
 
-            <svg viewBox={format!("0 0 {CHART_WIDTH} {CHART_HEIGHT}")} class="w-full h-24 overflow-visible">
-                <defs>
-                    <linearGradient id="pfr-temp-grad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.28" />
-                        <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.02" />
-                    </linearGradient>
-                </defs>
+            <div class="w-full">
+                <svg
+                    viewBox={format!("0 0 {CHART_WIDTH} {CHART_HEIGHT}")}
+                    preserveAspectRatio="none"
+                    class="w-full h-32 block overflow-visible"
+                >
+                    <defs>
+                        <linearGradient id="pfr-temp-grad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.32" />
+                            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.03" />
+                        </linearGradient>
+                    </defs>
 
-                // Fondo y marco del cuadrante
-                <rect
-                    x={format!("{:.1}", PAD_LEFT)}
-                    y={format!("{:.1}", PAD_TOP)}
-                    width={format!("{:.1}", PLOT_W)}
-                    height={format!("{:.1}", PLOT_H)}
-                    fill="#0b0f19"
-                    fill-opacity="0.45"
-                    stroke="#2b3140"
-                    stroke-width="1.0"
-                    rx="3"
-                />
+                    <rect
+                        x={format!("{:.1}", PAD_LEFT)}
+                        y={format!("{:.1}", PAD_TOP)}
+                        width={format!("{:.1}", PLOT_W)}
+                        height={format!("{:.1}", PLOT_H)}
+                        fill="#0b0f19"
+                        fill-opacity="0.65"
+                        stroke="rgba(255,255,255,0.20)"
+                        stroke-width="1.2"
+                        rx="4"
+                    />
 
-                // Línea de referencia media (grid Y)
-                <line
-                    x1={format!("{:.1}", PAD_LEFT)}
-                    y1={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
-                    x2={format!("{:.1}", PAD_LEFT + PLOT_W)}
-                    y2={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
-                    stroke="#2b3140"
-                    stroke-dasharray="3 3"
-                    stroke-width="1.0"
-                />
+                    <line
+                        x1={format!("{:.1}", PAD_LEFT)}
+                        y1={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
+                        x2={format!("{:.1}", PAD_LEFT + PLOT_W)}
+                        y2={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
+                        stroke="rgba(255,255,255,0.16)"
+                        stroke-dasharray="4 4"
+                        stroke-width="1.0"
+                    />
 
-                // Etiquetas del eje Y (Temperatura)
-                <text
-                    x={format!("{:.1}", PAD_LEFT - 5.0)}
-                    y={format!("{:.1}", PAD_TOP + 5.0)}
-                    text-anchor="end"
-                    fill="#64748b"
-                    font-size="8.5"
-                    font-family="monospace"
-                >
-                    { format!("{:.0} K", t_max_scale) }
-                </text>
-                <text
-                    x={format!("{:.1}", PAD_LEFT - 5.0)}
-                    y={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale) + 3.0)}
-                    text-anchor="end"
-                    fill="#64748b"
-                    font-size="8.5"
-                    font-family="monospace"
-                >
-                    { format!("{:.0} K", t_mid_scale) }
-                </text>
-                <text
-                    x={format!("{:.1}", PAD_LEFT - 5.0)}
-                    y={format!("{:.1}", PAD_TOP + PLOT_H - 1.0)}
-                    text-anchor="end"
-                    fill="#64748b"
-                    font-size="8.5"
-                    font-family="monospace"
-                >
-                    { format!("{:.0} K", t_min_scale) }
-                </text>
+                    <text
+                        x={format!("{:.1}", PAD_LEFT - 8.0)}
+                        y={format!("{:.1}", PAD_TOP + 6.0)}
+                        text-anchor="end"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="700"
+                    >
+                        { format!("{:.0} K", t_max_scale) }
+                    </text>
+                    <text
+                        x={format!("{:.1}", PAD_LEFT - 8.0)}
+                        y={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale) + 4.0)}
+                        text-anchor="end"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="700"
+                    >
+                        { format!("{:.0} K", t_mid_scale) }
+                    </text>
+                    <text
+                        x={format!("{:.1}", PAD_LEFT - 8.0)}
+                        y={format!("{:.1}", PAD_TOP + PLOT_H)}
+                        text-anchor="end"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="700"
+                    >
+                        { format!("{:.0} K", t_min_scale) }
+                    </text>
 
-                // Etiquetas del eje X (Longitud axial z)
-                <text
-                    x={format!("{:.1}", PAD_LEFT)}
-                    y={format!("{:.1}", PAD_TOP + PLOT_H + 13.0)}
-                    text-anchor="start"
-                    fill="#64748b"
-                    font-size="8.5"
-                    font-family="monospace"
-                >
-                    { "z = 0 (Entrada)" }
-                </text>
-                <text
-                    x={format!("{:.1}", PAD_LEFT + PLOT_W / 2.0)}
-                    y={format!("{:.1}", PAD_TOP + PLOT_H + 13.0)}
-                    text-anchor="middle"
-                    fill="#64748b"
-                    font-size="8.5"
-                    font-family="monospace"
-                >
-                    { "z = 0.5 L" }
-                </text>
-                <text
-                    x={format!("{:.1}", PAD_LEFT + PLOT_W)}
-                    y={format!("{:.1}", PAD_TOP + PLOT_H + 13.0)}
-                    text-anchor="end"
-                    fill="#64748b"
-                    font-size="8.5"
-                    font-family="monospace"
-                >
-                    { "z = 1.0 L (Salida)" }
-                </text>
+                    <text
+                        x={format!("{:.1}", PAD_LEFT)}
+                        y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
+                        text-anchor="start"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="700"
+                    >
+                        { "z = 0.0 L (Entrada)" }
+                    </text>
+                    <text
+                        x={format!("{:.1}", PAD_LEFT + PLOT_W / 2.0)}
+                        y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
+                        text-anchor="middle"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="700"
+                    >
+                        { "z = 0.5 L (Centro)" }
+                    </text>
+                    <text
+                        x={format!("{:.1}", PAD_LEFT + PLOT_W)}
+                        y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
+                        text-anchor="end"
+                        fill="#ffffff"
+                        font-size="11.5"
+                        font-weight="700"
+                    >
+                        { "z = 1.0 L (Salida)" }
+                    </text>
 
-                // Área sombreada bajo la curva térmica
-                {
-                    if !axial_t.is_empty() {
-                        let area_path = format!(
-                            "{} L {:.2} {:.2} L {:.2} {:.2} Z",
-                            path_t,
-                            PAD_LEFT + PLOT_W,
-                            PAD_TOP + PLOT_H,
-                            PAD_LEFT,
-                            PAD_TOP + PLOT_H
-                        );
-                        html! {
-                            <path d={area_path} fill="url(#pfr-temp-grad)" />
+                    {
+                        if !axial_t.is_empty() {
+                            let area_path = format!(
+                                "{} L {:.2} {:.2} L {:.2} {:.2} Z",
+                                path_t,
+                                PAD_LEFT + PLOT_W,
+                                PAD_TOP + PLOT_H,
+                                PAD_LEFT,
+                                PAD_TOP + PLOT_H
+                            );
+                            html! {
+                                <path d={area_path} fill="url(#pfr-temp-grad)" />
+                            }
+                        } else {
+                            html! {}
                         }
-                    } else {
-                        html! {}
                     }
-                }
 
-                // Trazado de la curva de temperatura
-                <path d={path_t} fill="none" stroke="#f59e0b" stroke-width="2.0" />
+                    <path d={path_t} fill="none" stroke="#f59e0b" stroke-width="2.6" />
 
-                // Línea vertical proyectada desde el Hot Spot hacia el eje axial
-                <line
-                    x1={format!("{:.2}", hot_x)}
-                    y1={format!("{:.2}", hot_y_pt)}
-                    x2={format!("{:.2}", hot_x)}
-                    y2={format!("{:.2}", PAD_TOP + PLOT_H)}
-                    stroke="#f43f5e"
-                    stroke-dasharray="2 2"
-                    stroke-width="1.2"
-                    opacity="0.7"
-                />
+                    <line
+                        x1={format!("{:.2}", hot_x)}
+                        y1={format!("{:.2}", hot_y_pt)}
+                        x2={format!("{:.2}", hot_x)}
+                        y2={format!("{:.2}", PAD_TOP + PLOT_H)}
+                        stroke="#f43f5e"
+                        stroke-dasharray="3 3"
+                        stroke-width="1.5"
+                        opacity="0.85"
+                    />
 
-                // Círculos de cada celda axial
-                { for axial_t.iter().enumerate().map(|(i, &t)| {
-                    let is_hot = i == hot_spot_idx;
-                    html! {
-                        <circle
-                            key={i}
-                            cx={format!("{:.2}", get_x(i, n))}
-                            cy={format!("{:.2}", get_y_t(t, t_min_scale, t_max_scale))}
-                            r={if is_hot { "4.5" } else { "2" }}
-                            fill={if is_hot { "#f43f5e" } else { "#f59e0b" }}
-                            stroke={if is_hot { "#ffffff" } else { "none" }}
-                            stroke-width="1.5"
-                        />
-                    }
-                }) }
+                    { for axial_t.iter().enumerate().map(|(i, &t)| {
+                        let is_hot = i == hot_spot_idx;
+                        html! {
+                            <circle
+                                key={i}
+                                cx={format!("{:.2}", get_x(i, n))}
+                                cy={format!("{:.2}", get_y_t(t, t_min_scale, t_max_scale))}
+                                r={if is_hot { "5.5" } else { "2.8" }}
+                                fill={if is_hot { "#f43f5e" } else { "#f59e0b" }}
+                                stroke={if is_hot { "#ffffff" } else { "none" }}
+                                stroke-width="1.8"
+                            />
+                        }
+                    }) }
 
-                // Halo resplandeciente en el Hot Spot
-                <circle
-                    cx={format!("{:.2}", hot_x)}
-                    cy={format!("{:.2}", hot_y_pt)}
-                    r="8.0"
-                    fill="#f43f5e"
-                    fill-opacity="0.25"
-                />
+                    <circle
+                        cx={format!("{:.2}", hot_x)}
+                        cy={format!("{:.2}", hot_y_pt)}
+                        r="10.0"
+                        fill="#f43f5e"
+                        fill-opacity="0.28"
+                    />
 
-                // Etiqueta del Hot Spot (garantizada dentro del cuadrante)
-                <text
-                    x={format!("{:.2}", hot_label_x)}
-                    y={format!("{:.2}", hot_label_y)}
-                    text-anchor={text_anchor}
-                    fill="#f43f5e"
-                    font-size="9.5"
-                    font-weight="700"
-                    font-family="system-ui, -apple-system, sans-serif"
-                >
-                    { format!("HOT SPOT ({:.1} K)", max_t) }
-                </text>
-            </svg>
+                    <text
+                        x={format!("{:.2}", hot_label_x)}
+                        y={format!("{:.2}", hot_label_y)}
+                        text-anchor={text_anchor}
+                        fill="#ffffff"
+                        font-size="12"
+                        font-weight="800"
+                    >
+                        { format!("HOT SPOT ({:.1} K)", max_t) }
+                    </text>
+                </svg>
+            </div>
         </div>
     }
 }

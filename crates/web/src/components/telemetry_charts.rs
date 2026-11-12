@@ -4,20 +4,20 @@ use common::protocol::dto::TelemetrySample;
 use std::fmt::Write as _;
 use yew::prelude::*;
 
-const WIDTH: f64 = 800.0;
-const HEIGHT: f64 = 125.0;
-const PADDING_TOP: f64 = 10.0;
-const PADDING_RIGHT: f64 = 15.0;
-const PADDING_BOTTOM: f64 = 18.0;
-const PADDING_LEFT: f64 = 40.0;
-const PLOT_W: f64 = WIDTH - PADDING_LEFT - PADDING_RIGHT; // 745.0
-const PLOT_H: f64 = HEIGHT - PADDING_TOP - PADDING_BOTTOM; // 97.0
+pub const WIDTH: f64 = 800.0;
+pub const HEIGHT: f64 = 125.0;
+pub const PADDING_TOP: f64 = 10.0;
+pub const PADDING_RIGHT: f64 = 15.0;
+pub const PADDING_BOTTOM: f64 = 18.0;
+pub const PADDING_LEFT: f64 = 40.0;
+pub const PLOT_W: f64 = WIDTH - PADDING_LEFT - PADDING_RIGHT; // 745.0
+pub const PLOT_H: f64 = HEIGHT - PADDING_TOP - PADDING_BOTTOM; // 97.0
 
-const MIN_TEMP: f64 = 280.0;
-const MAX_TEMP: f64 = 365.0;
+pub const MIN_TEMP: f64 = 280.0;
+pub const MAX_TEMP: f64 = 365.0;
 
-const MIN_CONC: f64 = 0.0;
-const MAX_CONC: f64 = 1.2;
+pub const MIN_CONC: f64 = 0.0;
+pub const MAX_CONC: f64 = 1.2;
 
 /// Mapea linealmente una coordenada temporal `t` al eje X del SVG.
 #[inline]
@@ -78,7 +78,7 @@ where
 
 /// Helper para normalizar concentraciones a mol/L si vienen en mol/m³ del motor.
 #[inline]
-fn normalize_conc(val: f64) -> f64 {
+pub fn normalize_conc(val: f64) -> f64 {
     if val > 10.0 { val / 1000.0 } else { val }
 }
 
@@ -94,8 +94,8 @@ pub struct TelemetryChartsProps {
 pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
     if props.history.is_empty() {
         return html! {
-            <div class="h-44 flex items-center justify-center text-xs text-[var(--muted)] border-t border-[var(--line)]">
-                { "Recopilando telemetría en tiempo real (5 Hz)..." }
+            <div class="h-44 flex items-center justify-center text-xs text-white font-semibold border-t border-[var(--line)]">
+                <span class="animate-pulse">{ "Recopilando telemetría en tiempo real (5 Hz)..." }</span>
             </div>
         };
     }
@@ -115,7 +115,6 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
     let max_t = window_samples[window_samples.len() - 1].sim_time_s;
     let time_span = (max_t - min_t).max(1.0);
 
-    // Trazados Pista 1: Temperatura
     let path_tj = generate_svg_path(window_samples, min_t, time_span, |s| get_y_temp(s.tj));
     let path_tsp = generate_svg_path(window_samples, min_t, time_span, |s| get_y_temp(s.pid_sp));
     let path_tmed = generate_svg_path(window_samples, min_t, time_span, |s| {
@@ -123,7 +122,6 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
     });
     let path_treal = generate_svg_path(window_samples, min_t, time_span, |s| get_y_temp(s.t_real));
 
-    // Trazados Pista 2: Concentración
     let path_ca = generate_svg_path(window_samples, min_t, time_span, |s| {
         get_y_conc(normalize_conc(s.ca))
     });
@@ -131,87 +129,130 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
         get_y_conc(normalize_conc(s.cb))
     });
 
-    // Trazados Pista 3: Válvula PID
     let path_valve = generate_svg_path(window_samples, min_t, time_span, |s| {
         get_y_valve(s.valve_cmd_pct)
     });
 
     let current_ref = props.current.as_ref();
+    let t_real_val = current_ref.map_or(330.0, |s| s.t_real);
+    let t_c_val = t_real_val - 273.15;
+    let ca_val = current_ref.map_or(0.25, |s| normalize_conc(s.ca));
+    let cb_val = current_ref.map_or(0.75, |s| normalize_conc(s.cb));
+    let valve_val = current_ref.map_or(45.0, |s| s.valve_cmd_pct);
+    let sp_val = current_ref.map_or(330.0, |s| s.pid_sp);
 
     html! {
-        <div class="w-full bg-[var(--panel)] p-2.5 flex flex-col gap-1.5 select-none text-xs">
-            <div class="flex items-center justify-between text-[11px] font-semibold px-1">
-                <span class="text-[var(--ink)] tracking-wider uppercase">
-                    { "Telemetría en Vivo (5 Hz)" }
-                </span>
-                <div class="flex items-center gap-3 text-[10.5px] text-[var(--muted)]">
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-0.5 bg-[#10b981] inline-block" />
-                        { format!("T_real ({:.1} K)", current_ref.map_or(0.0, |s| s.t_real)) }
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-0.5 bg-[#f59e0b] border-t border-dashed inline-block" />
-                        { format!("SP ({:.1} K)", current_ref.map_or(0.0, |s| s.pid_sp)) }
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-0.5 bg-[#38bdf8] inline-block" />
-                        { format!("T_j ({:.1} K)", current_ref.map_or(0.0, |s| s.tj)) }
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-0.5 bg-[#ec4899] inline-block" />
-                        { format!("C_A ({:.2} M)", current_ref.map_or(0.0, |s| normalize_conc(s.ca))) }
-                    </span>
-                    <span class="flex items-center gap-1.5">
-                        <span class="w-2.5 h-0.5 bg-[#a855f7] inline-block" />
-                        { format!("Válvula ({:.1}%)", current_ref.map_or(0.0, |s| s.valve_cmd_pct)) }
-                    </span>
-                </div>
-            </div>
-
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-2">
-                <div class="bg-[var(--chip)] border border-[var(--line)] rounded-lg p-1.5">
-                    <div class="text-[9.5px] font-medium text-[var(--muted)] px-1 mb-0.5 flex justify-between">
-                        <span>{ "Pista 1: Temperatura (K)" }</span>
-                        <span>{ "280 - 365 K" }</span>
+        <div class="w-full p-2 select-none text-xs">
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-3">
+                <div class="opsmaster-card rounded-2xl p-3 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[10.5px] tracking-[0.14em] uppercase font-bold text-white mb-2">
+                        <span>{ "EVOLUCIÓN TÉRMICA" }</span>
+                        <span class="text-amber-300 font-extrabold tabular-nums">{ format!("SP: {:.1} K", sp_val) }</span>
                     </div>
-                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible" style="height: 75px; min-height: 75px;">
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(300.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(300.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(325.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(325.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(350.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(350.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
 
-                        <path d={path_tj} fill="none" stroke="#38bdf8" stroke-width="1.6" opacity="0.85" />
-                        <path d={path_tsp} fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 3" />
-                        <path d={path_tmed} fill="none" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="2 2" />
-                        <path d={path_treal} fill="none" stroke="#10b981" stroke-width="2.2" />
-                    </svg>
+                    <div class="flex items-center gap-3 my-1">
+                        <div class="relative w-20 h-20 rounded-full border-2 border-emerald-400/60 flex flex-col items-center justify-center bg-[var(--bg)] shadow-[0_0_20px_rgba(16,185,129,0.2)] flex-shrink-0">
+                            <span class="text-lg font-black text-white tabular-nums leading-none tracking-tight">
+                                { format!("{:.1}", t_real_val) }
+                            </span>
+                            <span class="text-[9px] text-emerald-400 font-extrabold tracking-wider mt-0.5">{ "K" }</span>
+                            <span class="text-[9.5px] text-white font-bold tabular-nums">{ format!("{:.1} °C", t_c_val) }</span>
+                        </div>
+
+                        <div class="flex-1 overflow-hidden">
+                            <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-18 overflow-visible">
+                                <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(300.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(300.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+                                <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(325.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(325.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+                                <line x1={PADDING_LEFT.to_string()} y1={get_y_temp(350.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_temp(350.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+
+                                <path d={path_tj} fill="none" stroke="#38bdf8" stroke-width="1.8" opacity="0.9" />
+                                <path d={path_tsp} fill="none" stroke="#f59e0b" stroke-width="2.0" stroke-dasharray="4 3" />
+                                <path d={path_tmed} fill="none" stroke="#ffffff" stroke-width="1.3" stroke-dasharray="2 2" opacity="0.7" />
+                                <path d={path_treal} fill="none" stroke="#10b981" stroke-width="2.6" />
+                            </svg>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[10.5px] font-bold text-white pt-1.5 border-t border-[var(--line)] tabular-nums">
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-emerald-400" />
+                            { format!("T_real: {:.1} K", t_real_val) }
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-sky-400" />
+                            { format!("T_j: {:.1} K", current_ref.map_or(295.0, |s| s.tj)) }
+                        </span>
+                    </div>
                 </div>
 
-                <div class="bg-[var(--chip)] border border-[var(--line)] rounded-lg p-1.5">
-                    <div class="text-[9.5px] font-medium text-[var(--muted)] px-1 mb-0.5 flex justify-between">
-                        <span>{ "Pista 2: Especies C_A & C_B" }</span>
-                        <span>{ "0 - 1.2 mol/L" }</span>
+                <div class="opsmaster-card rounded-2xl p-3 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[10.5px] tracking-[0.14em] uppercase font-bold text-white mb-2">
+                        <span>{ "ESTABILIDAD DE ESPECIES" }</span>
+                        <span class="px-2.5 py-0.5 rounded-full bg-pink-500/20 text-white border border-pink-400/50 font-extrabold text-[10px] tabular-nums">
+                            { format!("C_A: {:.2} M", ca_val) }
+                        </span>
                     </div>
-                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible" style="height: 75px; min-height: 75px;">
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(0.5).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(0.5).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(1.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(1.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
 
-                        <path d={path_ca} fill="none" stroke="#ec4899" stroke-width="2.0" />
-                        <path d={path_cb} fill="none" stroke="#06b6d4" stroke-width="1.8" stroke-dasharray="3 2" />
-                    </svg>
+                    <div class="my-1">
+                        <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible">
+                            <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(0.5).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(0.5).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+                            <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(1.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(1.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+
+                            <path d={path_ca} fill="none" stroke="#ec4899" stroke-width="2.4" />
+                            <path d={path_cb} fill="none" stroke="#06b6d4" stroke-width="2.0" stroke-dasharray="4 2" />
+                        </svg>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[10.5px] font-bold text-white pt-1.5 border-t border-[var(--line)] tabular-nums">
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-pink-500" />
+                            { format!("C_A: {:.3} M", ca_val) }
+                        </span>
+                        <span class="flex items-center gap-1.5">
+                            <span class="w-2 h-2 rounded-full bg-cyan-400" />
+                            { format!("C_B: {:.3} M", cb_val) }
+                        </span>
+                    </div>
                 </div>
 
-                <div class="bg-[var(--chip)] border border-[var(--line)] rounded-lg p-1.5">
-                    <div class="text-[9.5px] font-medium text-[var(--muted)] px-1 mb-0.5 flex justify-between">
-                        <span>{ "Pista 3: Apertura Válvula PID" }</span>
-                        <span>{ "0 - 100%" }</span>
+                <div class="opsmaster-card rounded-2xl p-3 flex flex-col justify-between">
+                    <div class="flex items-center justify-between text-[10.5px] tracking-[0.14em] uppercase font-bold text-white mb-2">
+                        <span>{ "CONTROL VÁLVULA PID" }</span>
+                        <span class="w-2.5 h-2.5 rounded-full bg-purple-400 animate-pulse" />
                     </div>
-                    <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-20 overflow-visible" style="height: 75px; min-height: 75px;">
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(25.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(25.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(50.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(50.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
-                        <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(75.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(75.0).to_string()} stroke="#2b3140" stroke-dasharray="3 3" />
 
-                        <path d={path_valve} fill="none" stroke="#a855f7" stroke-width="2.0" />
-                    </svg>
+                    <div class="flex items-center gap-4 my-1">
+                        <div class="flex flex-col justify-center flex-shrink-0">
+                            <span class="text-3xl font-black text-white tabular-nums leading-none tracking-tight">
+                                { format!("{:.0}%", valve_val) }
+                            </span>
+                            <span class="text-[10px] text-purple-300 font-bold tracking-wider uppercase mt-1">
+                                { "Apertura" }
+                            </span>
+                            <span class="text-[9.5px] text-white font-medium mt-0.5">
+                                { "Lazo en vivo" }
+                            </span>
+                        </div>
+
+                        <div class="flex-1 overflow-hidden">
+                            <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-18 overflow-visible">
+                                <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(25.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(25.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+                                <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(50.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(50.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+                                <line x1={PADDING_LEFT.to_string()} y1={get_y_valve(75.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_valve(75.0).to_string()} stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />
+
+                                <path d={path_valve} fill="none" stroke="#a855f7" stroke-width="2.4" />
+                            </svg>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center justify-between text-[10.5px] font-bold text-white pt-1.5 border-t border-[var(--line)] tabular-nums">
+                        <span class="text-purple-300 font-extrabold">
+                            { format!("Comando: {:.1}%", valve_val) }
+                        </span>
+                        <span class="text-[10px] text-white font-semibold">
+                            { "0 - 100% Escala" }
+                        </span>
+                    </div>
                 </div>
             </div>
         </div>
