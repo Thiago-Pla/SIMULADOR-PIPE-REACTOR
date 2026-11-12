@@ -620,12 +620,22 @@ impl Sala {
     }
     /// vuelve atras al reactor y el buffer de telemetria a un tiempo anterior
     pub fn rewind_to(&mut self, target_sim_time_s: f64) -> f64 {
+        self.rewind_to_by(None, target_sim_time_s)
+    }
+
+    /// Rebobina la sala registrando en el historial quien lo hizo
+    pub fn rewind_to_by(&mut self, user_name: Option<&str>, target_sim_time_s: f64) -> f64 {
         let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
         self.log.rewind_to(restored_t);
         self.rewound_to_sim_time_s = Some(restored_t);
+        let role_override = if user_name.is_none() {
+            Some(Role::Teacher)
+        } else {
+            None
+        };
         self.push_event(
-            None,
-            Some(Role::Teacher),
+            user_name,
+            role_override,
             format!("rebobinó la simulación a t = {:.1} s", restored_t),
         );
         restored_t
@@ -793,7 +803,7 @@ impl Sala {
                         target_sim_time_s
                     ));
                 }
-                self.rewind_to(target_sim_time_s);
+                self.rewind_to_by(user_name, target_sim_time_s);
                 self.update_user_last_control(user_name, "Rewind");
                 Ok(())
             }

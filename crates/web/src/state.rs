@@ -214,6 +214,16 @@ impl EstadoCliente {
         }
     }
 
+    /// Sincroniza el estado local a partir de una foto completa de la sala.
+    pub fn aplicar_snapshot(&mut self, snap: RoomSnapshot) {
+        self.ultimo_seq = self.ultimo_seq.max(snap.latest_seq_id);
+        self.usuarios = snap.active_users.clone();
+        if !snap.recent_events.is_empty() {
+            self.eventos = snap.recent_events.clone();
+        }
+        self.snapshot = Some(snap);
+    }
+
     /// Integra una respuesta de polling incremental al estado local.
     pub fn aplicar_respuesta(&mut self, resp: TelemetryResponse) {
         // 1. Cambio de época (rebobinado): descartamos la línea temporal abandonada.
@@ -227,9 +237,7 @@ impl EstadoCliente {
 
         // 2. Desfase: el servidor adjunta un snapshot completo para resincronizar.
         if let Some(snap) = resp.snapshot {
-            self.ultimo_seq = self.ultimo_seq.max(snap.latest_seq_id);
-            self.eventos = snap.recent_events.clone();
-            self.snapshot = Some(snap);
+            self.aplicar_snapshot(snap);
         }
 
         // 3. Muestras nuevas, descartando duplicados (seq_id ya visto).
@@ -298,7 +306,7 @@ impl SesionLocal {
     /// Aplica un comando de operador a la sala y refresca el snapshot.
     pub fn comando(&mut self, cmd: common::protocol::dto::CommandPayload) -> Result<(), String> {
         self.sala.apply_command(None, cmd)?;
-        self.estado.snapshot = Some(self.sala.snapshot());
+        self.estado.aplicar_snapshot(self.sala.snapshot());
         Ok(())
     }
 
@@ -311,7 +319,7 @@ impl SesionLocal {
             None,
             common::protocol::dto::BatchOpRequest { op, client_seq: 1 },
         )?;
-        self.estado.snapshot = Some(self.sala.snapshot());
+        self.estado.aplicar_snapshot(self.sala.snapshot());
         Ok(phase)
     }
 }
