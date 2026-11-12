@@ -39,6 +39,16 @@ pub struct DetailCardProps {
     #[prop_or(false)]
     pub cutaway_active: bool,
 
+    // Caudales bicomponente Tubo A y Tubo B [m^3/s]
+    #[prop_or(0.005)]
+    pub flow_a: f64,
+    #[prop_or(0.005)]
+    pub flow_b: f64,
+    #[prop_or(2000.0)]
+    pub ca_tank: f64,
+    #[prop_or(2000.0)]
+    pub cb_tank: f64,
+
     #[prop_or_default]
     pub on_toggle_pid_mode: Callback<bool>,
     #[prop_or_default]
@@ -47,6 +57,8 @@ pub struct DetailCardProps {
     pub on_manual_valve_change: Callback<f64>,
     #[prop_or_default]
     pub on_params_change: Callback<(f64, f64, f64)>,
+    #[prop_or_default]
+    pub on_feed_change: Callback<(f64, f64)>,
     #[prop_or_default]
     pub on_toggle_closeup: Callback<()>,
     #[prop_or_default]
@@ -210,10 +222,15 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 kp={props.kp}
                 ti={props.ti}
                 td={props.td}
+                flow_a={props.flow_a}
+                flow_b={props.flow_b}
+                ca_tank={props.ca_tank}
+                cb_tank={props.cb_tank}
                 on_toggle_mode={props.on_toggle_pid_mode.clone()}
                 on_setpoint_change={props.on_setpoint_change.clone()}
                 on_manual_valve_change={props.on_manual_valve_change.clone()}
                 on_params_change={props.on_params_change.clone()}
+                on_feed_change={props.on_feed_change.clone()}
             />
 
             <div class="bg-[var(--chip)]/85 px-3 py-2 rounded-xl border border-[var(--line)] flex items-center justify-between mb-3">

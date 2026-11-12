@@ -298,24 +298,23 @@ fn handle_get_export(room_id: &str, rooms: &SharedRooms) -> HttpResponse {
 }
 
 fn extract_user_name(req: &HttpRequest, json: &Json) -> Option<String> {
-    if let Some(u) = req.query_param("user") {
-        if !u.trim().is_empty() {
-            return Some(u.trim().to_string());
-        }
+    if let Some(u) = req.query_param("user")
+        && !u.trim().is_empty()
+    {
+        return Some(u.trim().to_string());
     }
-    if let Some(u) = req.header("x-user-name") {
-        if !u.trim().is_empty() {
-            return Some(u.trim().to_string());
-        }
+    if let Some(u) = req.header("x-user-name")
+        && !u.trim().is_empty()
+    {
+        return Some(u.trim().to_string());
     }
     if let Json::Obj(fields) = json {
         for (k, v) in fields {
-            if k == "user_name" {
-                if let Json::Str(s) = v {
-                    if !s.trim().is_empty() {
-                        return Some(s.trim().to_string());
-                    }
-                }
+            if k == "user_name"
+                && let Json::Str(s) = v
+                && !s.trim().is_empty()
+            {
+                return Some(s.trim().to_string());
             }
         }
     }
@@ -373,7 +372,8 @@ mod tests {
             let _ = sala.tick();
         }
 
-        let cmd_body = r#"{"command":"set_pid_mode","auto":true,"setpoint_k":345.0,"client_seq":1}"#;
+        let cmd_body =
+            r#"{"command":"set_pid_mode","auto":true,"setpoint_k":345.0,"client_seq":1}"#;
         let cmd_req = parse_raw_req(&format!(
             "POST /api/rooms/{}/command?user=Docente%20FIUBA HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
             created.room_id,

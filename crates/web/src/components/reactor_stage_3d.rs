@@ -421,7 +421,8 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
     *on_braked_cb_ref.borrow_mut() = props.on_toggle_carousel_braked.clone();
 
     let is_operating = props.mode.as_str() == "operating";
-    let is_cutaway = is_operating && (props.cutaway_active || *cutaway_toggle || props.zoom_state > 2.0);
+    let is_cutaway =
+        is_operating && (props.cutaway_active || *cutaway_toggle || props.zoom_state > 2.0);
 
     // Construir el cuadro físico-visual determinista a partir de la simulación actual
     let params = ReactorParams::reference();

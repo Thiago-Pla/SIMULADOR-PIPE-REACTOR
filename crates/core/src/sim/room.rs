@@ -6,8 +6,8 @@ use crate::sim::rk4_adaptive;
 use crate::traits::{Actuator as _, Dynamics, Sensor as _, StateVector};
 use crate::types::{Inputs, ReactorKind, StepResult};
 
-pub const CHECKPOINT_INTERVAL_S: f64 = 5.0;
-pub const MAX_CHECKPOINTS: usize = 120;
+pub const CHECKPOINT_INTERVAL_S: f64 = 1.0;
+pub const MAX_CHECKPOINTS: usize = 600;
 
 #[derive(Clone)]
 pub struct SimulationCheckpoint<S: StateVector> {
@@ -43,6 +43,10 @@ pub struct RoomSimulator<S: StateVector, D: Dynamics<S>> {
     last_cmd: f64,
     stiffness_warning: bool,
     checkpoints: VecDeque<SimulationCheckpoint<S>>,
+    /// Rango de ticks re-simulados en la última invocación exitosa a `rewind_to`:
+    /// `Some((from_ticks, to_ticks))` donde `from_ticks` es el tick del checkpoint base restaurado
+    /// y `to_ticks` es el tick alcanzado tras el fast-forward exacto.
+    last_rewind_range: Option<(u64, u64)>,
 }
 
 impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
@@ -79,6 +83,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
             last_cmd: 0.0,
             stiffness_warning: false,
             checkpoints: VecDeque::with_capacity(MAX_CHECKPOINTS),
+            last_rewind_range: None,
         };
         sim.push_checkpoint(); // checkpoint en t = 0
         sim
@@ -105,9 +110,34 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         result
     }
 
+    /// Rebobina la simulación al instante `target_time_s` realizando una restauración
+    /// de checkpoint base y posterior fast-forward determinista hasta el tick exacto.
+    ///
+    /// # Comportamiento y casos borde:
+    /// - **Target negativo o no finito (`NaN`/`Inf`)**: Se clampa a `target_ticks = 0` (tiempo $0{,}0\text{ s}$).
+    /// - **Target mayor al tiempo actual**: Un rebobinado hacia el futuro es inválido; no se altera el estado,
+    ///   no se incrementa la época y se retorna el tiempo actual `(self.epoch, self.sim_time_s())`.
+    /// - **Target anterior al checkpoint más viejo**: Si la simulación superó `MAX_CHECKPOINTS` y descartó
+    ///   checkpoints iniciales, se restaura el checkpoint más antiguo preservado en memoria.
+    /// - **Fast-Forward exacto**: Tras restaurar el checkpoint previo más cercano con `ticks <= target_ticks`,
+    ///   se avanza mediante `self.step()` hasta que `self.ticks == target_ticks` exactamente.
+    /// - **Eliminación del futuro**: Se descartan los checkpoints posteriores al checkpoint base restaurado
+    ///   para garantizar que la historia alternativa futura no quede viva.
+    ///
+    /// # Sincronización con el Módulo C (`crates/room/src/sala.rs`)
+    /// Al completar el salto, almacena `(from_ticks, target_ticks)` en `last_rewind_range()`.
+    /// `Sala` puede consultar este método para sincronizar estados discretos como `batch_phase`.
     pub fn rewind_to(&mut self, target_time_s: f64) -> (u64, f64) {
-        let target_ticks = (target_time_s.max(0.0) / self.dt).floor() as u64;
-        // Si el objetivo es más viejo que el buffer, se usa el checkpoint más antiguo
+        let target_ticks = if target_time_s <= 0.0 || !target_time_s.is_finite() {
+            0
+        } else {
+            (target_time_s / self.dt).round() as u64
+        };
+
+        if target_ticks > self.ticks {
+            return (self.epoch, self.sim_time_s());
+        }
+
         let idx = self
             .checkpoints
             .iter()
@@ -116,6 +146,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
 
         self.checkpoints.truncate(idx + 1);
         let cp = self.checkpoints[idx].clone();
+        let from_ticks = cp.ticks;
 
         self.ticks = cp.ticks;
         self.state = cp.state;
@@ -128,6 +159,11 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         self.last_cmd = cp.last_cmd;
         self.stiffness_warning = cp.stiffness_warning;
 
+        while self.ticks < target_ticks {
+            self.step();
+        }
+
+        self.last_rewind_range = Some((from_ticks, self.ticks));
         self.epoch += 1;
         (self.epoch, self.sim_time_s())
     }
@@ -259,8 +295,20 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         self.last_cmd = self.pid.step(self.last_pv, self.pid_sp, self.dt);
         self.stiffness_warning = false;
         self.epoch += 1;
+        self.last_rewind_range = None;
         self.checkpoints.clear();
         self.push_checkpoint();
+    }
+
+    /// Retorna el rango de ticks re-simulados en la última invocación exitosa a `rewind_to`:
+    /// `Some((from_ticks, to_ticks))` donde `from_ticks` es el tick del checkpoint base restaurado
+    /// y `to_ticks` es el tick alcanzado tras el fast-forward exacto.
+    ///
+    /// Este hook/dato es utilizado por el Módulo C (`crates/room/src/sala.rs`) para sincronizar
+    /// la máquina de estados discreta de `batch_phase` en reactores Batch.
+    #[must_use]
+    pub fn last_rewind_range(&self) -> Option<(u64, u64)> {
+        self.last_rewind_range
     }
 }
 
@@ -302,13 +350,14 @@ mod tests {
     }
 
     #[test]
-    fn checkpoints_are_saved_every_five_seconds() {
+    fn checkpoints_are_saved_every_one_second() {
         let mut sim = make_sim(1);
         assert_eq!(sim.checkpoint_count(), 1); // t = 0
         for _ in 0..200 {
-            sim.step(); // 20 s
+            sim.step(); // 20 s con dt = 0.1
         }
-        assert_eq!(sim.checkpoint_count(), 5); // 0, 5, 10, 15, 20
+        // Con CHECKPOINT_INTERVAL_S = 1.0, se guardan snapshots en t = 0, 1, 2, ..., 20 s (21 en total)
+        assert_eq!(sim.checkpoint_count(), 21);
     }
 
     #[test]
@@ -322,7 +371,7 @@ mod tests {
 
         let (epoch, restored) = sim.rewind_to(10.0);
         assert_eq!(epoch, 1);
-        assert_eq!(restored, 10.0);
+        assert!((restored - 10.0).abs() < 1e-12);
         assert_eq!(sim.ticks(), 100);
 
         let mut replay = Vec::new();
@@ -334,14 +383,123 @@ mod tests {
     }
 
     #[test]
-    fn rewind_between_checkpoints_goes_to_previous_one() {
+    fn rewind_to_fractional_time_is_exact() {
         let mut sim = make_sim(7);
-        for _ in 0..200 {
+        for _ in 0..300 {
+            sim.step(); // 30.0 s
+        }
+
+        // Rebobinar a 23.4 s fraccionario
+        let (epoch1, restored1) = sim.rewind_to(23.4);
+        assert_eq!(epoch1, 1);
+        assert!((restored1 - 23.4).abs() < 1e-12);
+        assert_eq!(sim.ticks(), 234);
+        assert_eq!(sim.last_rewind_range(), Some((230, 234)));
+
+        // Rebobinar a 11.7 s fraccionario
+        let (epoch2, restored2) = sim.rewind_to(11.7);
+        assert_eq!(epoch2, 2);
+        assert!((restored2 - 11.7).abs() < 1e-12);
+        assert_eq!(sim.ticks(), 117);
+        assert_eq!(sim.last_rewind_range(), Some((110, 117)));
+    }
+
+    #[test]
+    fn rewind_bit_exact_matches_clean_simulation() {
+        let mut sim_clean = make_sim(12345);
+        for _ in 0..234 {
+            sim_clean.step(); // 23.4 s exactos
+        }
+
+        let mut sim_rewound = make_sim(12345);
+        for _ in 0..500 {
+            sim_rewound.step(); // 50.0 s
+        }
+        let (_, restored) = sim_rewound.rewind_to(23.4);
+        assert!((restored - 23.4).abs() < 1e-12);
+        assert_eq!(sim_rewound.ticks(), 234);
+
+        // Verificamos determinismo bit a bit en todas las variables físicas e instrumentales
+        assert_eq!(
+            sim_clean.state().ca.to_bits(),
+            sim_rewound.state().ca.to_bits(),
+            "ca bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.state().cb.to_bits(),
+            sim_rewound.state().cb.to_bits(),
+            "cb bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.state().t.to_bits(),
+            sim_rewound.state().t.to_bits(),
+            "t bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.state().tj.to_bits(),
+            sim_rewound.state().tj.to_bits(),
+            "tj bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.t_real().to_bits(),
+            sim_rewound.t_real().to_bits(),
+            "t_real bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.t_measured().to_bits(),
+            sim_rewound.t_measured().to_bits(),
+            "t_measured bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.valve_cmd_pct().to_bits(),
+            sim_rewound.valve_cmd_pct().to_bits(),
+            "valve_cmd_pct bit mismatch"
+        );
+        assert_eq!(
+            sim_clean.inputs().fj.to_bits(),
+            sim_rewound.inputs().fj.to_bits(),
+            "fj bit mismatch"
+        );
+    }
+
+    #[test]
+    fn consecutive_rewinds_and_forward_advance() {
+        let mut sim = make_sim(88);
+        for _ in 0..400 {
+            sim.step(); // 40.0 s
+        }
+
+        // Varios rewinds consecutivos hacia atrás
+        assert_eq!(sim.rewind_to(30.5).0, 1);
+        assert_eq!(sim.ticks(), 305);
+
+        assert_eq!(sim.rewind_to(20.2).0, 2);
+        assert_eq!(sim.ticks(), 202);
+
+        assert_eq!(sim.rewind_to(10.1).0, 3);
+        assert_eq!(sim.ticks(), 101);
+
+        // Continuar avanzando normalmente hacia adelante
+        for _ in 0..50 {
             sim.step();
         }
-        let (_, restored) = sim.rewind_to(12.3);
-        assert_eq!(restored, 10.0);
-        assert_eq!(sim.checkpoint_count(), 3); // 0, 5, 10
+        assert_eq!(sim.ticks(), 151);
+        assert!((sim.sim_time_s() - 15.1).abs() < 1e-12);
+        assert_eq!(sim.epoch(), 3);
+    }
+
+    #[test]
+    fn rewind_future_target_leaves_state_and_epoch_intact() {
+        let mut sim = make_sim(99);
+        for _ in 0..100 {
+            sim.step(); // 10.0 s
+        }
+
+        // Intento de viaje al futuro (t = 15.0 s > 10.0 s)
+        let (epoch, restored) = sim.rewind_to(15.0);
+        assert_eq!(epoch, 0, "No debe incrementar época");
+        assert_eq!(restored, 10.0, "Debe mantenerse en el tiempo actual");
+        assert_eq!(sim.ticks(), 100);
     }
 
     #[test]
@@ -351,6 +509,42 @@ mod tests {
             sim.step();
         }
         assert_eq!(sim.rewind_to(-5.0), (1, 0.0));
+        assert_eq!(sim.ticks(), 0);
         assert_eq!(sim.rewind_to(0.0), (2, 0.0));
+        assert_eq!(sim.ticks(), 0);
+    }
+
+    #[test]
+    fn rewind_older_than_purged_buffer_restores_oldest_available() {
+        // Reducimos MAX_CHECKPOINTS simulado corriendo 650 segundos con dt = 0.1 (6500 pasos).
+        // Para que el test sea rápido en CPU, usamos un simulador con dt = 1.0 (650 pasos)
+        let initial = State::new(1000.0, 1000.0, 310.0, 300.0);
+        let u = ReactorParams::default_reference_inputs();
+        let mut sim = RoomSimulator::new(
+            ReactorKind::Cstr,
+            CstrModel::with_reference_params(),
+            initial,
+            u,
+            Valve::new(5.0, 0.0, 0.01, 50.0),
+            Sensor::new(2.0, 5, 0.3, Pcg32::new(1, 1), initial.t),
+            PidConfig::new(2.0, 50.0, 0.0),
+            310.0,
+            |s| s.t,
+            1.0, // dt = 1.0 s
+            1e-4,
+        );
+
+        // 650 segundos: supera MAX_CHECKPOINTS (600)
+        for _ in 0..650 {
+            sim.step();
+        }
+        assert_eq!(sim.checkpoint_count(), MAX_CHECKPOINTS);
+
+        // Pedimos t = 5.0 s, el cual ya fue purgado del buffer circular
+        let (epoch, restored) = sim.rewind_to(5.0);
+        assert_eq!(epoch, 1);
+        // Debe haber restaurado el checkpoint más viejo disponible (alrededor de 51 s)
+        assert!(restored > 5.0);
+        assert!(restored <= 60.0);
     }
 }

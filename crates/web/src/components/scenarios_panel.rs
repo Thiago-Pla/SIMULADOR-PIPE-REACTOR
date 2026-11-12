@@ -203,23 +203,31 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
             </div>
 
-            <div class="mb-4">
-                <button
-                    onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
-                    class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 hover:border-emerald-400 transition-all text-white font-bold text-[11.5px] cursor-pointer"
-                >
-                    <div class="flex items-center gap-2">
-                        <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                            <path d="M3 3v18h18" />
-                            <path d="M19 9c-5 0-6 8-12 8" />
-                        </svg>
-                        <span>{ "Curvas van Heerden" }</span>
-                    </div>
-                    <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                        <polyline points="9 18 15 12 9 6" />
-                    </svg>
-                </button>
-            </div>
+            {
+                if props.current_reactor == ReactorType::Cstr {
+                    html! {
+                        <div class="mb-4">
+                            <button
+                                onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
+                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 hover:border-emerald-400 transition-all text-white font-bold text-[11.5px] cursor-pointer"
+                            >
+                                <div class="flex items-center gap-2">
+                                    <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                        <path d="M3 3v18h18" />
+                                        <path d="M19 9c-5 0-6 8-12 8" />
+                                    </svg>
+                                    <span>{ "Curvas van Heerden" }</span>
+                                </div>
+                                <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                    <polyline points="9 18 15 12 9 6" />
+                                </svg>
+                            </button>
+                        </div>
+                    }
+                } else {
+                    html! {}
+                }
+            }
 
             <div class="mt-auto p-3 rounded-2xl bg-[var(--chip)]/85 text-white border border-[var(--line)] text-[11px]">
                 <div class="font-bold text-[10.5px] uppercase tracking-wider text-sky-400 mb-1.5 flex items-center justify-between">

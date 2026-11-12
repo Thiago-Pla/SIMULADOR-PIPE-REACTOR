@@ -5,7 +5,9 @@
 //! que consumen los gráficos SVG en tiempo real.
 
 use common::protocol::dto::{
-    ActiveUserDto, ReactorType, RoomSnapshot, SimSpeed, TelemetryResponse, TelemetrySample,
+    ActiveUserDto, BatchOpRequest, CreateRoomRequest, CreateRoomResponse, JoinRoomRequest,
+    JoinRoomResponse, ReactorType, RoomEvent, RoomSnapshot, SimSpeed, TelemetryResponse,
+    TelemetrySample,
 };
 use room::Sala;
 
@@ -79,6 +81,107 @@ impl Transporte {
             ))
         }
     }
+
+    /// Creacion de sala - POST /api/rooms.
+    pub async fn create_room_http(
+        base_url: &str,
+        req: &CreateRoomRequest,
+    ) -> Result<CreateRoomResponse, String> {
+        use common::protocol::{FromJson, ToJson};
+        let url = format!("{base_url}/api/rooms");
+        let body = req.to_json().to_string();
+
+        let response = gloo_net::http::Request::post(&url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .map_err(|e| format!("Error en solicitud de creación de sala: {e}"))?
+            .send()
+            .await
+            .map_err(|e| format!("Error en conexión al crear sala: {e}"))?;
+
+        if !response.ok() {
+            return Err(format!(
+                "Error en respuesta al crear sala: {}",
+                response.status()
+            ));
+        }
+
+        let body_text = response
+            .text()
+            .await
+            .map_err(|e| format!("Error leyendo respuesta al crear sala: {e}"))?;
+
+        let json = common::json::Json::parse(&body_text)
+            .map_err(|e| format!("Error parseando JSON de creacion de sala: {e:?}"))?;
+
+        CreateRoomResponse::from_json(&json)
+            .map_err(|e| format!("Error decodificando CreateRoomResponse: {e:?}"))
+    }
+
+    /// Ingreso a sala - POST /api/rooms/{room_id}/join.
+    pub async fn join_room_http(
+        base_url: &str,
+        room_id: &str,
+        req: &JoinRoomRequest,
+    ) -> Result<JoinRoomResponse, String> {
+        use common::protocol::{FromJson, ToJson};
+        let url = format!("{base_url}/api/rooms/{room_id}/join");
+        let body = req.to_json().to_string();
+
+        let response = gloo_net::http::Request::post(&url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .map_err(|e| format!("Error solicitud de unión: {e}"))?
+            .send()
+            .await
+            .map_err(|e| format!("Error conectando para unirse a sala: {e}"))?;
+
+        if !response.ok() {
+            return Err(format!(
+                "Error en respuesta al unirse: {}",
+                response.status()
+            ));
+        }
+
+        let body_text = response
+            .text()
+            .await
+            .map_err(|e| format!("Error leyendo respuesta de unión: {e}"))?;
+
+        let json = common::json::Json::parse(&body_text)
+            .map_err(|e| format!("Error parseando JSON de unión: {e:?}"))?;
+
+        JoinRoomResponse::from_json(&json)
+            .map_err(|e| format!("Error decodificando JoinRoomResponse: {e:?}"))
+    }
+
+    /// Envio de operación batch - POST /api/rooms/{room_id}/batch_op.
+    pub async fn send_batch_op_http(
+        base_url: &str,
+        room_id: &str,
+        req: &BatchOpRequest,
+    ) -> Result<(), String> {
+        use common::protocol::ToJson;
+        let url = format!("{base_url}/api/rooms/{room_id}/batch_op");
+        let body = req.to_json().to_string();
+
+        let response = gloo_net::http::Request::post(&url)
+            .header("Content-Type", "application/json")
+            .body(body)
+            .map_err(|e| format!("Error operación batch: {e}"))?
+            .send()
+            .await
+            .map_err(|e| format!("Error enviando operación batch: {e}"))?;
+
+        if response.ok() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Error en respuesta de operación batch: {}",
+                response.status()
+            ))
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -91,6 +194,7 @@ pub struct EstadoCliente {
     pub historial: Vec<TelemetrySample>,
     pub snapshot: Option<RoomSnapshot>,
     pub usuarios: Vec<ActiveUserDto>,
+    pub eventos: Vec<RoomEvent>,
 }
 
 impl EstadoCliente {
@@ -106,7 +210,18 @@ impl EstadoCliente {
             historial: Vec::with_capacity(MAX_HISTORIAL),
             snapshot: None,
             usuarios: Vec::new(),
+            eventos: Vec::new(),
         }
+    }
+
+    /// Sincroniza el estado local a partir de una foto completa de la sala.
+    pub fn aplicar_snapshot(&mut self, snap: RoomSnapshot) {
+        self.ultimo_seq = self.ultimo_seq.max(snap.latest_seq_id);
+        self.usuarios = snap.active_users.clone();
+        if !snap.recent_events.is_empty() {
+            self.eventos = snap.recent_events.clone();
+        }
+        self.snapshot = Some(snap);
     }
 
     /// Integra una respuesta de polling incremental al estado local.
@@ -122,8 +237,7 @@ impl EstadoCliente {
 
         // 2. Desfase: el servidor adjunta un snapshot completo para resincronizar.
         if let Some(snap) = resp.snapshot {
-            self.ultimo_seq = self.ultimo_seq.max(snap.latest_seq_id);
-            self.snapshot = Some(snap);
+            self.aplicar_snapshot(snap);
         }
 
         // 3. Muestras nuevas, descartando duplicados (seq_id ya visto).
@@ -142,6 +256,9 @@ impl EstadoCliente {
 
         self.speed = resp.speed;
         self.usuarios = resp.active_users;
+        if !resp.recent_events.is_empty() {
+            self.eventos = resp.recent_events;
+        }
     }
 
     /// Retorna una referencia a la última muestra registrada, si existe.
@@ -189,7 +306,7 @@ impl SesionLocal {
     /// Aplica un comando de operador a la sala y refresca el snapshot.
     pub fn comando(&mut self, cmd: common::protocol::dto::CommandPayload) -> Result<(), String> {
         self.sala.apply_command(None, cmd)?;
-        self.estado.snapshot = Some(self.sala.snapshot());
+        self.estado.aplicar_snapshot(self.sala.snapshot());
         Ok(())
     }
 
@@ -202,7 +319,7 @@ impl SesionLocal {
             None,
             common::protocol::dto::BatchOpRequest { op, client_seq: 1 },
         )?;
-        self.estado.snapshot = Some(self.sala.snapshot());
+        self.estado.aplicar_snapshot(self.sala.snapshot());
         Ok(phase)
     }
 }
@@ -242,6 +359,7 @@ mod tests {
             samples,
             snapshot: None,
             active_users: Vec::new(),
+            recent_events: Vec::new(),
         }
     }
 
@@ -325,6 +443,7 @@ mod tests {
             tj0: 290.0,
             latest_sample: muestra(150, 1, 15.0),
             active_users: Vec::new(),
+            recent_events: Vec::new(),
         };
 
         let mut resp = respuesta(1, None, vec![muestra(151, 1, 15.1)]);
@@ -345,5 +464,27 @@ mod tests {
         sesion.avanzar(3);
         assert_eq!(sesion.estado.ultimo_seq, 5);
         assert_eq!(sesion.estado.historial.len(), 6);
+    }
+
+    #[test]
+    fn test_sincronizacion_eventos_telemetria_y_snapshot() {
+        let mut e = estado();
+        assert!(e.eventos.is_empty());
+
+        let event = RoomEvent {
+            event_id: 1,
+            sim_time_s: 1.0,
+            user_name: "Docente".to_string(),
+            role: common::protocol::dto::Role::Teacher,
+            description: "activó PID AUTO".to_string(),
+        };
+
+        let mut resp = respuesta(1, None, vec![muestra(1, 1, 0.1)]);
+        resp.recent_events = vec![event];
+        e.aplicar_respuesta(resp);
+
+        assert_eq!(e.eventos.len(), 1);
+        assert_eq!(e.eventos[0].event_id, 1);
+        assert_eq!(e.eventos[0].description, "activó PID AUTO");
     }
 }

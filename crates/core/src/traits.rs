@@ -26,8 +26,8 @@ pub trait Controller {
     fn update(&mut self, pv: f64, sp: f64, dt: f64) -> f64;
 }
 
-/// Vector de estado sobre el que puede operar un integrador (RK4, Step Doubling).
-pub trait StateVector: Clone + Copy {
+/// Vector de estado sobre el que puede operar un integrador (RK4, Step Doubling, Dopri5).
+pub trait StateVector: Clone + Copy + 'static {
     fn add(&self, other: &Self) -> Self;
 
     fn scale(&self, factor: f64) -> Self;
@@ -35,4 +35,17 @@ pub trait StateVector: Clone + Copy {
     fn norm_inf_diff(&self, other: &Self) -> f64;
 
     fn clamp_physical(&mut self);
+
+    /// Norma RMS ponderada por escala física separada (atol_c para concentraciones, atol_t para temperaturas)
+    fn scaled_error_norm(
+        &self,
+        other: &Self,
+        ref_state: &Self,
+        atol_c: f64,
+        atol_t: f64,
+        rtol: f64,
+    ) -> f64 {
+        let _ = (other, ref_state, atol_c, atol_t, rtol);
+        self.norm_inf_diff(other)
+    }
 }

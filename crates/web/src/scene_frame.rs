@@ -31,6 +31,8 @@ pub fn finite_or(val: f64, default: f64) -> f64 {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneFrame {
     pub reactor: ReactorType,
+    pub epoch: u64,
+    pub snap_immediate: bool,
     pub time_scale: f64,
     pub conversion: f64,
     pub ca_mol_m3: f64,
@@ -247,6 +249,8 @@ impl SceneFrame {
 
         Self {
             reactor,
+            epoch: s.epoch,
+            snap_immediate: false,
             time_scale,
             conversion,
             ca_mol_m3: ca,
@@ -303,6 +307,8 @@ impl SceneFrame {
 
         Self {
             reactor,
+            epoch: 0,
+            snap_immediate: true,
             time_scale: 1.0,
             conversion: conv,
             ca_mol_m3: 2000.0 * (1.0 - conv),
@@ -349,6 +355,29 @@ impl SceneFrame {
         }
     }
 
+    /// Activa o desactiva el salto visual instantáneo sin interpolación (`snap_immediate`).
+    #[must_use]
+    pub const fn with_snap_immediate(mut self, snap_immediate: bool) -> Self {
+        self.snap_immediate = snap_immediate;
+        self
+    }
+
+    /// Construye un `SceneFrame` desde telemetría en vivo activando `snap_immediate`
+    /// automáticamente cuando cambia la época (`epoch`) tras un Rewind.
+    #[must_use]
+    pub fn from_live_with_prev_epoch(
+        reactor: ReactorType,
+        s: &TelemetrySample,
+        snap: Option<&RoomSnapshot>,
+        speed: SimSpeed,
+        params: &ReactorParams,
+        prev_epoch: Option<u64>,
+    ) -> Self {
+        let mut frame = Self::from_live(reactor, s, snap, speed, params);
+        frame.snap_immediate = prev_epoch.is_some_and(|e| e != s.epoch);
+        frame
+    }
+
     /// Serializa el cuadro a un objeto JavaScript para pasar a Three.js sin utilizar `serde`.
     #[must_use]
     pub fn to_js(&self) -> JsValue {
@@ -378,6 +407,8 @@ impl SceneFrame {
         };
 
         set_str("reactor", reactor_str);
+        set_f64("epoch", self.epoch as f64);
+        set_bool("snapImmediate", self.snap_immediate);
         set_f64("timeScale", self.time_scale);
         set_f64("conversion", self.conversion);
         set_f64("tRealK", self.t_real_k);
@@ -528,5 +559,37 @@ mod tests {
         let f1 = SceneFrame::from_live(ReactorType::Cstr, &s, None, SimSpeed::X1, &params);
         let f2 = f1.clone();
         assert_eq!(f1, f2);
+    }
+
+    #[test]
+    fn epoch_change_triggers_snap_immediate_for_rewind() {
+        let params = ReactorParams::reference();
+        let mut s = sample_base();
+        s.epoch = 2;
+
+        let same_epoch = SceneFrame::from_live_with_prev_epoch(
+            ReactorType::Cstr,
+            &s,
+            None,
+            SimSpeed::X1,
+            &params,
+            Some(2),
+        );
+        assert!(!same_epoch.snap_immediate);
+        assert_eq!(same_epoch.epoch, 2);
+
+        let rewound = SceneFrame::from_live_with_prev_epoch(
+            ReactorType::Cstr,
+            &s,
+            None,
+            SimSpeed::X1,
+            &params,
+            Some(1),
+        );
+        assert!(rewound.snap_immediate);
+        assert_eq!(rewound.epoch, 2);
+
+        let manual = same_epoch.with_snap_immediate(true);
+        assert!(manual.snap_immediate);
     }
 }

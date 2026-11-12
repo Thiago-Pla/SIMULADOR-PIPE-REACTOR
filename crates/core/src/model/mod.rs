@@ -1,6 +1,6 @@
 use crate::traits::Dynamics;
 use crate::types::{
-    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, PfrState, State,
+    BatchOp, BatchPhase, Inputs, InvalidBatchTransition, PFR_CELLS, PfrState, State, T_MIN_K,
 };
 
 #[derive(Debug, Clone, PartialEq)]
@@ -44,6 +44,35 @@ impl ReactorParams {
         }
     }
 
+    /// Preset para el caso clásico de multiplicidad térmica e histéresis de van Heerden.
+    #[must_use]
+    pub const fn van_heerden_multiplicity() -> Self {
+        Self::reference()
+    }
+
+    /// Preset real de saponificación de acetato de etilo con hidróxido de sodio:
+    /// $\mathrm{AcOEt\,(A) + NaOH\,(B) \rightarrow AcONa + EtOH}$.
+    ///
+    /// Parámetros cinéticos y térmicos en SI:
+    /// - $k_0 = 1{,}68 \times 10^4\ \mathrm{m^3/(mol\cdot s)}$
+    /// - $E_a/R = 5\,773\ \mathrm{K}$
+    /// - $\Delta H_r = -54\,000\ \mathrm{J/mol}$
+    #[must_use]
+    pub const fn saponification() -> Self {
+        Self {
+            volumen_reactor: 1.0,
+            volumen_refrigerante: 0.2,
+            densidad_proceso: 1000.0,
+            cp_proceso: 4184.0,
+            densidad_refrigerante: 1000.0,
+            cp_refrigerante: 4184.0,
+            coef_transferencia_ua: 20_000.0,
+            entalpia_reaccion: -54_000.0,
+            factor_preexponencial_k0: 1.68e4,
+            energia_activacion_sobre_r: 5_773.0,
+        }
+    }
+
     /// Entradas operativas
     #[must_use]
     pub const fn default_reference_inputs() -> Inputs {
@@ -55,6 +84,18 @@ impl ReactorParams {
             fj: 0.005,
             tj0: 290.0,
         }
+    }
+
+    /// Alimentación bicomponente equivalente a [`Self::default_reference_inputs`].
+    #[must_use]
+    pub const fn van_heerden_feed() -> TwoStreamFeed {
+        TwoStreamFeed::reference()
+    }
+
+    /// Alimentación bicomponente estándar para el caso de saponificación ($\mathrm{AcOEt + NaOH}$).
+    #[must_use]
+    pub const fn saponification_feed() -> TwoStreamFeed {
+        TwoStreamFeed::saponification()
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
@@ -100,6 +141,86 @@ impl ReactorParams {
         let cb_eff = cb.max(0.0);
         let k = self.reaction_rate_constant(temp_k);
         k * ca_eff * cb_eff
+    }
+}
+
+/// Alimentación por dos tuberías independientes (Reactivo A y Reactivo B).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TwoStreamFeed {
+    /// Caudal volumétrico de la corriente A \[`m³/s`\].
+    pub fa: f64,
+    /// Caudal volumétrico de la corriente B \[`m³/s`\].
+    pub fb: f64,
+    /// Concentración de A en el tanque de alimentación A \[`mol/m³`\].
+    pub ca_tank: f64,
+    /// Concentración de B en el tanque de alimentación B \[`mol/m³`\].
+    pub cb_tank: f64,
+    /// Temperatura de la corriente A \[`K`\].
+    pub ta0: f64,
+    /// Temperatura de la corriente B \[`K`\].
+    pub tb0: f64,
+}
+
+#[inline]
+fn clean_non_negative(val: f64) -> f64 {
+    if val.is_finite() { val.max(0.0) } else { 0.0 }
+}
+
+#[inline]
+fn clean_temp_k(val: f64, fallback: f64) -> f64 {
+    if val.is_finite() {
+        val.max(T_MIN_K)
+    } else {
+        fallback
+    }
+}
+
+impl TwoStreamFeed {
+    #[must_use]
+    pub const fn new(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64, ta0: f64, tb0: f64) -> Self {
+        Self {
+            fa,
+            fb,
+            ca_tank,
+            cb_tank,
+            ta0,
+            tb0,
+        }
+    }
+
+    /// Corrientes de referencia que producen `F = 0.01 m³/s`, `CA0 = CB0 = 2000 mol/m³` y `T0 = 300 K`.
+    #[must_use]
+    pub const fn reference() -> Self {
+        Self::new(0.005, 0.005, 4000.0, 4000.0, 300.0, 300.0)
+    }
+
+    /// Corrientes equimolares típicas de laboratorio para saponificación (`0.5 M` tras mezcla).
+    #[must_use]
+    pub const fn saponification() -> Self {
+        Self::new(0.005, 0.005, 1000.0, 1000.0, 300.0, 300.0)
+    }
+
+    /// Calcula el caudal total y las concentraciones/temperatura efectivas diluidas al mezclarse en la entrada.
+    #[must_use]
+    pub fn mix_into_inputs(&self, fj: f64, tj0: f64) -> Inputs {
+        let fa = clean_non_negative(self.fa);
+        let fb = clean_non_negative(self.fb);
+        let ca_tank = clean_non_negative(self.ca_tank);
+        let cb_tank = clean_non_negative(self.cb_tank);
+        let ta0 = clean_temp_k(self.ta0, 300.0);
+        let tb0 = clean_temp_k(self.tb0, 300.0);
+        let fj_clean = clean_non_negative(fj);
+        let tj0_clean = clean_temp_k(tj0, 290.0);
+
+        let f_total = fa + fb;
+        if f_total <= 1e-12 {
+            return Inputs::new(0.0, ca_tank, cb_tank, ta0, fj_clean, tj0_clean);
+        }
+
+        let ca0 = (fa * ca_tank) / f_total;
+        let cb0 = (fb * cb_tank) / f_total;
+        let t0 = (fa * ta0 + fb * tb0) / f_total;
+        Inputs::new(f_total, ca0, cb0, t0, fj_clean, tj0_clean)
     }
 }
 
@@ -246,32 +367,67 @@ impl CstrModel {
         self.params.reaction_rate(ca, cb, temp_k)
     }
 
-    /// Calcula la generación de calor $Q_g(T)$ y la remoción de calor $Q_r(T)$ para el diagrama de van Heerden.
+    /// Concentraciones estacionarias $(C_A, C_B)$ a temperatura fija $T$,
+    /// usando forma racionalizada estable para evitar cancelación numérica y divisiones por cero.
     #[must_use]
-    pub fn van_heerden_heat(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+    pub fn steady_concentrations_at_temp(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+        let ca0 = clean_non_negative(u.ca0);
+        let cb0 = clean_non_negative(u.cb0);
+        if !u.f.is_finite() || u.f <= 1e-12 {
+            // Sin flujo continuo, el reactivo limitante se agota asintóticamente.
+            return ((ca0 - cb0).max(0.0), (cb0 - ca0).max(0.0));
+        }
+
         let tau: f64 = self.params.volumen_reactor / u.f;
         let k: f64 = self.reaction_rate_constant(temp_k);
+        let kt = k * tau;
+        if kt <= 0.0 || ca0 <= 0.0 || cb0 <= 0.0 {
+            return (ca0, cb0);
+        }
 
-        // Si CA0 == CB0, concentración analítica a temperatura dada:
-        let ca_ss = if (u.ca0 - u.cb0).abs() < 1e-12 {
-            analytical_steady_state_ca(&self.params, u.f, u.ca0, temp_k)
+        let ca_ss = if (ca0 - cb0).abs() < 1e-12 {
+            analytical_steady_state_ca(&self.params, u.f, ca0, temp_k)
         } else {
-            let b_term: f64 = 1.0 + k * tau * (u.cb0 - u.ca0);
-            let discriminant = b_term * b_term + 4.0 * k * tau * u.ca0;
-            (-b_term + discriminant.sqrt()) / (2.0 * k * tau)
-        };
-        let cb_ss = u.cb0 - (u.ca0 - ca_ss);
-        let r = k * ca_ss.max(0.0) * cb_ss.max(0.0);
+            let b_term: f64 = 1.0 + kt * (cb0 - ca0);
+            let discriminant = (b_term * b_term + 4.0 * kt * ca0).sqrt();
+            if b_term >= 0.0 {
+                (2.0 * ca0) / (b_term + discriminant)
+            } else {
+                (-b_term + discriminant) / (2.0 * kt)
+            }
+        }
+        .clamp(0.0, ca0);
 
-        // Temperatura estacionaria de la chaqueta para la temperatura del reactor T:
-        let c_coolant = u.fj * self.params.densidad_refrigerante * self.params.cp_refrigerante;
-        let tj_ss = (c_coolant * u.tj0 + self.params.coef_transferencia_ua * temp_k)
-            / (c_coolant + self.params.coef_transferencia_ua);
+        let cb_ss = (cb0 - (ca0 - ca_ss)).clamp(0.0, cb0);
+        (ca_ss, cb_ss)
+    }
+
+    /// Calcula la generación de calor $Q_g(T)$ y la remoción de calor $Q_r(T)$ \[`K/s`\]
+    /// para el diagrama de van Heerden en régimen estacionario de materia y chaqueta.
+    #[must_use]
+    pub fn van_heerden_heat(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+        let f = clean_non_negative(u.f);
+        let fj = clean_non_negative(u.fj);
+        let t0 = clean_temp_k(u.t0, temp_k);
+        let tj0 = clean_temp_k(u.tj0, temp_k);
+        let k: f64 = self.reaction_rate_constant(temp_k);
+
+        let (ca_ss, cb_ss) = self.steady_concentrations_at_temp(u, temp_k);
+        let r = if f <= 1e-12 { 0.0 } else { k * ca_ss * cb_ss };
+
+        // Temperatura estacionaria de la chaqueta para la temperatura del reactor T.
+        let c_coolant = fj * self.params.densidad_refrigerante * self.params.cp_refrigerante;
+        let tj_ss = if c_coolant + self.params.coef_transferencia_ua > 0.0 {
+            (c_coolant * tj0 + self.params.coef_transferencia_ua * temp_k)
+                / (c_coolant + self.params.coef_transferencia_ua)
+        } else {
+            temp_k
+        };
 
         let q_gen = (-self.params.entalpia_reaccion
             / (self.params.densidad_proceso * self.params.cp_proceso))
             * r;
-        let q_rem = (u.f / self.params.volumen_reactor) * (temp_k - u.t0)
+        let q_rem = (f / self.params.volumen_reactor) * (temp_k - t0)
             + (self.params.coef_transferencia_ua
                 / (self.params.densidad_proceso
                     * self.params.cp_proceso
@@ -279,6 +435,19 @@ impl CstrModel {
                 * (temp_k - tj_ss);
 
         (q_gen, q_rem)
+    }
+
+    /// Calcula $Q_g(T)$ y $Q_r(T)$ expresados en kilovatios \[`kW`\] para visualización e ingeniería.
+    #[must_use]
+    pub fn van_heerden_heat_kw(&self, u: &Inputs, temp_k: f64) -> (f64, f64) {
+        let (q_gen_ks, q_rem_ks) = self.van_heerden_heat(u, temp_k);
+        let thermal_cap_kw_per_ks =
+            (self.params.densidad_proceso * self.params.cp_proceso * self.params.volumen_reactor)
+                / 1000.0;
+        (
+            q_gen_ks * thermal_cap_kw_per_ks,
+            q_rem_ks * thermal_cap_kw_per_ks,
+        )
     }
 }
 
@@ -345,6 +514,46 @@ impl BatchModel {
         let next = self.phase.finish_drain()?;
         self.phase = next;
         Ok(next)
+    }
+
+    /// Calcula el estado inicial diluido a partir de dos volúmenes cargados $V_A$ y $V_B$ \[`m³`\].
+    #[must_use]
+    pub fn mixed_initial_state(
+        va: f64,
+        vb: f64,
+        ca_tank: f64,
+        cb_tank: f64,
+        ta0: f64,
+        tb0: f64,
+        tj_init: f64,
+    ) -> State {
+        let mixed =
+            TwoStreamFeed::new(va, vb, ca_tank, cb_tank, ta0, tb0).mix_into_inputs(0.0, tj_init);
+        if mixed.f <= 1e-12 {
+            return State::new(0.0, 0.0, mixed.t0, mixed.tj0);
+        }
+        State::new(mixed.ca0, mixed.cb0, mixed.t0, mixed.tj0)
+    }
+
+    /// Ejecuta la carga bicomponente en el lote (transicionando a `Charging` si corresponde)
+    /// y devuelve el estado inicial mezclado resultante.
+    #[allow(clippy::too_many_arguments)]
+    pub fn charge_two_streams(
+        &mut self,
+        va: f64,
+        vb: f64,
+        ca_tank: f64,
+        cb_tank: f64,
+        ta0: f64,
+        tb0: f64,
+        tj_init: f64,
+    ) -> Result<State, InvalidBatchTransition> {
+        if self.phase != BatchPhase::Charging {
+            self.apply_op(BatchOp::Charge)?;
+        }
+        Ok(Self::mixed_initial_state(
+            va, vb, ca_tank, cb_tank, ta0, tb0, tj_init,
+        ))
     }
 
     /// Evalúa la constante cinética $k(T)$ según la ley de Arrhenius
@@ -457,11 +666,15 @@ impl Dynamics<PfrState> for PfrModel {
 /// Calcula el estado estacionario analítico para la concentración $C_A$ a una temperatura fija $T$.
 #[must_use]
 pub fn analytical_steady_state_ca(params: &ReactorParams, f: f64, ca0: f64, temp_k: f64) -> f64 {
-    let t = temp_k.max(1.0);
+    let ca0_clean = clean_non_negative(ca0);
+    if !f.is_finite() || f <= 1e-12 || ca0_clean <= 0.0 {
+        return 0.0;
+    }
+    let t = clean_temp_k(temp_k, 300.0);
     let k = params.factor_preexponencial_k0 * (-params.energia_activacion_sobre_r / t).exp();
     let tau = params.volumen_reactor / f;
-    let denom = 1.0 + (1.0 + 4.0 * k * tau * ca0).sqrt();
-    (2.0 * ca0) / denom
+    let denom = 1.0 + (1.0 + 4.0 * k * tau * ca0_clean).sqrt();
+    (2.0 * ca0_clean) / denom
 }
 
 /// Encuentra numéricamente todos los estados estacionarios $(C_A, C_B, T, T_j)$
@@ -469,12 +682,28 @@ pub fn analytical_steady_state_ca(params: &ReactorParams, f: f64, ca0: f64, temp
 /// de van Heerden $f(T) = Q_g(T) - Q_r(T) = 0$.
 #[must_use]
 pub fn find_steady_states(model: &CstrModel, u: &Inputs) -> Vec<State> {
-    let mut states = Vec::new();
-    let t_min = 290.0;
-    let t_max = 420.0;
-    let steps = 1300;
+    if !u.f.is_finite() || u.f <= 1e-12 {
+        return Vec::new();
+    }
+
+    let t0 = clean_temp_k(u.t0, 300.0);
+    let tj0 = clean_temp_k(u.tj0, 290.0);
+    let ca0 = clean_non_negative(u.ca0);
+    let cb0 = clean_non_negative(u.cb0);
+    let rho_cp = model.params.densidad_proceso * model.params.cp_proceso;
+    let dt_adiab = if rho_cp > 0.0 {
+        ((-model.params.entalpia_reaccion).max(0.0) * ca0.min(cb0)) / rho_cp
+    } else {
+        0.0
+    };
+
+    // Cota termodinámica para cubrir también perturbaciones fuertes (T0 alto o Fj = 0).
+    let t_min = 250.0_f64.min(t0 - 15.0).min(tj0 - 15.0).max(150.0);
+    let t_max = 500.0_f64.max(t0.max(tj0) + dt_adiab + 40.0).min(1200.0);
+    let steps = ((t_max - t_min) / 0.15).ceil().max(1000.0) as usize;
     let dt = (t_max - t_min) / (steps as f64);
 
+    let mut states = Vec::new();
     let mut prev_t = t_min;
     let (g0, r0) = model.van_heerden_heat(u, t_min);
     let mut prev_f = g0 - r0;
@@ -484,7 +713,8 @@ pub fn find_steady_states(model: &CstrModel, u: &Inputs) -> Vec<State> {
         let (g, r) = model.van_heerden_heat(u, t_curr);
         let f_curr = g - r;
 
-        if prev_f * f_curr <= 0.0 {
+        let crossed = (prev_f < 0.0 && f_curr >= 0.0) || (prev_f > 0.0 && f_curr <= 0.0);
+        if crossed {
             let mut a = prev_t;
             let mut b = t_curr;
             for _ in 0..50 {
@@ -500,22 +730,17 @@ pub fn find_steady_states(model: &CstrModel, u: &Inputs) -> Vec<State> {
                 }
             }
             let t_root = 0.5 * (a + b);
+            let (ca_root, cb_root) = model.steady_concentrations_at_temp(u, t_root);
 
-            let ca_root = if (u.ca0 - u.cb0).abs() < 1e-12 {
-                analytical_steady_state_ca(&model.params, u.f, u.ca0, t_root)
+            let fj = clean_non_negative(u.fj);
+            let tj0 = clean_temp_k(u.tj0, t_root);
+            let c_coolant = fj * model.params.densidad_refrigerante * model.params.cp_refrigerante;
+            let tj_root = if c_coolant + model.params.coef_transferencia_ua > 0.0 {
+                (c_coolant * tj0 + model.params.coef_transferencia_ua * t_root)
+                    / (c_coolant + model.params.coef_transferencia_ua)
             } else {
-                let tau = model.params.volumen_reactor / u.f;
-                let k = model.reaction_rate_constant(t_root);
-                let b_term = 1.0 + k * tau * (u.cb0 - u.ca0);
-                let disc = b_term * b_term + 4.0 * k * tau * u.ca0;
-                (-b_term + disc.sqrt()) / (2.0 * k * tau)
+                t_root
             };
-            let cb_root = u.cb0 - (u.ca0 - ca_root);
-
-            let c_coolant =
-                u.fj * model.params.densidad_refrigerante * model.params.cp_refrigerante;
-            let tj_root = (c_coolant * u.tj0 + model.params.coef_transferencia_ua * t_root)
-                / (c_coolant + model.params.coef_transferencia_ua);
 
             states.push(State {
                 ca: ca_root,
@@ -553,4 +778,106 @@ pub fn conservation_residuals(model: &CstrModel, x: &State, u: &Inputs) -> (f64,
         energy_residual_reactor,
         energy_residual_jacket,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn two_stream_feed_mixes_and_dilutes_streams_accurately() {
+        let ref_feed = TwoStreamFeed::reference();
+        let ref_inputs = ref_feed.mix_into_inputs(0.005, 290.0);
+        assert_eq!(ref_inputs, ReactorParams::default_reference_inputs());
+
+        // Mezcla asimétrica: 3 partes A (4000 M, 320 K) + 1 parte B (2000 M, 280 K)
+        let asym = TwoStreamFeed::new(0.009, 0.003, 4000.0, 2000.0, 320.0, 280.0);
+        let u = asym.mix_into_inputs(0.004, 295.0);
+        assert!((u.f - 0.012).abs() < 1e-12);
+        assert!((u.ca0 - 3000.0).abs() < 1e-12);
+        assert!((u.cb0 - 500.0).abs() < 1e-12);
+        assert!((u.t0 - 310.0).abs() < 1e-12);
+
+        // Caudal total nulo: sin NaN ni división por cero
+        let zero = TwoStreamFeed::new(0.0, 0.0, 4000.0, 2000.0, 300.0, 310.0);
+        let u_zero = zero.mix_into_inputs(0.005, 290.0);
+        assert_eq!(u_zero.f, 0.0);
+        assert!(u_zero.ca0.is_finite() && u_zero.cb0.is_finite() && u_zero.t0.is_finite());
+    }
+
+    #[test]
+    fn batch_model_charges_initial_state_from_two_volumes() {
+        let mut batch = BatchModel::new(ReactorParams::saponification());
+        let state = batch
+            .charge_two_streams(0.6, 0.4, 2000.0, 1500.0, 310.0, 290.0, 295.0)
+            .expect("carga inicial válida desde Idle");
+        assert_eq!(batch.phase, BatchPhase::Charging);
+        assert!((state.ca - 1200.0).abs() < 1e-12);
+        assert!((state.cb - 600.0).abs() < 1e-12);
+        assert!((state.t - 302.0).abs() < 1e-12);
+        assert_eq!(state.tj, 295.0);
+
+        // Durante Reacting no se puede recargar
+        batch.apply_op(BatchOp::StartReaction).unwrap();
+        assert!(
+            batch
+                .charge_two_streams(0.5, 0.5, 2000.0, 2000.0, 300.0, 300.0, 295.0)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn saponification_and_van_heerden_presets_are_valid_and_consistent() {
+        let sap = ReactorParams::saponification();
+        assert!(sap.validate().is_ok());
+        assert_eq!(sap.factor_preexponencial_k0, 1.68e4);
+        assert_eq!(sap.energia_activacion_sobre_r, 5_773.0);
+        assert_eq!(sap.entalpia_reaccion, -54_000.0);
+
+        let sap_u = ReactorParams::saponification_feed().mix_into_inputs(0.005, 293.15);
+        assert!((sap_u.ca0 - 500.0).abs() < 1e-12);
+        assert!((sap_u.cb0 - 500.0).abs() < 1e-12);
+
+        let vh = ReactorParams::van_heerden_multiplicity();
+        assert!(vh.validate().is_ok());
+        let ss = find_steady_states(
+            &CstrModel::new(vh),
+            &ReactorParams::van_heerden_feed().mix_into_inputs(0.005, 290.0),
+        );
+        assert_eq!(ss.len(), 3);
+    }
+
+    #[test]
+    fn van_heerden_handles_zero_flows_and_matches_kw_scaling() {
+        let model = CstrModel::with_reference_params();
+        let u_std = ReactorParams::default_reference_inputs();
+
+        let (qg_ks, qr_ks) = model.van_heerden_heat(&u_std, 330.0);
+        let (qg_kw, qr_kw) = model.van_heerden_heat_kw(&u_std, 330.0);
+        let cap_kw_per_ks = (model.params.densidad_proceso
+            * model.params.cp_proceso
+            * model.params.volumen_reactor)
+            / 1000.0;
+        assert!((qg_kw - qg_ks * cap_kw_per_ks).abs() < 1e-9);
+        assert!((qr_kw - qr_ks * cap_kw_per_ks).abs() < 1e-9);
+
+        // Con caudal nulo (p. ej. modo Batch) y sin refrigerante, no debe producir NaN
+        let u_zero = Inputs::new(0.0, 2000.0, 1500.0, 300.0, 0.0, 290.0);
+        let (qg_z, qr_z) = model.van_heerden_heat_kw(&u_zero, 330.0);
+        assert_eq!(qg_z, 0.0);
+        assert_eq!(qr_z, 0.0);
+        assert!(find_steady_states(&model, &u_zero).is_empty());
+
+        // Caso asimétrico ca0 != cb0 a baja temperatura (k*tau pequeño) sin cancelación numérica
+        let u_asym = Inputs::new(0.01, 2500.0, 1200.0, 300.0, 0.005, 290.0);
+        let (ca_asym, cb_asym) = model.steady_concentrations_at_temp(&u_asym, 290.0);
+        assert!(ca_asym.is_finite() && ca_asym <= u_asym.ca0 && ca_asym >= 0.0);
+        assert!((ca_asym - cb_asym - (u_asym.ca0 - u_asym.cb0)).abs() < 1e-9);
+
+        // Perturbación fuerte: refrigerante nulo (Fj = 0) y T0 elevada -> equilibrio > 420 K
+        let u_hot = Inputs::new(0.01, 2000.0, 2000.0, 365.0, 0.0, 290.0);
+        let ss_hot = find_steady_states(&model, &u_hot);
+        assert_eq!(ss_hot.len(), 1);
+        assert!(ss_hot[0].t > 445.0 && ss_hot[0].t < 470.0);
+    }
 }

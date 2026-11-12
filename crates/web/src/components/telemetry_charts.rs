@@ -79,11 +79,7 @@ where
 /// Helper para normalizar concentraciones a mol/L si vienen en mol/m³ del motor.
 #[inline]
 pub fn normalize_conc(val: f64) -> f64 {
-    if val > 10.0 {
-        val / 1000.0
-    } else {
-        val
-    }
+    if val > 10.0 { val / 1000.0 } else { val }
 }
 
 #[derive(Properties, PartialEq, Clone, Default)]

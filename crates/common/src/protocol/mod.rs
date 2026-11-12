@@ -121,6 +121,14 @@ mod tests {
             last_control: Some("valve".to_string()),
         };
 
+        let event = RoomEvent {
+            event_id: 1,
+            sim_time_s: 1.0,
+            user_name: "Alumno1".to_string(),
+            role: Role::Student,
+            description: "abrió válvula al 45%".to_string(),
+        };
+
         let snapshot = RoomSnapshot {
             room_id: "test-room".to_string(),
             reactor_type: ReactorType::Pfr,
@@ -141,6 +149,7 @@ mod tests {
             tj0: 295.0,
             latest_sample: sample.clone(),
             active_users: vec![active_user.clone()],
+            recent_events: vec![event.clone()],
         };
 
         let join_res = JoinRoomResponse {
@@ -156,6 +165,7 @@ mod tests {
             samples: vec![sample],
             snapshot: Some(snapshot),
             active_users: vec![active_user],
+            recent_events: vec![event],
         };
 
         let parsed_telemetry = TelemetryResponse::from_json(&telemetry_res.to_json()).unwrap();
@@ -200,5 +210,19 @@ mod tests {
             CommandPayload::from_json(&bad_cmd),
             Err(ProtocolError::UnknownType(_))
         ));
+    }
+
+    #[test]
+    fn test_room_event_roundtrip() {
+        let evt = RoomEvent {
+            event_id: 42,
+            sim_time_s: 12.3,
+            user_name: "Docente".to_string(),
+            role: Role::Teacher,
+            description: "ajustó PID a 345.0 K (AUTO)".to_string(),
+        };
+        let json = evt.to_json();
+        let parsed = RoomEvent::from_json(&json).unwrap();
+        assert_eq!(evt, parsed);
     }
 }
