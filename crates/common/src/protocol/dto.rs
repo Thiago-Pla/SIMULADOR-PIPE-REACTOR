@@ -601,6 +601,45 @@ impl FromJson for ActiveUserDto {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RoomEvent {
+    pub event_id: u64,
+    pub sim_time_s: f64,
+    pub user_name: String,
+    pub role: Role,
+    pub description: String,
+}
+
+impl ToJson for RoomEvent {
+    fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("event_id".to_string(), Json::from_u64(self.event_id)),
+            ("sim_time_s".to_string(), Json::from_f64(self.sim_time_s)),
+            ("user_name".to_string(), Json::string(&self.user_name)),
+            ("role".to_string(), self.role.to_json()),
+            ("description".to_string(), Json::string(&self.description)),
+        ])
+    }
+}
+
+impl FromJson for RoomEvent {
+    fn from_json(json: &Json) -> Result<Self, ProtocolError> {
+        let obj = as_object(json)?;
+        let event_id = get_u64(obj, "event_id")?;
+        let sim_time_s = get_f64(obj, "sim_time_s")?;
+        let user_name = get_str(obj, "user_name")?;
+        let role = Role::from_json(field(obj, "role")?)?;
+        let description = get_str(obj, "description")?;
+        Ok(RoomEvent {
+            event_id,
+            sim_time_s,
+            user_name,
+            role,
+            description,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TelemetrySample {
     pub seq_id: u64,
     pub epoch: u64,
@@ -727,11 +766,13 @@ pub struct RoomSnapshot {
     pub tj0: f64,
     pub latest_sample: TelemetrySample,
     pub active_users: Vec<ActiveUserDto>,
+    pub recent_events: Vec<RoomEvent>,
 }
 
 impl ToJson for RoomSnapshot {
     fn to_json(&self) -> Json {
         let users_arr = Json::Arr(self.active_users.iter().map(|u| u.to_json()).collect());
+        let events_arr = Json::Arr(self.recent_events.iter().map(|e| e.to_json()).collect());
         Json::Obj(vec![
             ("room_id".to_string(), Json::string(&self.room_id)),
             ("reactor_type".to_string(), self.reactor_type.to_json()),
@@ -760,6 +801,7 @@ impl ToJson for RoomSnapshot {
             ("tj0".to_string(), Json::from_f64(self.tj0)),
             ("latest_sample".to_string(), self.latest_sample.to_json()),
             ("active_users".to_string(), users_arr),
+            ("recent_events".to_string(), events_arr),
         ])
     }
 }
@@ -801,6 +843,23 @@ impl FromJson for RoomSnapshot {
             }
         };
 
+        let mut recent_events = Vec::new();
+        if let Some(json_val) = opt_field(obj, "recent_events") {
+            match json_val {
+                Json::Null => {}
+                Json::Arr(arr) => {
+                    for item in arr {
+                        recent_events.push(RoomEvent::from_json(item)?);
+                    }
+                }
+                _ => {
+                    return Err(ProtocolError::InvalidFieldType(
+                        "recent_events debe ser un array".to_string(),
+                    ));
+                }
+            }
+        }
+
         Ok(RoomSnapshot {
             room_id,
             reactor_type,
@@ -821,6 +880,7 @@ impl FromJson for RoomSnapshot {
             tj0,
             latest_sample,
             active_users,
+            recent_events,
         })
     }
 }
@@ -852,12 +912,14 @@ pub struct TelemetryResponse {
     pub samples: Vec<TelemetrySample>,
     pub snapshot: Option<RoomSnapshot>,
     pub active_users: Vec<ActiveUserDto>,
+    pub recent_events: Vec<RoomEvent>,
 }
 
 impl ToJson for TelemetryResponse {
     fn to_json(&self) -> Json {
         let samples_arr = Json::Arr(self.samples.iter().map(|s| s.to_json()).collect());
         let users_arr = Json::Arr(self.active_users.iter().map(|u| u.to_json()).collect());
+        let events_arr = Json::Arr(self.recent_events.iter().map(|e| e.to_json()).collect());
 
         let fields = vec![
             ("epoch".to_string(), Json::from_u64(self.epoch)),
@@ -873,6 +935,7 @@ impl ToJson for TelemetryResponse {
                 self.snapshot.as_ref().map_or(Json::Null, |s| s.to_json()),
             ),
             ("active_users".to_string(), users_arr),
+            ("recent_events".to_string(), events_arr),
         ];
 
         Json::Obj(fields)
@@ -915,6 +978,23 @@ impl FromJson for TelemetryResponse {
             }
         };
 
+        let mut recent_events = Vec::new();
+        if let Some(json_val) = opt_field(obj, "recent_events") {
+            match json_val {
+                Json::Null => {}
+                Json::Arr(arr) => {
+                    for item in arr {
+                        recent_events.push(RoomEvent::from_json(item)?);
+                    }
+                }
+                _ => {
+                    return Err(ProtocolError::InvalidFieldType(
+                        "recent_events debe ser un array".to_string(),
+                    ));
+                }
+            }
+        }
+
         Ok(TelemetryResponse {
             epoch,
             speed,
@@ -922,6 +1002,7 @@ impl FromJson for TelemetryResponse {
             samples,
             snapshot,
             active_users,
+            recent_events,
         })
     }
 }

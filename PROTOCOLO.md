@@ -108,6 +108,15 @@ Retorna el `snapshot` completo con el estado de la planta, variables operativas 
         "role": "teacher",
         "last_control": null
       }
+    ],
+    "recent_events": [
+      {
+        "event_id": 1,
+        "sim_time_s": 0.0,
+        "user_name": "Docente1",
+        "role": "teacher",
+        "description": "ingresó a la sala como Docente"
+      }
     ]
   }
 }
@@ -149,6 +158,15 @@ Devuelve el vector de muestras registradas desde la secuencia `since_seq`. Si el
       "user_name": "Docente1",
       "role": "teacher",
       "last_control": "set_valve_manual"
+    }
+  ],
+  "recent_events": [
+    {
+      "event_id": 2,
+      "sim_time_s": 4.6,
+      "user_name": "Docente1",
+      "role": "teacher",
+      "description": "fijó apertura manual de válvula al 52.4%"
     }
   ]
 }
@@ -274,3 +292,25 @@ seq_id,epoch,sim_time_s,ca,cb,t_real,t_measured,tj,valve_cmd_pct,pid_sp,stiffnes
 1,1,0.1,1.0,1.0,300.0,300.02,295.0,0.0,350.0,false,
 2,1,0.2,0.99,0.99,300.2,300.19,295.0,15.0,350.0,false,
 ```
+
+---
+
+### 3.7. Pila de Eventos de Maniobra (`RoomEvent`)
+
+Representa una acción ejecutada en la sala (cambio de modo, cambio PID, perturbación, rebobinado o avance de batch) registrada con orden monótono y tiempo de simulación:
+
+```json
+{
+  "event_id": 14,
+  "sim_time_s": 23.4,
+  "user_name": "Docente1",
+  "role": "teacher",
+  "description": "ajustó Consigna PID a 345.0 K (AUTO)"
+}
+```
+* `event_id`: Identificador entero de 64 bits incremental por sala.
+* `sim_time_s`: Tiempo físico del reactor en segundos al momento de la maniobra.
+* `user_name`: Nombre del operador o docente que originó el comando.
+* `role`: `"teacher"` o `"student"`.
+* `description`: Texto explicativo en español de la acción realizada.
+
