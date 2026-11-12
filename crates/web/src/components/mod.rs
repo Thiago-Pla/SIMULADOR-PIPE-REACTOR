@@ -14,6 +14,9 @@ pub mod lobby;
 pub mod pfr_axial_chart;
 pub mod pid_panel;
 pub mod reactor_stage_3d;
+pub mod room_activity_stack;
 pub mod scenarios_panel;
 pub mod time_bar;
 pub mod van_heerden_modal;
+
+pub use room_activity_stack::RoomActivityStack;

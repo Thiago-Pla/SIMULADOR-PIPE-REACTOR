@@ -1,10 +1,12 @@
 //! Modulo de gestion y estado de sala para el simulador.
 
+use std::collections::VecDeque;
+
 use common::csv::to_csv;
 use common::protocol::dto::{
     ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload, CreateRoomRequest,
-    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, RoomSnapshot, ScenarioKind,
-    SimSpeed, TelemetryResponse, TelemetrySample,
+    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, Role, RoomEvent,
+    RoomSnapshot, ScenarioKind, SimSpeed, TelemetryResponse, TelemetrySample,
 };
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
@@ -15,6 +17,7 @@ use simulator_core::telemetry::{TelemetryData, TelemetryLog};
 use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
 
 pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
+pub const MAX_ROOM_EVENTS: usize = 50;
 
 /// Reactor activo de la sala: tiene el reactor correspondiente a lo elegido.
 pub enum RoomReactor {
@@ -24,6 +27,7 @@ pub enum RoomReactor {
     Batch {
         simulator: RoomSimulator<State, BatchModel>,
         batch_phase: BatchPhase,
+        phase_history: Vec<(u64, BatchPhase)>,
     },
     Pfr {
         simulator: Box<RoomSimulator<PfrState, PfrModel>>,
@@ -90,6 +94,7 @@ impl RoomReactor {
                 RoomReactor::Batch {
                     simulator,
                     batch_phase: BatchPhase::Idle,
+                    phase_history: vec![(0, BatchPhase::Idle)],
                 }
             }
             ReactorType::Pfr => {
@@ -256,6 +261,7 @@ impl RoomReactor {
             RoomReactor::Batch {
                 simulator,
                 batch_phase,
+                ..
             } => {
                 if *batch_phase == BatchPhase::Reacting {
                     simulator.step();
@@ -365,6 +371,7 @@ impl RoomReactor {
             RoomReactor::Batch {
                 simulator,
                 batch_phase,
+                phase_history,
             } => {
                 let next = batch_phase.apply_op(op).map_err(|e| e.to_string())?;
                 // Al cargar un nuevo lote, restablecemos reactivos frescos a condiciones de entrada (CA0, CB0, T0)
@@ -374,6 +381,8 @@ impl RoomReactor {
                     simulator.set_state(State::new(inp.ca0, inp.cb0, inp.t0, tj_actual));
                 }
                 *batch_phase = next;
+                let current_ticks = simulator.ticks();
+                phase_history.push((current_ticks, next));
                 Ok(next)
             }
             _ => Err("Operacion de batch no soportada en reactores CSTR/PFR".to_string()),
@@ -383,7 +392,23 @@ impl RoomReactor {
     pub fn rewind_to(&mut self, target_time_s: f64) -> (u64, f64) {
         match self {
             RoomReactor::Cstr { simulator } => simulator.rewind_to(target_time_s),
-            RoomReactor::Batch { simulator, .. } => simulator.rewind_to(target_time_s),
+            RoomReactor::Batch {
+                simulator,
+                batch_phase,
+                phase_history,
+            } => {
+                let (restored_epoch, restored_t) = simulator.rewind_to(target_time_s);
+                let restored_ticks = simulator.ticks();
+                if let Some((_, phase)) = phase_history
+                    .iter()
+                    .rev()
+                    .find(|(t, _)| *t <= restored_ticks)
+                {
+                    *batch_phase = *phase;
+                }
+                phase_history.retain(|(t, _)| *t <= restored_ticks);
+                (restored_epoch, restored_t)
+            }
             RoomReactor::Pfr { simulator } => simulator.rewind_to(target_time_s),
         }
     }
@@ -406,6 +431,8 @@ pub struct Sala {
     pub speed: SimSpeed,
     pub users: Vec<ActiveUserDto>,
     pub rewound_to_sim_time_s: Option<f64>,
+    pub events: VecDeque<RoomEvent>,
+    pub next_event_id: u64,
 }
 
 impl Sala {
@@ -421,7 +448,40 @@ impl Sala {
             speed: SimSpeed::X1,
             users: Vec::new(),
             rewound_to_sim_time_s: None,
+            events: VecDeque::with_capacity(MAX_ROOM_EVENTS),
+            next_event_id: 1,
         }
+    }
+
+    /// Registra un evento en la pila
+    pub fn push_event(
+        &mut self,
+        user_name: Option<&str>,
+        role_override: Option<Role>,
+        description: String,
+    ) {
+        let name = user_name.unwrap_or("Sistema").to_string();
+        let role = role_override.unwrap_or_else(|| {
+            self.users
+                .iter()
+                .find(|u| u.user_name == name)
+                .map(|u| u.role)
+                .unwrap_or(Role::Teacher)
+        });
+
+        let event = RoomEvent {
+            event_id: self.next_event_id,
+            sim_time_s: self.reactor.simulation_time_seconds(),
+            user_name: name,
+            role,
+            description,
+        };
+        self.next_event_id += 1;
+
+        if self.events.len() >= MAX_ROOM_EVENTS {
+            self.events.pop_back();
+        }
+        self.events.push_front(event);
     }
 
     /// Genera una foto completa del estado actual de la sala.
@@ -486,11 +546,19 @@ impl Sala {
             tj0: inputs.tj0,
             latest_sample,
             active_users: self.users.clone(),
+            recent_events: self.events.iter().cloned().collect(),
         }
     }
 
     /// Registra un usuario en la sala y devuelve la foto inicial del estado.
     pub fn join(&mut self, req: JoinRoomRequest) -> JoinRoomResponse {
+        let role_desc = match req.role {
+            Role::Teacher => "Docente",
+            Role::Student => "Operador",
+        };
+        let desc = format!("ingresó a la sala como {}", role_desc);
+        self.push_event(Some(&req.user_name), Some(req.role), desc);
+
         if let Some(user) = self.users.iter_mut().find(|u| u.user_name == req.user_name) {
             user.role = req.role;
         } else {
@@ -552,9 +620,24 @@ impl Sala {
     }
     /// vuelve atras al reactor y el buffer de telemetria a un tiempo anterior
     pub fn rewind_to(&mut self, target_sim_time_s: f64) -> f64 {
+        self.rewind_to_by(None, target_sim_time_s)
+    }
+
+    /// Rebobina la sala registrando en el historial quien lo hizo
+    pub fn rewind_to_by(&mut self, user_name: Option<&str>, target_sim_time_s: f64) -> f64 {
         let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
         self.log.rewind_to(restored_t);
         self.rewound_to_sim_time_s = Some(restored_t);
+        let role_override = if user_name.is_none() {
+            Some(Role::Teacher)
+        } else {
+            None
+        };
+        self.push_event(
+            user_name,
+            role_override,
+            format!("rebobinó la simulación a t = {:.1} s", restored_t),
+        );
         restored_t
     }
 
@@ -575,6 +658,11 @@ impl Sala {
                     ));
                 }
                 self.reactor.set_valve_manual(opening_pct);
+                self.push_event(
+                    user_name,
+                    None,
+                    format!("fijó apertura manual de válvula al {:.1}%", opening_pct),
+                );
                 self.update_user_last_control(user_name, "SetValveManual");
                 Ok(())
             }
@@ -585,6 +673,19 @@ impl Sala {
                     return Err(format!("Temperatura invalida: {} K", setpoint_k));
                 }
                 self.reactor.set_pid_auto(auto, setpoint_k);
+                if auto {
+                    self.push_event(
+                        user_name,
+                        None,
+                        format!("activó modo PID AUTO con {:.1} K", setpoint_k),
+                    );
+                } else {
+                    self.push_event(
+                        user_name,
+                        None,
+                        "cambio a control MANUAL de válvula".to_string(),
+                    );
+                }
                 self.update_user_last_control(user_name, "SetPidMode");
                 Ok(())
             }
@@ -605,6 +706,11 @@ impl Sala {
                     ));
                 }
                 self.reactor.set_pid_params(kp, ti, td)?;
+                self.push_event(
+                    user_name,
+                    None,
+                    format!("actualizó PID (Kp={:.2}, Ti={:.1}s, Td={:.2}s)", kp, ti, td),
+                );
                 self.update_user_last_control(user_name, "SetPidParams");
                 Ok(())
             }
@@ -630,16 +736,63 @@ impl Sala {
                     return Err(format!("Temperatura T0 invalida: {} K", t0));
                 }
                 self.reactor.set_feed(f, ca0, cb0, t0);
+                self.push_event(
+                    user_name,
+                    None,
+                    format!(
+                        "ajuste de alimentación (F={:.3} m³/s, CA0={:.1}, CB0={:.1}, T0={:.1} K)",
+                        f, ca0, cb0, t0
+                    ),
+                );
                 self.update_user_last_control(user_name, "SetFeed");
                 Ok(())
             }
             CommandPayload::InjectPerturbation { kind, .. } => {
                 self.reactor.apply_perturbation(&kind);
+                let desc = match &kind {
+                    PerturbationKind::FeedTempStep { delta_t0_k } => {
+                        format!(
+                            "perturbación de temperatura de entrada {:+.1} K",
+                            delta_t0_k
+                        )
+                    }
+                    PerturbationKind::FeedFlowStep { delta_f } => {
+                        format!("perturbación de caudal {:+.3} m³/s", delta_f)
+                    }
+                    PerturbationKind::FeedConcStep {
+                        delta_ca0,
+                        delta_cb0,
+                    } => {
+                        format!(
+                            "perturbación de concentración (ΔCA0={:+.1}, ΔCB0={:+.1} mol/m³)",
+                            delta_ca0, delta_cb0
+                        )
+                    }
+                    PerturbationKind::JacketTempStep { delta_tj0_k } => {
+                        format!(
+                            "perturbación de temperatura de camisa {:+.1} K",
+                            delta_tj0_k
+                        )
+                    }
+                };
+                self.push_event(user_name, None, format!("agregó perturbación: {}", desc));
                 self.update_user_last_control(user_name, "InjectPerturbation");
                 Ok(())
             }
             CommandPayload::SetSimSpeed { speed } => {
                 self.speed = speed;
+                let speed_str = match speed {
+                    SimSpeed::Paused => "Pausado",
+                    SimSpeed::X1 => "1x",
+                    SimSpeed::X5 => "5x",
+                    SimSpeed::X10 => "10x",
+                    SimSpeed::X50 => "50x",
+                };
+                self.push_event(
+                    user_name,
+                    None,
+                    format!("cambió velocidad de simulación a {}", speed_str),
+                );
                 self.update_user_last_control(user_name, "SetSimSpeed");
                 Ok(())
             }
@@ -650,12 +803,18 @@ impl Sala {
                         target_sim_time_s
                     ));
                 }
-                self.rewind_to(target_sim_time_s);
+                self.rewind_to_by(user_name, target_sim_time_s);
                 self.update_user_last_control(user_name, "Rewind");
                 Ok(())
             }
             CommandPayload::ApplyScenario { scenario, .. } => {
                 self.reactor.apply_scenario(scenario);
+                let scen_str = match scenario {
+                    ScenarioKind::Startup => "Arranque",
+                    ScenarioKind::Servo => "Servo",
+                    ScenarioKind::Regulatory => "Regulatorio",
+                };
+                self.push_event(user_name, None, format!("aplicó escenario '{}'", scen_str));
                 self.update_user_last_control(user_name, "ApplyScenario");
                 Ok(())
             }
@@ -674,6 +833,17 @@ impl Sala {
             BatchOpDto::Drain => BatchOp::Drain,
         };
         let new_phase = self.reactor.apply_batch_op(op)?;
+        let phase_name = match new_phase {
+            BatchPhase::Idle => "Idle",
+            BatchPhase::Charging => "Charging",
+            BatchPhase::Reacting => "Reacting",
+            BatchPhase::Draining => "Draining",
+        };
+        self.push_event(
+            user_name,
+            None,
+            format!("operacion de Batch -> {}", phase_name),
+        );
         self.update_user_last_control(user_name, "BatchOp");
         Ok(to_batch_phase_dto(new_phase))
     }
@@ -715,6 +885,7 @@ impl Sala {
                     samples,
                     snapshot: None,
                     active_users: self.users.clone(),
+                    recent_events: self.events.iter().cloned().collect(),
                 }
             }
             Err(_) => TelemetryResponse {
@@ -724,6 +895,7 @@ impl Sala {
                 samples: Vec::new(),
                 snapshot: Some(self.snapshot()),
                 active_users: self.users.clone(),
+                recent_events: self.events.iter().cloned().collect(),
             },
         }
     }
@@ -1241,5 +1413,113 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert!(lines[0].starts_with("seq_id,epoch,sim_time_s"));
         assert!(lines[1].starts_with("1,1,0.1,"));
+    }
+
+    #[test]
+    fn test_room_events_lifo_and_capacity_limit() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 123,
+        };
+        let mut sala = Sala::new("sala-events".to_string(), req);
+
+        sala.join(JoinRoomRequest {
+            user_name: "Docente1".to_string(),
+            role: Role::Teacher,
+        });
+        assert_eq!(sala.events.len(), 1);
+        assert_eq!(sala.events[0].user_name, "Docente1");
+        assert_eq!(sala.events[0].role, Role::Teacher);
+        assert!(sala.events[0].description.contains("ingresó a la sala"));
+
+        sala.apply_command(
+            Some("Docente1"),
+            CommandPayload::SetValveManual {
+                opening_pct: 60.0,
+                client_seq: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(sala.events.len(), 2);
+        assert_eq!(sala.events[0].event_id, 2);
+        assert!(sala.events[0].description.contains("60.0%"));
+
+        for i in 0..60 {
+            sala.push_event(Some("Alumno"), Some(Role::Student), format!("accion {}", i));
+        }
+        assert_eq!(sala.events.len(), MAX_ROOM_EVENTS);
+        assert_eq!(sala.events[0].description, "accion 59");
+    }
+
+    #[test]
+    fn test_batch_phase_restored_on_rewind() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Batch,
+            seed: 777,
+        };
+        let mut sala = Sala::new("sala".to_string(), req);
+        sala.join(JoinRoomRequest {
+            user_name: "Operador".to_string(),
+            role: Role::Student,
+        });
+
+        assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
+
+        sala.apply_batch_op(
+            Some("Operador"),
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 1,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Charging)
+        );
+
+        sala.apply_batch_op(
+            Some("Operador"),
+            BatchOpRequest {
+                op: BatchOpDto::StartReaction,
+                client_seq: 2,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Reacting)
+        );
+
+        for _ in 0..60 {
+            sala.tick();
+        }
+        assert_eq!(sala.reactor.simulation_time_seconds(), 6.0);
+
+        sala.apply_batch_op(
+            Some("Operador"),
+            BatchOpRequest {
+                op: BatchOpDto::Drain,
+                client_seq: 3,
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Draining)
+        );
+
+        let restored_t = sala.rewind_to(5.0);
+        assert_eq!(restored_t, 5.0);
+        assert_eq!(
+            sala.reactor.current_batch_phase(),
+            Some(BatchPhase::Reacting)
+        );
+
+        assert!(
+            sala.events[0]
+                .description
+                .contains("rebobinó la simulación")
+        );
     }
 }
