@@ -132,17 +132,17 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                 "Q_r = U·A·(T - T_j) + F·ρ·Cp·(T - T_0)",
                 vec![
                     (
-                        "T_j Refrigerante",
+                        "Temp. Camisa",
                         format!("{:.1} K ({:.1} °C)", frame.tj_k, frame.tj_k - 273.15),
                         "text-sky-400",
                     ),
                     (
-                        "Salto Térmico (T - T_j)",
+                        "Salto Térmico (Reactor - Camisa)",
                         format!("{:+.1} K", frame.t_real_k - frame.tj_k),
                         "text-amber-300",
                     ),
                     (
-                        "Calor Removido Q_r",
+                        "Calor Removido",
                         format!("{:.2} kW", frame.q_rem_kw),
                         "text-emerald-400",
                     ),
@@ -169,7 +169,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-amber-300",
                     ),
                     (
-                        "Error de Control (T_med - SP)",
+                        "Error de Control (T_medida - SP)",
                         format!("{:+.2} K", frame.t_meas_k - frame.t_sp_k),
                         if (frame.t_meas_k - frame.t_sp_k).abs() > 3.0 {
                             "text-rose-400"
@@ -190,12 +190,12 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                 "τ_s · dT_med/dt = T_real - T_med + η(t)",
                 vec![
                     (
-                        "T_medida (Sensor RTD)",
+                        "Temp. Medida (RTD)",
                         format!("{:.2} K", frame.t_meas_k),
                         "text-amber-300",
                     ),
                     (
-                        "T_real (Fluido Interno)",
+                        "Temp. Real (Fluido)",
                         format!("{:.2} K", frame.t_real_k),
                         "text-rose-300",
                     ),
@@ -274,12 +274,12 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-amber-300",
                     ),
                     (
-                        "Conc. Entrada C_A0",
+                        "Conc. Entrada A",
                         format!("{:.0} mol/m³", frame.ca0_mol_m3),
                         "text-emerald-400",
                     ),
                     (
-                        "Temp. Entrada T_0",
+                        "Temp. Entrada",
                         format!("{:.1} K", frame.t0_k),
                         "text-[var(--ink)]",
                     ),
@@ -302,7 +302,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-rose-400",
                     ),
                     (
-                        "T_máx en Hot-Spot",
+                        "Temp. Máxima (Hot-Spot)",
                         format!(
                             "{:.1} K ({:.1} °C)",
                             frame.hot_spot_temp_k,
@@ -311,12 +311,12 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-amber-300",
                     ),
                     (
-                        "Sobretemperatura (T_máx - T_0)",
+                        "Sobretemperatura (Pico - Entrada)",
                         format!("{:+.1} K", frame.hot_spot_temp_k - frame.t0_k),
                         "text-rose-300",
                     ),
                     (
-                        "Conversión Salida X_A",
+                        "Conversión de Salida",
                         format!("{:.1}%", frame.conversion * 100.0),
                         "text-emerald-400",
                     ),
@@ -332,12 +332,12 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                 "r = k_0 · exp(-E_a / R·T) · C_A · C_B   |   Q_g = (-ΔH) · r · V",
                 vec![
                     (
-                        "Conversión Química X_A",
+                        "Conversión Química",
                         format!("{:.1}%", frame.conversion * 100.0),
                         "text-emerald-400",
                     ),
                     (
-                        "Concentraciones C_A / C_B",
+                        "Concentraciones (Reactivos A / B)",
                         format!("{:.0} / {:.0} mol/m³", frame.ca_mol_m3, frame.cb_mol_m3),
                         "text-sky-400",
                     ),
@@ -347,7 +347,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-amber-300",
                     ),
                     (
-                        "Calor Generado Q_g vs Q_r",
+                        "Calor Generado vs Removido",
                         format!("{:.1} kW / {:.1} kW", frame.q_gen_kw, frame.q_rem_kw),
                         if frame.q_gen_kw > frame.q_rem_kw * 1.15 {
                             "text-rose-400"
@@ -720,7 +720,7 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         >
                             <span class="flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-emerald-400" />
-                                <span>{ "Conversión X_A" }</span>
+                                <span>{ "Conversión" }</span>
                             </span>
                             <span class="font-bold">{ format!("{:.1}% · r {:.1}", frame.conversion * 100.0, frame.reaction_rate) }</span>
                         </button>
@@ -739,9 +739,9 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         >
                             <span class="flex items-center gap-1.5">
                                 <span class="w-2 h-2 rounded-full bg-sky-400" />
-                                <span>{ format!("T_j {:.1} K", frame.tj_k) }</span>
+                                <span>{ format!("Camisa {:.1} K", frame.tj_k) }</span>
                             </span>
-                            <span class="font-bold">{ format!("Q_g/Q_r {:.0}/{:.0} kW", frame.q_gen_kw, frame.q_rem_kw) }</span>
+                            <span class="font-bold">{ format!("Gen/Rem {:.0}/{:.0} kW", frame.q_gen_kw, frame.q_rem_kw) }</span>
                         </button>
 
                         <button

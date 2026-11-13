@@ -183,7 +183,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         } else {
                             "px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40"
                         }}>
-                            { if is_auto { "🤖 AUTO (PID)" } else { "MANUAL" } }
+                            { if is_auto { "AUTO (PID)" } else { "MANUAL" } }
                         </span>
                     </div>
                     <span class={classes!(
@@ -228,7 +228,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
             <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
                 <div class="flex justify-between items-center text-[10px] uppercase tracking-wider font-bold text-white">
-                    <span>{ "Alimentación (F_A / F_B)" }</span>
+                    <span>{ "Alimentación (Caudal A / B)" }</span>
                     <span class="tabular-nums text-sky-300 font-extrabold">
                         { format!("Total: {:.1} L/s", f_total_ls) }
                     </span>
@@ -236,7 +236,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
                 <div>
                     <div class="flex justify-between text-[10.5px] mb-0.5">
-                        <span class="font-semibold text-emerald-400">{ "Tubo A (F_A):" }</span>
+                        <span class="font-semibold text-emerald-400">{ "Caudal Tubo A:" }</span>
                         <span class="font-bold text-white tabular-nums">{ format!("{:.1} L/s", fa_ls) }</span>
                     </div>
                     <input
@@ -263,7 +263,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
                 <div>
                     <div class="flex justify-between text-[10.5px] mb-0.5">
-                        <span class="font-semibold text-indigo-300">{ "Tubo B (F_B):" }</span>
+                        <span class="font-semibold text-indigo-300">{ "Caudal Tubo B:" }</span>
                         <span class="font-bold text-white tabular-nums">{ format!("{:.1} L/s", fb_ls) }</span>
                     </div>
                     <input
@@ -290,11 +290,11 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
                 <div class="grid grid-cols-2 gap-1.5 text-[9.5px] pt-1.5 border-t border-[var(--line)]">
                     <div class="flex flex-col">
-                        <span class="text-white font-medium">{ "C_A0 diluido entrada:" }</span>
+                        <span class="text-white font-medium">{ "Conc. Entrada A diluida:" }</span>
                         <span class="font-bold text-emerald-400 tabular-nums">{ format!("{:.0} mol/m³", ca0) }</span>
                     </div>
                     <div class="flex flex-col">
-                        <span class="text-white font-medium">{ "C_B0 diluido entrada:" }</span>
+                        <span class="text-white font-medium">{ "Conc. Entrada B diluida:" }</span>
                         <span class="font-bold text-indigo-300 tabular-nums">{ format!("{:.0} mol/m³", cb0) }</span>
                     </div>
                 </div>

@@ -176,11 +176,11 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                     <div class="flex items-center justify-between text-[10.5px] font-bold text-white pt-1.5 border-t border-[var(--line)] tabular-nums">
                         <span class="flex items-center gap-1.5">
                             <span class="w-2 h-2 rounded-full bg-emerald-400" />
-                            { format!("T_real: {:.1} K", t_real_val) }
+                            { format!("Temp. Reactor: {:.1} K", t_real_val) }
                         </span>
                         <span class="flex items-center gap-1.5">
                             <span class="w-2 h-2 rounded-full bg-sky-400" />
-                            { format!("T_j: {:.1} K", current_ref.map_or(295.0, |s| s.tj)) }
+                            { format!("Temp. Camisa: {:.1} K", current_ref.map_or(295.0, |s| s.tj)) }
                         </span>
                     </div>
                 </div>
@@ -189,7 +189,7 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                     <div class="flex items-center justify-between text-[10.5px] tracking-[0.14em] uppercase font-bold text-white mb-2">
                         <span>{ "ESTABILIDAD DE ESPECIES" }</span>
                         <span class="px-2.5 py-0.5 rounded-full bg-pink-500/20 text-white border border-pink-400/50 font-extrabold text-[10px] tabular-nums">
-                            { format!("C_A: {:.2} M", ca_val) }
+                            { format!("Conc. A: {:.2} M", ca_val) }
                         </span>
                     </div>
 
@@ -206,11 +206,11 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                     <div class="flex items-center justify-between text-[10.5px] font-bold text-white pt-1.5 border-t border-[var(--line)] tabular-nums">
                         <span class="flex items-center gap-1.5">
                             <span class="w-2 h-2 rounded-full bg-pink-500" />
-                            { format!("C_A: {:.3} M", ca_val) }
+                            { format!("Conc. A: {:.3} M", ca_val) }
                         </span>
                         <span class="flex items-center gap-1.5">
                             <span class="w-2 h-2 rounded-full bg-cyan-400" />
-                            { format!("C_B: {:.3} M", cb_val) }
+                            { format!("Conc. B: {:.3} M", cb_val) }
                         </span>
                     </div>
                 </div>

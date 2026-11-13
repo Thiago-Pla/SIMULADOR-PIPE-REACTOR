@@ -176,7 +176,7 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         { format!("T(z) Pico: {:.1} K", max_t) }
                     </span>
                     <span class="text-white font-extrabold">
-                        { format!("C_A(Salida): {:.3} M", ca_out_molar) }
+                        { format!("Conc. A (Salida): {:.3} M", ca_out_molar) }
                     </span>
                 </div>
             </div>

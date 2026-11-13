@@ -174,9 +174,9 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             Callback::from(move |_| cb.emit(PerturbationKind::FeedFlowStep { delta_f: 0.3 }))
                         }}
                         class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
-                        title="Aumentar caudal de alimentación F un 30%"
+                        title="Aumentar caudal de alimentación un 30%"
                     >
-                        { "+30% (F)" }
+                        { "+30% Caudal" }
                     </button>
 
                     <button
@@ -187,7 +187,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                         class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
                         title="Pico de concentración +0.3 M (300 mol/m³)"
                     >
-                        { "+0.3 M (C_A)" }
+                        { "+0.3 M Conc. A" }
                     </button>
 
                     <button
@@ -196,9 +196,9 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             Callback::from(move |_| cb.emit(PerturbationKind::JacketTempStep { delta_tj0_k: 8.0 }))
                         }}
                         class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
-                        title="Falla temporal en camisa de refrigeración (+8 K Tj)"
+                        title="Falla temporal en camisa de refrigeración (+8 K)"
                     >
-                        { "+8 K (T_j)" }
+                        { "+8 K Camisa" }
                     </button>
                 </div>
             </div>
@@ -228,20 +228,6 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                     html! {}
                 }
             }
-
-            <div class="mt-auto p-3 rounded-2xl bg-[var(--chip)]/85 text-white border border-[var(--line)] text-[11px]">
-                <div class="font-bold text-[10.5px] uppercase tracking-wider text-sky-400 mb-1.5 flex items-center justify-between">
-                    <span>{ "MODELO MATEMÁTICO" }</span>
-                    <span class="text-[10px] text-white font-bold">{ "SI" }</span>
-                </div>
-                <div class="text-[10.5px] font-semibold leading-relaxed text-white bg-[var(--bg)]/85 px-2.5 py-2 rounded-lg border border-[var(--line)] mb-2">
-                    <div>{ "dC_A/dt = (F/V)(C_A0 - C_A) - k·C_A" }</div>
-                    <div class="mt-0.5 text-amber-300">{ "dT/dt = q_feed + q_rxn - q_jacket" }</div>
-                </div>
-                <p class="scada-text-justify text-[10px] text-white leading-relaxed m-0">
-                    { "El balance de materia y energía se integra mediante el algoritmo Dormand-Prince Dopri5(4) de paso adaptativo acoplado a lazo PID térmico." }
-                </p>
-            </div>
         </aside>
     }
 }
