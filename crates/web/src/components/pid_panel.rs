@@ -1,5 +1,6 @@
 //! Panel del controlador PID, sintonía térmica e instrumentación de caudal bicomponente.
 
+use pipe_core::model::TwoStreamFeed;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
@@ -21,16 +22,12 @@ pub fn l_s_to_m3_s(flow_l_s: f64) -> f64 {
 /// Calcula las concentraciones diluidas efectivas a la entrada tras mezclarse los dos tubos de alimentación:
 /// `C_A0 = F_A * C_A,tanque / (F_A + F_B)`
 /// `C_B0 = F_B * C_B,tanque / (F_A + F_B)`
+/// Reutiliza directamente el balance físico de mezcla de `pipe_core::model::TwoStreamFeed::mix_into_inputs`.
 #[must_use]
 pub fn diluted_concentrations(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64) -> (f64, f64) {
-    let f_total = fa.max(0.0) + fb.max(0.0);
-    if f_total <= 1e-12 {
-        (ca_tank, cb_tank)
-    } else {
-        let ca0 = (fa.max(0.0) * ca_tank) / f_total;
-        let cb0 = (fb.max(0.0) * cb_tank) / f_total;
-        (ca0, cb0)
-    }
+    let feed = TwoStreamFeed::new(fa, fb, ca_tank, cb_tank, 300.0, 300.0);
+    let inputs = feed.mix_into_inputs(0.0, 290.0);
+    (inputs.ca0, inputs.cb0)
 }
 
 /// Propiedades del componente PidPanel.
