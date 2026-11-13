@@ -236,7 +236,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
             <div class="bg-[var(--chip)]/85 px-3 py-2 rounded-xl border border-[var(--line)] flex items-center justify-between mb-3">
                 <span class="text-[11px] font-semibold text-white">{ "Salida de Proceso" }</span>
                 <span class="font-extrabold text-[13px] text-emerald-400 tabular-nums tracking-tight">
-                    { format!("X_A: {}", conversion) }
+                    { format!("Conversión: {}", conversion) }
                 </span>
             </div>
 
@@ -250,7 +250,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
 
                 <div class="grid grid-cols-2 gap-2 text-[11px]">
                     <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "T real Reactor" }</span>
+                        <span class="text-white text-[10px] font-semibold">{ "Temp. Real Reactor" }</span>
                         <span class="font-extrabold text-base text-white mt-0.5 tabular-nums tracking-tight">
                             {
                                 if let Some(t) = props.t_real {
@@ -272,7 +272,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </div>
 
                     <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "T medida RTD" }</span>
+                        <span class="text-white text-[10px] font-semibold">{ "Temp. Medida RTD" }</span>
                         <span class="font-extrabold text-base text-white mt-0.5 tabular-nums tracking-tight">
                             {
                                 if let Some(tm) = props.t_measured {
@@ -288,7 +288,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </div>
 
                     <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "Conversión X_A" }</span>
+                        <span class="text-white text-[10px] font-semibold">{ "Conversión de A" }</span>
                         <span class="font-extrabold text-base text-emerald-400 mt-0.5 tabular-nums tracking-tight">
                             { conversion }
                         </span>
@@ -296,7 +296,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </div>
 
                     <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "T_j Chaqueta" }</span>
+                        <span class="text-white text-[10px] font-semibold">{ "Temp. Camisa" }</span>
                         <span class="font-extrabold text-base text-sky-300 mt-0.5 tabular-nums tracking-tight">
                             {
                                 if let Some(tj) = props.tj {
@@ -331,9 +331,9 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                         <span class="text-sky-300 font-extrabold">
                             {
                                 if let Some(tj) = props.tj {
-                                    format!("Tj: {:.1} K", tj)
+                                    format!("Camisa: {:.1} K", tj)
                                 } else {
-                                    "Tj: --- K".to_string()
+                                    "Camisa: --- K".to_string()
                                 }
                             }
                         </span>
