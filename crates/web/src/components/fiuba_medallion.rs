@@ -1,4 +1,4 @@
-//! Medallón metálico 3D de FIUBA.
+//! Medallón técnico de FIUBA adaptado a estética Medusa JF-4.
 //! Dueño: D (P0)
 
 use yew::prelude::*;
@@ -15,7 +15,7 @@ pub struct FiubaMedallionProps {
 pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
     let size = props.size;
     let style = format!(
-        "width: {size}px; height: {size}px; filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.6)) drop-shadow(0 0 10px rgba(56, 189, 248, 0.25));"
+        "width: {size}px; height: {size}px; box-shadow: 0 4px 14px rgba(14, 58, 61, 0.14);"
     );
 
     html! {
@@ -25,16 +25,15 @@ pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
                 "inline-flex",
                 "items-center",
                 "justify-center",
-                "rounded-full",
+                "rounded-sm",
                 "p-[2px]",
-                "bg-gradient-to-br",
-                "from-slate-200",
-                "via-slate-400",
-                "to-slate-600",
+                "bg-[#0c141d]/90",
+                "border",
+                "border-[var(--line)]",
                 "cursor-pointer",
                 "select-none",
                 "transition-transform",
-                "duration-300",
+                "duration-200",
                 "hover:scale-105",
                 "active:scale-95",
                 props.class_name.clone()
@@ -42,11 +41,11 @@ pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
             style={style}
             title="Facultad de Ingeniería · Universidad de Buenos Aires"
         >
-            <div class="w-full h-full rounded-full bg-[#12161e] flex items-center justify-center overflow-hidden p-1.5 shadow-inner">
+            <div class="w-full h-full bg-[#080d14] flex items-center justify-center overflow-hidden p-1.5">
                 <img
                     src="/assets/logo.png"
                     alt="FIUBA"
-                    class="w-full h-full object-contain filter drop-shadow-[0_1px_2px_rgba(255,255,255,0.3)]"
+                    class="w-full h-full object-contain"
                 />
             </div>
         </div>

@@ -93,6 +93,8 @@ pub struct ReactorStage3DProps {
     pub focus_mode: bool,
     #[prop_or(false)]
     pub cutaway_active: bool,
+    #[prop_or(true)]
+    pub pid_auto: bool,
 }
 
 fn reactor_to_str(r: ReactorType) -> &'static str {
@@ -122,6 +124,29 @@ fn phase_label(phase: Option<BatchPhaseDto>) -> &'static str {
     }
 }
 
+fn operating_mode_label(
+    reactor: ReactorType,
+    pid_auto: bool,
+    phase: Option<BatchPhaseDto>,
+) -> &'static str {
+    match reactor {
+        ReactorType::Cstr => {
+            if pid_auto {
+                "CSTR · AUTO PID"
+            } else {
+                "CSTR · MANUAL"
+            }
+        }
+        ReactorType::Batch => match phase {
+            Some(BatchPhaseDto::Charging) => "BATCH · CHARGING",
+            Some(BatchPhaseDto::Reacting) => "BATCH · REACTING",
+            Some(BatchPhaseDto::Draining) => "BATCH · DRAINING",
+            Some(BatchPhaseDto::Idle) | None => "BATCH · IDLE",
+        },
+        ReactorType::Pfr => "PFR · AXIAL FLOW",
+    }
+}
+
 /// Renderiza la tarjeta de inspección interactiva cuando el usuario selecciona una pieza del modelo 3D.
 fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<MouseEvent>) -> Html {
     let (title, subtitle, equation, metrics): (&str, &str, &str, Vec<(&str, String, &str)>) =
@@ -134,17 +159,17 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                     (
                         "Temp. Camisa",
                         format!("{:.1} K ({:.1} °C)", frame.tj_k, frame.tj_k - 273.15),
-                        "text-sky-400",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Salto Térmico (Reactor - Camisa)",
                         format!("{:+.1} K", frame.t_real_k - frame.tj_k),
-                        "text-amber-300",
+                        "text-[var(--coral)]",
                     ),
                     (
                         "Calor Removido",
                         format!("{:.2} kW", frame.q_rem_kw),
-                        "text-emerald-400",
+                        "text-[var(--teal)]",
                     ),
                     (
                         "Caudal Refrigerante",
@@ -161,20 +186,20 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                     (
                         "Apertura Válvula",
                         format!("{:.1}%", frame.valve_pct),
-                        "text-sky-400",
+                        "text-[var(--coral)]",
                     ),
                     (
                         "Consigna (Setpoint)",
                         format!("{:.1} K", frame.t_sp_k),
-                        "text-amber-300",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Error de Control (T_medida - SP)",
                         format!("{:+.2} K", frame.t_meas_k - frame.t_sp_k),
                         if (frame.t_meas_k - frame.t_sp_k).abs() > 3.0 {
-                            "text-rose-400"
+                            "text-[var(--coral)]"
                         } else {
-                            "text-emerald-400"
+                            "text-[var(--teal)]"
                         },
                     ),
                     (
@@ -192,22 +217,22 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                     (
                         "Temp. Medida (RTD)",
                         format!("{:.2} K", frame.t_meas_k),
-                        "text-amber-300",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Temp. Real (Fluido)",
                         format!("{:.2} K", frame.t_real_k),
-                        "text-rose-300",
+                        "text-[var(--coral)]",
                     ),
                     (
                         "Desfase Dinámico (Lag)",
                         format!("{:+.2} K", frame.t_real_k - frame.t_meas_k),
-                        "text-sky-400",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Aguja Setpoint (Anillo)",
                         format!("{:.1} K", frame.t_sp_k),
-                        "text-emerald-400",
+                        "text-[var(--teal)]",
                     ),
                 ],
             ),
@@ -223,17 +248,17 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                             frame.agitator * 100.0,
                             frame.agitator * 150.0
                         ),
-                        "text-sky-400",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Nivel de Llenado",
                         format!("{:.0}%", frame.fill_target * 100.0),
-                        "text-emerald-400",
+                        "text-[var(--teal)]",
                     ),
                     (
                         "Estado de Fase",
                         phase_label(frame.phase).to_string(),
-                        "text-amber-300",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Solver RK45",
@@ -243,9 +268,9 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                             "ESTABLE (OK)".to_string()
                         },
                         if frame.stiffness {
-                            "text-rose-400"
+                            "text-[var(--coral)]"
                         } else {
-                            "text-emerald-400"
+                            "text-[var(--teal)]"
                         },
                     ),
                 ],
@@ -262,7 +287,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                             frame.f_m3_s,
                             frame.f_m3_s * 1000.0
                         ),
-                        "text-sky-400",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Tiempo Residencia τ",
@@ -271,12 +296,12 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         } else {
                             "Lote Cerrado (Batch)".to_string()
                         },
-                        "text-amber-300",
+                        "text-[var(--teal)]",
                     ),
                     (
                         "Conc. Entrada A",
                         format!("{:.0} mol/m³", frame.ca0_mol_m3),
-                        "text-emerald-400",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Temp. Entrada",
@@ -299,7 +324,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                                 (idx as f64 + 0.5) / 20.0
                             )
                         }),
-                        "text-rose-400",
+                        "text-[var(--coral)]",
                     ),
                     (
                         "Temp. Máxima (Hot-Spot)",
@@ -308,17 +333,17 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                             frame.hot_spot_temp_k,
                             frame.hot_spot_temp_k - 273.15
                         ),
-                        "text-amber-300",
+                        "text-[var(--coral)]",
                     ),
                     (
                         "Sobretemperatura (Pico - Entrada)",
                         format!("{:+.1} K", frame.hot_spot_temp_k - frame.t0_k),
-                        "text-rose-300",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Conversión de Salida",
                         format!("{:.1}%", frame.conversion * 100.0),
-                        "text-emerald-400",
+                        "text-[var(--teal)]",
                     ),
                 ],
             ),
@@ -334,23 +359,23 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                     (
                         "Conversión Química",
                         format!("{:.1}%", frame.conversion * 100.0),
-                        "text-emerald-400",
+                        "text-[var(--teal)]",
                     ),
                     (
                         "Concentraciones (Reactivos A / B)",
                         format!("{:.0} / {:.0} mol/m³", frame.ca_mol_m3, frame.cb_mol_m3),
-                        "text-sky-400",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Velocidad Reacción r",
                         format!("{:.2} mol/(m³·s)", frame.reaction_rate),
-                        "text-amber-300",
+                        "text-[var(--ink)]",
                     ),
                     (
                         "Calor Generado vs Removido",
                         format!("{:.1} kW / {:.1} kW", frame.q_gen_kw, frame.q_rem_kw),
                         if frame.q_gen_kw > frame.q_rem_kw * 1.15 {
-                            "text-rose-400"
+                            "text-[var(--coral)]"
                         } else {
                             "text-[var(--ink)]"
                         },
@@ -362,38 +387,41 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
     html! {
         <div
             onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}
-            class="absolute bottom-14 sm:bottom-16 left-2 right-2 sm:left-4 sm:right-auto sm:w-80 md:w-88 max-h-[60%] overflow-y-auto z-30 bg-[var(--panel)]/95 backdrop-blur-md border border-sky-400/50 rounded-2xl p-3 sm:p-3.5 shadow-2xl text-xs text-white"
+            class="absolute bottom-14 sm:bottom-16 left-2 right-2 sm:left-4 sm:right-auto sm:w-84 md:w-92 max-h-[60%] overflow-y-auto z-30 jf-card !bg-[#0c141d]/95 border-l-[3px] !border-l-[var(--coral)] p-3 sm:p-3.5 shadow-lg text-xs text-[var(--ink)]"
         >
+            <span class="pointer-events-none select-none font-mono text-[10px] text-[var(--coral)] opacity-45 absolute top-1 right-1.5 leading-none">{ "+" }</span>
+            <span class="pointer-events-none select-none font-mono text-[10px] text-[var(--coral)] opacity-45 absolute bottom-1 right-1.5 leading-none">{ "+" }</span>
+
             <div class="flex items-start justify-between gap-2 mb-2">
                 <div>
                     <div class="flex items-center gap-1.5">
-                        <span class="w-2 h-2 rounded-full bg-sky-400 animate-pulse" />
-                        <span class="text-[10px] uppercase tracking-wider font-bold text-sky-400">
-                            { "Inspección Interactiva 3D" }
+                        <span class="jf-dot hot" />
+                        <span class="jf-tiny !text-[var(--coral)] font-semibold">
+                            { "INSPECCIÓN INTERACTIVA 3D" }
                         </span>
                     </div>
-                    <h3 class="text-[13px] font-bold text-white mt-0.5">{ title }</h3>
-                    <p class="scada-text-justify text-[10.5px] text-white leading-snug mt-0.5">{ subtitle }</p>
+                    <h3 class="font-display text-[13.5px] font-bold text-[var(--ink)] mt-0.5">{ title }</h3>
+                    <p class="scada-text-justify text-[10.5px] text-[var(--mid)] leading-snug mt-0.5">{ subtitle }</p>
                 </div>
                 <button
                     onclick={on_close}
-                    class="px-2 py-1 rounded-lg bg-[var(--chip)] hover:bg-rose-500/30 text-white border border-[var(--line)] text-[10px] font-bold cursor-pointer"
+                    class="jf-btn !px-2 !py-1 !text-[10px] flex-shrink-0"
                     title="Cerrar inspector"
                 >
                     { "Cerrar" }
                 </button>
             </div>
 
-            <div class="text-[10.5px] font-semibold px-2.5 py-1.5 rounded-lg bg-[var(--bg)] text-sky-300 border border-[var(--line)] mb-2 overflow-x-auto whitespace-nowrap">
+            <div class="font-mono text-[10.5px] font-medium px-2.5 py-1.5 rounded-lg bg-[#080d14] text-[var(--ink)] border border-[var(--line)] mb-2 overflow-x-auto whitespace-nowrap">
                 { equation }
             </div>
 
             <div class="grid grid-cols-2 gap-2">
                 {
                     for metrics.into_iter().map(|(label, val, color_cls)| html! {
-                        <div class="bg-[var(--chip)] px-2.5 py-1.5 rounded-xl border border-[var(--line)]">
-                            <div class="text-[10px] font-medium text-white">{ label }</div>
-                            <div class={classes!("font-bold", "text-xs", "mt-0.5", color_cls)}>
+                        <div class="bg-[#091018]/85 px-2.5 py-1.5 rounded-lg border border-[var(--line)]">
+                            <div class="jf-tiny">{ label }</div>
+                            <div class={classes!("font-mono", "font-semibold", "text-xs", "mt-0.5", color_cls)}>
                                 { val }
                             </div>
                         </div>
@@ -695,10 +723,10 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
             <canvas ref={canvas_ref} class="absolute inset-0 w-full h-full block" />
 
             if *webgl_error {
-                <div class="absolute inset-0 flex items-center justify-center bg-black/70 text-white p-4 text-center text-sm z-30">
-                    <div>
-                        <p class="font-bold text-amber-400 mb-1">{ "WebGL no disponible o aceleración por hardware desactivada" }</p>
-                        <p class="text-xs text-white">{ "Verifique la configuración gráfica de su navegador para interactuar con el reactor en 3D." }</p>
+                <div class="absolute inset-0 flex items-center justify-center bg-[#080d14]/90 backdrop-blur-sm text-[var(--ink)] p-4 text-center text-sm z-30">
+                    <div class="jf-card p-4 max-w-md border-[var(--coral)]">
+                        <p class="font-display font-bold text-[var(--coral)] mb-1">{ "WebGL no disponible o aceleración por hardware desactivada" }</p>
+                        <p class="text-xs text-[var(--mid)]">{ "Verifique la configuración gráfica de su navegador para interactuar con el reactor en 3D." }</p>
                     </div>
                 </div>
             }
@@ -709,39 +737,39 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         <button
                             onclick={select_part_btn(reaction_part_key)}
                             class={classes!(
-                                "pointer-events-auto", "px-2", "py-1", "sm:px-3", "sm:py-2", "rounded-xl", "text-[10px]", "sm:text-xs", "border", "shadow-md", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some(reaction_part_key) {
-                                    "bg-white text-[#0d0f14] border-white font-bold"
+                                    "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
-                                    "bg-[var(--panel)]/95 backdrop-blur-md text-white border-[var(--line)] hover:border-white/40 font-semibold"
+                                    "hover:!border-[var(--mid)]"
                                 }
                             )}
                             title="Clic para inspeccionar cámara de reacción y cinética en 3D"
                         >
-                            <span class="flex items-center gap-1 sm:gap-1.5 min-w-0">
-                                <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-400 flex-shrink-0" />
-                                <span class="truncate">{ "Conversión" }</span>
+                            <span class="flex items-center gap-1.5 min-w-0">
+                                <b />
+                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "CONVERSIÓN" }</span>
                             </span>
-                            <span class="font-bold truncate">{ format!("{:.1}% · r {:.1}", frame.conversion * 100.0, frame.reaction_rate) }</span>
+                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("{:.1}% · r {:.1}", frame.conversion * 100.0, frame.reaction_rate) }</span>
                         </button>
 
                         <button
                             onclick={select_part_btn("jacket")}
                             class={classes!(
-                                "pointer-events-auto", "px-2", "py-1", "sm:px-3", "sm:py-2", "rounded-xl", "text-[10px]", "sm:text-xs", "border", "shadow-md", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some("jacket") {
-                                    "bg-white text-[#0d0f14] border-white font-bold"
+                                    "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
-                                    "bg-[var(--panel)]/95 backdrop-blur-md text-white border-[var(--line)] hover:border-white/40 font-semibold"
+                                    "hover:!border-[var(--mid)]"
                                 }
                             )}
                             title="Clic para inspeccionar camisa de refrigeración y balance térmico"
                         >
-                            <span class="flex items-center gap-1 sm:gap-1.5 min-w-0">
-                                <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-sky-400 flex-shrink-0" />
-                                <span class="truncate">{ format!("Camisa {:.1} K", frame.tj_k) }</span>
+                            <span class="flex items-center gap-1.5 min-w-0">
+                                <b />
+                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ format!("CAMISA {:.1} K", frame.tj_k) }</span>
                             </span>
-                            <span class="font-bold truncate">
+                            <span class="font-mono font-semibold text-[var(--ink)] truncate">
                                 <span class="hidden sm:inline">{ "Gen/Rem " }</span>
                                 { format!("{:.0}/{:.0} kW", frame.q_gen_kw, frame.q_rem_kw) }
                             </span>
@@ -750,27 +778,30 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         <button
                             onclick={select_part_btn("valve")}
                             class={classes!(
-                                "pointer-events-auto", "px-2", "py-1", "sm:px-3", "sm:py-2", "rounded-xl", "text-[10px]", "sm:text-xs", "border", "shadow-md", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some("valve") {
-                                    "bg-white text-[#0d0f14] border-white font-bold"
+                                    "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
-                                    "bg-[var(--panel)]/95 backdrop-blur-md text-white border-[var(--line)] hover:border-white/40 font-semibold"
+                                    "hover:!border-[var(--mid)]"
                                 }
                             )}
                             title="Clic para inspeccionar válvula de control PID en 3D"
                         >
-                            <span class="truncate">{ "Válvula PID" }</span>
-                            <span class="font-bold truncate">{ format!("{:.0}% · T {:.1} K", frame.valve_pct, frame.t_real_k) }</span>
+                            <span class="flex items-center gap-1.5 min-w-0">
+                                <b />
+                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "VÁLVULA PID" }</span>
+                            </span>
+                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("{:.0}% · T {:.1} K", frame.valve_pct, frame.t_real_k) }</span>
                         </button>
 
                         <button
                             onclick={select_part_btn("feed")}
                             class={classes!(
-                                "pointer-events-auto", "px-2", "py-1", "sm:px-3", "sm:py-2", "rounded-xl", "text-[10px]", "sm:text-xs", "border", "shadow-md", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some("feed") {
-                                    "bg-white text-[#0d0f14] border-white font-bold"
+                                    "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
-                                    "bg-[var(--panel)]/95 backdrop-blur-md text-white border-[var(--line)] hover:border-white/40 font-semibold"
+                                    "hover:!border-[var(--mid)]"
                                 }
                             )}
                             title="Clic para inspeccionar alimentación, descarga y tiempo de residencia"
@@ -779,15 +810,21 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                                 if props.selected_reactor == ReactorType::Batch {
                                     html! {
                                         <>
-                                            <span class="truncate">{ "Fase Lote" }</span>
-                                            <span class="font-bold truncate">{ format!("{} ({:.0}%)", phase_label(frame.phase), frame.fill_target * 100.0) }</span>
+                                            <span class="flex items-center gap-1.5 min-w-0">
+                                                <b />
+                                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "FASE LOTE" }</span>
+                                            </span>
+                                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("{} ({:.0}%)", phase_label(frame.phase), frame.fill_target * 100.0) }</span>
                                         </>
                                     }
                                 } else {
                                     html! {
                                         <>
-                                            <span class="truncate">{ format!("Residencia {:.0} s", frame.residence_s) }</span>
-                                            <span class="font-bold truncate">{ format!("F {:.1} L/s", frame.f_m3_s * 1000.0) }</span>
+                                            <span class="flex items-center gap-1.5 min-w-0">
+                                                <b />
+                                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ format!("RESIDENCIA {:.0} s", frame.residence_s) }</span>
+                                            </span>
+                                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("F {:.1} L/s", frame.f_m3_s * 1000.0) }</span>
                                         </>
                                     }
                                 }
@@ -805,30 +842,27 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                                     type="button"
                                     onclick={select_part_btn("hotspot")}
                                     class={classes!(
-                                        "pointer-events-auto", "cursor-pointer", "px-2.5", "sm:px-3", "py-1.5",
-                                        "rounded-xl", "bg-[var(--panel)]/95", "backdrop-blur-md", "border",
-                                        "shadow-lg", "transition-all", "flex", "items-center", "gap-2",
-                                        "text-[10.5px]", "sm:text-xs", "text-white",
-                                        if frame.runaway_risk > 0.45 {
-                                            "border-red-500/70 hover:border-red-400"
-                                        } else if inspected_part.as_deref() == Some("hotspot") {
-                                            "border-amber-400 ring-1 ring-amber-400/50"
+                                        "pointer-events-auto", "cursor-pointer", "jf-card", "jf-callout-tag",
+                                        "px-2.5", "sm:px-3", "py-1.5", "transition-all", "flex", "items-center", "gap-2",
+                                        "text-[10.5px]", "sm:text-xs", "text-[var(--ink)]",
+                                        if frame.runaway_risk > 0.45 || inspected_part.as_deref() == Some("hotspot") {
+                                            "!border-[var(--coral)] ring-1 ring-[var(--coral)]/25"
                                         } else {
-                                            "border-[var(--line)] hover:border-amber-400/60"
+                                            "hover:!border-[var(--coral)]"
                                         }
                                     )}
                                     title="Clic para inspeccionar el perfil axial del punto caliente (Hot-Spot)"
                                 >
                                     <span class={classes!(
-                                        "w-2", "h-2", "rounded-full", "flex-shrink-0",
+                                        "jf-dot",
                                         if frame.runaway_risk > 0.45 {
-                                            "bg-red-500 animate-pulse"
+                                            "hot animate-pulse"
                                         } else {
-                                            "bg-amber-400"
+                                            "hot"
                                         }
                                     )} />
-                                    <span class="font-semibold text-[var(--muted)]">{ "Hot-Spot Axial" }</span>
-                                    <span class="font-bold tabular-nums">
+                                    <span class="jf-tiny font-semibold">{ "HOT-SPOT AXIAL" }</span>
+                                    <span class="font-mono font-bold tabular-nums text-[var(--ink)]">
                                         { format!("Celda #{} ({:.1} K)", idx + 1, frame.hot_spot_temp_k) }
                                     </span>
                                 </button>
@@ -838,7 +872,7 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                                 <button
                                     type="button"
                                     onclick={select_part_btn(if props.selected_reactor == ReactorType::Pfr && frame.hot_spot.is_some() { "hotspot" } else { reaction_part_key })}
-                                    class="pointer-events-auto cursor-pointer px-2.5 sm:px-3 py-1.5 rounded-xl bg-red-600/95 text-white font-bold text-[10.5px] sm:text-xs tracking-wide shadow-lg border border-red-400 flex items-center gap-1.5"
+                                    class="pointer-events-auto cursor-pointer px-2.5 sm:px-3 py-1.5 rounded-[10px] bg-[#0284c7] text-white font-mono font-bold text-[10px] sm:text-[11px] tracking-wider shadow-md border border-[var(--coral)] flex items-center gap-1.5"
                                 >
                                     <svg class="w-3.5 h-3.5 text-white flex-shrink-0" viewBox="0 0 24 24" fill="currentColor">
                                         <path d="M12 2L1 21h22L12 2zm1 14h-2v2h2v-2zm0-6h-2v4h2v-4z" />
@@ -861,32 +895,42 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         if let Some(part) = inspected_part.as_ref() {
                             render_part_inspector(part, &frame, on_close_inspector)
                         } else {
+                            let mode_title = operating_mode_label(props.selected_reactor, props.pid_auto, frame.phase);
                             html! {
-                                <div class="hidden md:block absolute bottom-16 left-4 z-10 pointer-events-none px-3.5 py-1.5 rounded-xl bg-[var(--panel)]/90 backdrop-blur-md border border-[var(--line)] text-[11px] font-medium text-white shadow-md max-w-[calc(100%-2rem)] truncate">
-                                    { "Seleccione cualquier componente del reactor 3D o cuadrante superior para inspeccionar su telemetría." }
+                                <div class="absolute bottom-14 sm:bottom-16 left-2 sm:left-4 z-10 pointer-events-none max-w-[calc(100%-1rem)]">
+                                    <div class="jf-tiny">{ "OPERATING MODE" }</div>
+                                    <div class="font-display font-bold text-base sm:text-xl leading-tight tracking-tight text-[var(--coral)]">
+                                        { mode_title }
+                                    </div>
+                                    <div class="jf-tiny mt-0.5 text-[var(--mid)]">
+                                        { format!("X_A {:.1}% · T {:.1} K · V_CMD {:.0}%", frame.conversion * 100.0, frame.t_real_k, frame.valve_pct) }
+                                    </div>
+                                    <div class="hidden md:block text-[9.5px] font-mono text-[var(--mid)]/85 mt-1 truncate">
+                                        { "Clic en el modelo 3D o tarjetas superiores para inspeccionar su telemetría." }
+                                    </div>
                                 </div>
                             }
                         }
                     }
 
-                    <div class="absolute bottom-2 left-2 sm:bottom-4 sm:left-4 z-20 flex items-center gap-0.5 sm:gap-1.5 bg-[var(--panel)]/95 backdrop-blur-xl border border-[var(--line)] p-1 sm:p-1.5 rounded-xl sm:rounded-2xl shadow-xl">
+                    <div class="absolute bottom-2 left-2 sm:bottom-4 sm:left-4 z-20 jf-card !p-1 sm:!p-1.5 flex items-center gap-0.5 sm:gap-1">
                         <button
                             onclick={turn_minus_90}
-                            class="px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl hover:bg-[var(--chip)] transition-colors text-white font-bold text-[10.5px] sm:text-xs cursor-pointer"
+                            class="jf-btn !px-2 !py-1 !text-[10.5px]"
                             title="Girar -90 grados"
                         >
                             { "-90°" }
                         </button>
                         <button
                             onclick={turn_360}
-                            class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-lg sm:rounded-xl font-bold bg-white text-[#0d0f14] hover:bg-white/90 transition-colors text-[10.5px] sm:text-xs cursor-pointer shadow-sm"
+                            class="jf-btn on !px-2.5 !py-1 !text-[10.5px]"
                             title="Giro orbital completo 360 grados"
                         >
                             { "360°" }
                         </button>
                         <button
                             onclick={turn_plus_90}
-                            class="px-1.5 sm:px-2.5 py-1 sm:py-1.5 rounded-lg sm:rounded-xl hover:bg-[var(--chip)] transition-colors text-white font-bold text-[10.5px] sm:text-xs cursor-pointer"
+                            class="jf-btn !px-2 !py-1 !text-[10.5px]"
                             title="Girar +90 grados"
                         >
                             { "+90°" }
@@ -896,14 +940,14 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
 
                         <button
                             onclick={on_zoom_in}
-                            class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl flex items-center justify-center hover:bg-[var(--chip)] transition-colors text-white font-bold text-xs sm:text-sm cursor-pointer"
+                            class="jf-btn !w-6 !h-6 sm:!w-7 sm:!h-7 !p-0 flex items-center justify-center !text-xs sm:!text-sm"
                             title="Acercar (Zoom In)"
                         >
                             { "+" }
                         </button>
                         <button
                             onclick={on_zoom_out}
-                            class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl flex items-center justify-center hover:bg-[var(--chip)] transition-colors text-white font-bold text-xs sm:text-sm cursor-pointer"
+                            class="jf-btn !w-6 !h-6 sm:!w-7 sm:!h-7 !p-0 flex items-center justify-center !text-xs sm:!text-sm"
                             title="Alejar (Zoom Out)"
                         >
                             { "−" }

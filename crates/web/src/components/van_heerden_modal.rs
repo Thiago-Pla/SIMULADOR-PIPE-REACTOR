@@ -294,13 +294,19 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
     let cur_y = get_y_clamped(diagram.current_q_gen_kw);
     let delta_q_kw = diagram.current_q_gen_kw - diagram.current_q_rem_kw;
     let (net_label, net_color_class) = if delta_q_kw > 25.0 {
-        (format!("Calentando (+{delta_q_kw:.0} kW)"), "text-rose-300")
+        (
+            format!("Calentando (+{delta_q_kw:.0} kW)"),
+            "text-[var(--coral)]",
+        )
     } else if delta_q_kw < -25.0 {
-        (format!("Enfriando ({delta_q_kw:.0} kW)"), "text-sky-300")
+        (
+            format!("Enfriando ({delta_q_kw:.0} kW)"),
+            "text-[var(--ink)]",
+        )
     } else {
         (
             format!("Cuasi-equilibrio ({delta_q_kw:+.0} kW)"),
-            "text-emerald-300",
+            "text-[var(--teal)]",
         )
     };
 
@@ -320,13 +326,17 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
 
     html! {
         <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
-            <div class="bg-[var(--panel)] border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-5 sm:p-6 text-xs text-[var(--ink)] max-h-[95vh] overflow-y-auto">
-                <div class="flex items-center justify-between mb-3 border-b border-[var(--line)] pb-2.5">
+            <div class="jf-card !bg-[#0c141d]/95 border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-5 sm:p-6 text-xs text-[var(--ink)] max-h-[95vh] overflow-y-auto">
+                <div class="jf-ct !mb-2">
+                    <span>{ "VAN HEERDEN STABILITY DIAGRAM" }</span>
+                    <small>{ "THERMAL ANALYSIS" }</small>
+                </div>
+                <div class="flex items-start justify-between gap-3 mb-3 border-b border-[var(--line)] pb-2.5">
                     <div>
-                        <h2 class="text-xl font-bold tracking-tight text-[var(--ink)]">
+                        <h2 class="font-display text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">
                             { "Diagrama de van Heerden (Estabilidad CSTR)" }
                         </h2>
-                        <p class="text-[11px] text-[var(--muted)] mt-0.5">
+                        <p class="font-mono text-[10.5px] sm:text-[11px] text-[var(--mid)] mt-0.5">
                             { format!(
                                 "Caudal alimentación (F): {:.1} L/s · Refrigerante (Fj): {:.1} L/s · Entrada [A] = {:.2} M · [B] = {:.2} M",
                                 props.feed_flow * 1000.0,
@@ -338,7 +348,8 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                     </div>
                     <button
                         onclick={on_close_click}
-                        class="w-7 h-7 rounded-full flex items-center justify-center hover:bg-[var(--chip)] text-base text-[var(--muted)] hover:text-white transition-colors"
+                        class="jf-btn !w-8 !h-8 !p-0 !rounded-full flex items-center justify-center text-sm flex-shrink-0"
+                        title="Cerrar diagrama"
                     >
                         { "✕" }
                     </button>
@@ -347,7 +358,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                 {
                     if props.is_batch || !diagram.has_flow {
                         html! {
-                            <div class="mb-2.5 px-3 py-1.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px]">
+                            <div class="mb-2.5 px-3 py-1.5 rounded-lg bg-[#0c1e35]/90 border border-[var(--coral)]/50 text-[var(--coral)] text-[11px] font-medium">
                                 { "El diagrama estacionario aplica a operación continua (CSTR con caudal de alimentación > 0). Se muestra solo el calor instantáneo actual." }
                             </div>
                         }
@@ -357,56 +368,56 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                 }
 
                 // Leyenda limpia fuera del área de curvas para evitar superposiciones
-                <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-2.5 px-1 text-[11px] text-[var(--muted)]">
-                    <span class="inline-flex items-center gap-1.5 font-medium text-rose-400">
-                        <span class="w-4 h-0.5 bg-rose-500 rounded-full inline-block" />
+                <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-2.5 px-1 font-mono text-[10.5px] text-[var(--mid)]">
+                    <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--coral)]">
+                        <span class="w-4 h-0.5 bg-[#38bdf8] rounded-full inline-block" />
                         { "Calor generado (Qg)" }
                     </span>
-                    <span class="inline-flex items-center gap-1.5 font-medium text-sky-400">
-                        <span class="w-4 h-0.5 bg-sky-400 rounded-full inline-block" />
+                    <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--teal)]">
+                        <span class="w-4 h-0.5 bg-[#12b8a2] rounded-full inline-block" />
                         { "Calor removido (Qr)" }
                     </span>
-                    <span class="inline-flex items-center gap-1.5 font-medium text-purple-300">
-                        <span class="w-2.5 h-2.5 rounded-full bg-purple-500 border border-white inline-block" />
+                    <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                        <span class="w-2.5 h-2.5 rounded-full bg-[#e8f4f3] border-2 border-[#38bdf8] inline-block" />
                         { format!("Operación actual ({:.1} K)", diagram.current_temp_k) }
                     </span>
-                    <span class="inline-flex items-center gap-1.5 font-medium text-emerald-400">
-                        <span class="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block" />
+                    <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--teal)]">
+                        <span class="w-2.5 h-2.5 rounded-full bg-[#12b8a2] inline-block" />
                         { "Equilibrio estable" }
                     </span>
-                    <span class="inline-flex items-center gap-1.5 font-medium text-amber-400">
-                        <span class="w-2.5 h-2.5 rounded-full border-2 border-amber-400 border-dashed inline-block" />
+                    <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--coral)]">
+                        <span class="w-2.5 h-2.5 rounded-full border-2 border-[#38bdf8] border-dashed inline-block" />
                         { "Inestable / Consigna PID" }
                     </span>
                 </div>
 
-                <div class="relative bg-[var(--bg)] rounded-xl border border-[var(--line)] p-2">
+                <div class="relative bg-[#080d14]/90 rounded-xl border border-[var(--line)] p-2">
                     <div class="absolute top-3 right-3 z-20 group">
                         <button
                             type="button"
                             aria-label="Información sobre Operación actual"
-                            class="w-5 h-5 rounded-full bg-slate-600/80 hover:bg-slate-500 border border-slate-400/50 text-slate-100 text-[11px] font-serif italic font-bold flex items-center justify-center cursor-help transition-colors focus:outline-none focus:ring-2 focus:ring-slate-400/60"
+                            class="w-5 h-5 rounded-full bg-[#12202f] hover:bg-[var(--coral)] hover:text-white border border-[var(--line)] text-[var(--ink)] text-[11px] font-serif italic font-bold flex items-center justify-center cursor-help transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--coral)]/40"
                         >
                             { "i" }
                         </button>
-                        <div class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-7 w-72 sm:w-80 p-3 rounded-xl bg-slate-900/95 border border-[var(--line)] shadow-2xl text-[11px] text-slate-200 leading-relaxed z-30 space-y-1.5">
-                            <p class="font-semibold text-purple-300">
-                                { "Operación actual (punto violeta)" }
+                        <div class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-7 w-72 sm:w-80 p-3 jf-card !bg-[#0c141d]/98 border border-[var(--line)] shadow-xl text-[11px] text-[var(--ink)] leading-relaxed z-30 space-y-1.5">
+                            <p class="font-semibold text-[var(--ink)]">
+                                { "Operación actual (marcador claro/azul)" }
                             </p>
-                            <p class="text-slate-300">
+                            <p class="text-[var(--mid)]">
                                 { "Muestra la temperatura del reactor y el calor instantáneo que libera la reacción en este segundo." }
                             </p>
-                            <ul class="list-disc pl-4 space-y-1 text-slate-300">
+                            <ul class="list-disc pl-4 space-y-1 text-[var(--mid)]">
                                 <li>
-                                    <strong class="text-emerald-300">{ "Sobre punto verde: " }</strong>
+                                    <strong class="text-[var(--teal)]">{ "Sobre punto verde agua: " }</strong>
                                     { "ya alcanzó ese equilibrio estable." }
                                 </li>
                                 <li>
-                                    <strong class="text-slate-100">{ "Fuera del equilibrio: " }</strong>
+                                    <strong class="text-[var(--ink)]">{ "Fuera del equilibrio: " }</strong>
                                     { "está en transitorio calentando, enfriando o cruzando hacia ignición." }
                                 </li>
                                 <li>
-                                    <strong class="text-rose-300">{ "Fuera de la curva roja: " }</strong>
+                                    <strong class="text-[var(--coral)]">{ "Fuera de la curva azul: " }</strong>
                                     { "las concentraciones internas aún cambian tras un arranque o perturbación." }
                                 </li>
                             </ul>
@@ -425,7 +436,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                                         y1={format!("{:.2}", y)}
                                         x2={format!("{:.2}", width - pad_right)}
                                         y2={format!("{:.2}", y)}
-                                        stroke="#242b38"
+                                        stroke="#1c3038"
                                         stroke-width="1"
                                         stroke-dasharray={if idx == 0 { "" } else { "3 3" }}
                                     />
@@ -433,7 +444,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                                         x={format!("{:.2}", pad_left - 8.0)}
                                         y={format!("{:.2}", y + 3.5)}
                                         text-anchor="end"
-                                        fill="#8b9bb0"
+                                        fill="#8ab0b3"
                                         font-size="10.5"
                                         font-family="monospace"
                                     >
@@ -455,7 +466,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                                         y1={format!("{:.2}", pad_top)}
                                         x2={format!("{:.2}", x)}
                                         y2={format!("{:.2}", pad_top + plot_h)}
-                                        stroke="#242b38"
+                                        stroke="#1c3038"
                                         stroke-width="1"
                                         stroke-dasharray="3 3"
                                     />
@@ -463,7 +474,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                                         x={format!("{:.2}", x)}
                                         y={format!("{:.2}", pad_top + plot_h + 16.0)}
                                         text-anchor="middle"
-                                        fill="#8b9bb0"
+                                        fill="#8ab0b3"
                                         font-size="10.5"
                                         font-family="monospace"
                                     >
@@ -480,7 +491,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         y1={format!("{}", pad_top + plot_h)}
                         x2={format!("{}", width - pad_right)}
                         y2={format!("{}", pad_top + plot_h)}
-                        stroke="#4b5563"
+                        stroke="#2b4954"
                         stroke-width="1.4"
                     />
                     <line
@@ -488,7 +499,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         y1={format!("{}", pad_top)}
                         x2={format!("{}", pad_left)}
                         y2={format!("{}", pad_top + plot_h)}
-                        stroke="#4b5563"
+                        stroke="#2b4954"
                         stroke-width="1.4"
                     />
 
@@ -506,15 +517,16 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                                         y1={format!("{pad_top:.2}")}
                                         x2={format!("{sx:.2}")}
                                         y2={format!("{:.2}", pad_top + plot_h)}
-                                        stroke="#f59e0b"
+                                        stroke="#e8f4f3"
                                         stroke-width="1.4"
                                         stroke-dasharray="5 4"
+                                        opacity="0.75"
                                     />
                                     <text
                                         x={format!("{label_x:.2}")}
                                         y={format!("{:.2}", pad_top + 14.0)}
                                         text-anchor={anchor}
-                                        fill="#fbbf24"
+                                        fill="#e8f4f3"
                                         font-size="10.5"
                                         font-weight="700"
                                         font-family="monospace"
@@ -533,8 +545,8 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         if diagram.has_flow {
                             html! {
                                 <g>
-                                    <path d={path_qg} fill="none" stroke="#f43f5e" stroke-width="2.75" stroke-linecap="round" />
-                                    <path d={path_qr} fill="none" stroke="#38bdf8" stroke-width="2.25" stroke-linecap="round" />
+                                    <path d={path_qg} fill="none" stroke="#38bdf8" stroke-width="2.75" stroke-linecap="round" />
+                                    <path d={path_qr} fill="none" stroke="#12b8a2" stroke-width="2.25" stroke-linecap="round" />
                                 </g>
                             }
                         } else {
@@ -554,8 +566,8 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                                 let ly = if ey < pad_top + 28.0 { ey + 17.0 } else { ey - 10.0 };
                                 html! {
                                     <g>
-                                        <circle cx={format!("{ex:.2}")} cy={format!("{ey:.2}")} r="5" fill="#10b981" stroke="#06281e" stroke-width="1.6" />
-                                        <text x={format!("{lx:.2}")} y={format!("{ly:.2}")} text-anchor={anchor} fill="#34d399" font-size="10" font-weight="700" font-family="monospace">
+                                        <circle cx={format!("{ex:.2}")} cy={format!("{ey:.2}")} r="5" fill="#12b8a2" stroke="#080d14" stroke-width="1.6" />
+                                        <text x={format!("{lx:.2}")} y={format!("{ly:.2}")} text-anchor={anchor} fill="#12b8a2" font-size="10" font-weight="700" font-family="monospace">
                                             { format!("{:.1} K", eq.temp_k) }
                                         </text>
                                     </g>
@@ -563,8 +575,8 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                             } else {
                                 html! {
                                     <g>
-                                        <circle cx={format!("{ex:.2}")} cy={format!("{ey:.2}")} r="5.5" fill="#111827" stroke="#f59e0b" stroke-width="2" stroke-dasharray="2 2" />
-                                        <text x={format!("{lx:.2}")} y={format!("{:.2}", ey + 17.0)} text-anchor={anchor} fill="#fbbf24" font-size="10" font-weight="700" font-family="monospace">
+                                        <circle cx={format!("{ex:.2}")} cy={format!("{ey:.2}")} r="5.5" fill="#080d14" stroke="#38bdf8" stroke-width="2" stroke-dasharray="2 2" />
+                                        <text x={format!("{lx:.2}")} y={format!("{:.2}", ey + 17.0)} text-anchor={anchor} fill="#38bdf8" font-size="10" font-weight="700" font-family="monospace">
                                             { format!("Inestable {:.1} K", eq.temp_k) }
                                         </text>
                                     </g>
@@ -579,28 +591,28 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         y1={format!("{pad_top:.2}")}
                         x2={format!("{cur_x:.2}")}
                         y2={format!("{:.2}", pad_top + plot_h)}
-                        stroke="#a855f7"
+                        stroke="#e8f4f3"
                         stroke-width="1.2"
                         stroke-dasharray="2 3"
-                        opacity="0.75"
+                        opacity="0.45"
                     />
-                    <circle cx={format!("{cur_x:.2}")} cy={format!("{cur_y:.2}")} r="10" fill="#a855f7" opacity="0.22" />
+                    <circle cx={format!("{cur_x:.2}")} cy={format!("{cur_y:.2}")} r="10" fill="#38bdf8" opacity="0.24" />
                     <circle
                         cx={format!("{cur_x:.2}")}
                         cy={format!("{cur_y:.2}")}
                         r="5.5"
-                        fill="#a855f7"
-                        stroke="#ffffff"
-                        stroke-width="2"
+                        fill="#e8f4f3"
+                        stroke="#38bdf8"
+                        stroke-width="2.2"
                     />
 
                     <text
                         x={format!("{}", pad_left + plot_w / 2.0)}
                         y={format!("{}", height - 10.0)}
                         text-anchor="middle"
-                        fill="#98a2b3"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-family="system-ui"
+                        font-family="Inter, system-ui, sans-serif"
                     >
                         { "Temperatura del reactor (K)" }
                     </text>
@@ -608,10 +620,10 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         x="18"
                         y={format!("{}", pad_top + plot_h / 2.0)}
                         text-anchor="middle"
-                        fill="#98a2b3"
+                        fill="#8ab0b3"
                         font-size="11.5"
                         transform={format!("rotate(-90 18 {})", pad_top + plot_h / 2.0)}
-                        font-family="system-ui"
+                        font-family="Inter, system-ui, sans-serif"
                     >
                         { "Potencia térmica (kW)" }
                     </text>
@@ -619,25 +631,25 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                 </div>
 
                 <div class="mt-3 grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
-                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
-                        <div class="text-[var(--muted)]">{ "Temp. Reactor / Camisa" }</div>
-                        <div class="font-mono font-semibold text-[var(--ink)]">
+                    <div class="p-2.5 rounded-lg bg-[#091018]/90 border border-[var(--line)]">
+                        <div class="jf-tiny">{ "Temp. Reactor / Camisa" }</div>
+                        <div class="font-mono font-semibold text-[var(--ink)] mt-0.5">
                             { format!("{:.1} K / {:.1} K", diagram.current_temp_k, props.coolant_temp) }
                         </div>
                     </div>
-                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
-                        <div class="text-[var(--muted)]">{ "Calor Generado vs Removido" }</div>
-                        <div class="font-mono font-semibold text-[var(--ink)]">
+                    <div class="p-2.5 rounded-lg bg-[#091018]/90 border border-[var(--line)]">
+                        <div class="jf-tiny">{ "Calor Generado vs Removido" }</div>
+                        <div class="font-mono font-semibold text-[var(--ink)] mt-0.5">
                             { format!("{:.0} vs {:.0} kW", diagram.current_q_gen_kw, diagram.current_q_rem_kw) }
                         </div>
                     </div>
-                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
-                        <div class="text-[var(--muted)]">{ "Balance Térmico Neto" }</div>
-                        <div class={format!("font-mono font-semibold {net_color_class}")}>{ net_label }</div>
+                    <div class="p-2.5 rounded-lg bg-[#091018]/90 border border-[var(--line)]">
+                        <div class="jf-tiny">{ "Balance Térmico Neto" }</div>
+                        <div class={format!("font-mono font-semibold mt-0.5 {net_color_class}")}>{ net_label }</div>
                     </div>
-                    <div class="p-2 rounded-lg bg-[var(--chip)] border border-[var(--line)]">
-                        <div class="text-[var(--muted)]">{ "Puntos de Equilibrio" }</div>
-                        <div class="font-mono font-semibold text-emerald-300">
+                    <div class="p-2.5 rounded-lg bg-[#091018]/90 border border-[var(--line)]">
+                        <div class="jf-tiny">{ "Puntos de Equilibrio" }</div>
+                        <div class="font-mono font-semibold text-[var(--teal)] mt-0.5">
                             {
                                 if !diagram.has_flow {
                                     "Sin equilibrio (caudal nulo)".to_string()
@@ -654,9 +666,9 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                     </div>
                 </div>
 
-                <div class="mt-2.5 p-2.5 rounded-xl bg-[var(--chip)] text-[11px] text-[var(--muted)] leading-relaxed">
+                <div class="mt-2.5 p-2.5 rounded-xl bg-[#091018]/80 border border-[var(--line)] text-[11px] text-[var(--mid)] leading-relaxed">
                     <strong class="text-[var(--ink)]">{ "Cómo leer el gráfico:" }</strong>
-                    { " Cada cruce entre las curvas es un estado estacionario. Los puntos verdes son estables (si sube la temperatura, se remueve más calor del que se genera). El punto ámbar es inestable y marca el umbral entre extinción e ignición térmica." }
+                    { " Cada cruce entre las curvas es un estado estacionario. Los puntos verde agua son estables (si sube la temperatura, se remueve más calor del que se genera). El punto coral punteado es inestable y marca el umbral entre extinción e ignición térmica." }
                 </div>
             </div>
         </div>

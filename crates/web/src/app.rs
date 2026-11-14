@@ -1172,11 +1172,11 @@ pub fn app() -> Html {
         .map_or(2000.0, |sn| if sn.ca0 > 1e-6 { sn.ca0 } else { 2000.0 });
 
     html! {
-        <div class="relative app-viewport overflow-hidden bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans-custom select-none">
+        <div class="relative app-viewport overflow-hidden jf-page text-[var(--ink)] flex flex-col select-none">
             {
                 match *mode {
                     ModoVista::Galeria => html! {
-                        <div class="relative w-full h-full">
+                        <div class="relative w-full h-full jf-page">
                             <ReactorStage3D
                                 mode="gallery"
                                 selected_reactor={*selected_reactor}
@@ -1207,7 +1207,7 @@ pub fn app() -> Html {
                         });
 
                         html! {
-                            <div class="relative w-full h-full flex flex-col opsmaster-grid-bg bg-[var(--bg)] overflow-hidden">
+                            <div class="relative w-full h-full flex flex-col opsmaster-grid-bg overflow-hidden">
                                 <TimeBar
                                     selected_reactor={*selected_reactor}
                                     room_id={(*room_id_state).clone()}
@@ -1233,7 +1233,7 @@ pub fn app() -> Html {
                                         reactor_name={Some(format!("{:?}", *selected_reactor).to_lowercase())}
                                     />
                                 </TimeBar>
-                                <div class="flex-1 flex overflow-hidden p-1.5 sm:p-2.5 lg:p-3 gap-2 lg:gap-3 relative min-h-0">
+                                <div class="flex-1 flex overflow-hidden p-1.5 sm:p-2.5 lg:p-3 gap-2 lg:gap-2.5 relative min-h-0">
                                     {
                                         if !*focus_mode && (*show_left_panel || *show_right_panel) {
                                             let show_left_bg = show_left_panel.clone();
@@ -1244,7 +1244,7 @@ pub fn app() -> Html {
                                                         show_left_bg.set(false);
                                                         show_right_bg.set(false);
                                                     })}
-                                                    class="lg:hidden absolute inset-0 bg-black/55 backdrop-blur-[2px] z-30"
+                                                    class="lg:hidden absolute inset-0 bg-black/65 backdrop-blur-[2px] z-30"
                                                 />
                                             }
                                         } else {
@@ -1254,7 +1254,7 @@ pub fn app() -> Html {
                                     {
                                         if !*focus_mode && *show_left_panel {
                                             html! {
-                                                <div class="absolute top-1.5 bottom-1.5 left-1.5 w-[260px] max-w-[85vw] lg:static lg:w-[235px] xl:w-[260px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
+                                                <div class="absolute top-1.5 bottom-1.5 left-1.5 w-[268px] max-w-[85vw] lg:static lg:w-[245px] xl:w-[270px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 jf-card overflow-hidden">
                                                     <ScenariosPanel
                                                         current_reactor={*selected_reactor}
                                                         on_select_reactor={on_select_reactor.clone()}
@@ -1270,7 +1270,7 @@ pub fn app() -> Html {
                                             html! {}
                                         }
                                     }
-                                    <div class="flex-1 min-w-0 flex flex-col overflow-hidden relative rounded-xl sm:rounded-2xl border border-[var(--line)] shadow-2xl bg-[var(--bg)]/90 backdrop-blur-md">
+                                    <div class="flex-1 min-w-0 flex flex-col overflow-hidden relative jf-card !bg-[#070c12]/55">
                                         <div class="flex-1 relative min-h-0 bg-transparent">
                                             <ReactorStage3D
                                                 mode="operating"
@@ -1284,6 +1284,7 @@ pub fn app() -> Html {
                                                 telemetry={(*latest_sample).clone()}
                                                 snapshot={(*latest_snapshot).clone()}
                                                 speed={*speed}
+                                                pid_auto={*pid_auto}
                                             />
 
                                             { render_room_activity_overlay(
@@ -1298,7 +1299,7 @@ pub fn app() -> Html {
                                         {
                                             if !*focus_mode {
                                                 html! {
-                                                    <div class="flex-shrink-0 border-t border-[var(--line)] bg-[var(--panel)]/90 backdrop-blur-xl overflow-hidden">
+                                                    <div class="flex-shrink-0 border-t border-[var(--line)] bg-[#080d14]/85 backdrop-blur-md overflow-hidden">
                                                         <TelemetryCharts
                                                             history={(*history_state).clone()}
                                                             current={(*latest_sample).clone()}
@@ -1325,7 +1326,7 @@ pub fn app() -> Html {
                                     {
                                         if !*focus_mode && *show_right_panel {
                                             html! {
-                                                <div class="absolute top-1.5 bottom-1.5 right-1.5 w-[310px] max-w-[90vw] lg:static lg:w-[295px] xl:w-[330px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
+                                                <div class="absolute top-1.5 bottom-1.5 right-1.5 w-[315px] max-w-[90vw] lg:static lg:w-[305px] xl:w-[340px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 jf-card overflow-hidden">
                                                     <DetailCard
                                                         reactor_kind={*selected_reactor}
                                                         t_real={latest_sample.as_ref().map(|s| s.t_real)}
@@ -1429,20 +1430,20 @@ fn render_room_activity_overlay(
                 }
             }
 
-            <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[var(--panel)]/95 backdrop-blur-md border border-[var(--line)] shadow-lg">
+            <div class="jf-card flex items-center gap-1.5 sm:gap-2 px-2 sm:px-2.5 py-1">
                 <span class={if is_online {
-                    "w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"
+                    "jf-dot !mr-0 flex-shrink-0"
                 } else {
-                    "w-2 h-2 rounded-full bg-sky-400 flex-shrink-0"
+                    "jf-dot idle !mr-0 flex-shrink-0"
                 }} />
-                <span class="font-bold text-[10px] sm:text-[11px] text-white tabular-nums truncate max-w-[75px] sm:max-w-none" title={share_link}>
+                <span class="font-semibold text-[10px] sm:text-[10.5px] tracking-wider uppercase text-[var(--ink)] tabular-nums truncate max-w-[85px] sm:max-w-none" title={share_link}>
                     <span class="sm:hidden">{ format!("#{room_id}") }</span>
                     <span class="hidden sm:inline">{ if is_online { format!("ONLINE · #{room_id}") } else { format!("LOCAL · #{room_id}") } }</span>
                 </span>
                 <button
                     type="button"
                     onclick={on_toggle}
-                    class="ml-0.5 sm:ml-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--chip)] text-[10px] sm:text-[10.5px] text-white hover:bg-white/15 font-bold cursor-pointer border border-[var(--line)] tabular-nums whitespace-nowrap"
+                    class="jf-btn !py-0.5 !px-2 !text-[10px] tabular-nums whitespace-nowrap"
                 >
                     <span class="sm:hidden">{ format!("Op: {} · Ev: {}", active_users.len(), recent_events.len()) }</span>
                     <span class="hidden sm:inline">{ format!("Operadores: {} · Evts: {}", active_users.len(), recent_events.len()) }</span>

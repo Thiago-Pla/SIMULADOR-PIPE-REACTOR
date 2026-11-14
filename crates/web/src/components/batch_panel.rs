@@ -1,4 +1,4 @@
-//! Panel de fases operativas de reactores por lotes (Batch).
+//! Panel de fases operativas de reactores por lotes (Batch) — Medusa JF-4.
 
 use common::protocol::dto::{BatchOpDto, BatchPhaseDto};
 use yew::prelude::*;
@@ -45,34 +45,40 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
         ""
     };
 
+    let phases = [
+        ("01 REPOSO", is_idle),
+        ("02 CARGANDO", is_charging),
+        ("03 REACCIONANDO", is_reacting),
+        ("04 DESCARGANDO", is_draining),
+    ];
+
     html! {
-        <div class="border-t border-[var(--line)] pt-3 mb-3 flex flex-col gap-2">
-            <div class="flex items-center justify-between">
-                <span class="text-[10.5px] tracking-[0.14em] uppercase font-bold text-white">
-                    { "FASES DEL LOTE (BATCH)" }
-                </span>
-                <span class="text-[10.5px] font-bold text-sky-300 px-2.5 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/30">
-                    { match props.current_phase {
-                        Some(BatchPhaseDto::Idle) | None => "REPOSO",
-                        Some(BatchPhaseDto::Charging) => "CARGANDO",
-                        Some(BatchPhaseDto::Reacting) => "REACCIONANDO",
-                        Some(BatchPhaseDto::Draining) => "DESCARGANDO",
-                    } }
-                </span>
+        <section class="jf-card p-3 flex flex-col gap-2.5">
+            <div class="jf-ct">
+                <span>{ "BATCH SEQUENCER" }</span>
+                <small>{ "07" }</small>
             </div>
 
-            <div class="grid grid-cols-3 gap-2">
+            // Lista estilo SUBSYSTEMS de Medusa JF-4
+            <div class="flex flex-col">
+                {
+                    for phases.iter().map(|&(label, active)| html! {
+                        <div class={classes!("jf-sub", if active { Some("active") } else { None })}>
+                            <span>{ label }</span>
+                            <span class={if active { "jf-tag hot" } else { "jf-tag idle" }}>
+                                { if active { "ACTIVE" } else { "STANDBY" } }
+                            </span>
+                        </div>
+                    })
+                }
+            </div>
+
+            <div class="grid grid-cols-3 gap-1.5">
                 <button
                     onclick={on_charge}
                     class={classes!(
-                        "py-2", "px-1.5", "rounded-xl", "text-[11px]", "font-bold", "border", "transition-all", "cursor-pointer", "shadow-sm",
-                        if is_charging {
-                            "bg-sky-500 text-white border-sky-400 ring-2 ring-sky-300/40"
-                        } else if is_idle {
-                            "bg-sky-500/20 text-white border-sky-500/40 hover:bg-sky-500/30"
-                        } else {
-                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/20"
-                        }
+                        "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
+                        if is_charging { Some("on") } else if is_idle { Some("teal-on") } else { None }
                     )}
                 >
                     { "1. Cargar" }
@@ -80,14 +86,8 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 <button
                     onclick={on_react}
                     class={classes!(
-                        "py-2", "px-1.5", "rounded-xl", "text-[11px]", "font-bold", "border", "transition-all", "cursor-pointer", "shadow-sm",
-                        if is_reacting {
-                            "bg-pink-500 text-white border-pink-400 ring-2 ring-pink-300/40"
-                        } else if is_charging {
-                            "bg-pink-500/20 text-white border-pink-500/40 hover:bg-pink-500/30"
-                        } else {
-                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/20"
-                        }
+                        "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
+                        if is_reacting { Some("on") } else if is_charging { Some("teal-on") } else { None }
                     )}
                 >
                     { "2. Reaccionar" }
@@ -95,21 +95,17 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 <button
                     onclick={on_drain}
                     class={classes!(
-                        "py-2", "px-1.5", "rounded-xl", "text-[11px]", "font-bold", "border", "transition-all", "cursor-pointer", "shadow-sm",
-                        if is_draining {
-                            "bg-indigo-500 text-white border-indigo-400 ring-2 ring-indigo-300/40"
-                        } else {
-                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/20"
-                        }
+                        "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
+                        if is_draining { Some("on") } else { None }
                     )}
                 >
                     { "3. Vaciar" }
                 </button>
             </div>
 
-            <p class="scada-text-justify text-[10px] text-white leading-relaxed m-0 px-0.5">
+            <p class="scada-text-justify text-[10px] leading-relaxed m-0">
                 { hint_text }
             </p>
-        </div>
+        </section>
     }
 }

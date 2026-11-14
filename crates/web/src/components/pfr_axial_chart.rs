@@ -152,16 +152,20 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
     let is_scale_expanded = t_max_scale > DEFAULT_T_MAX + 5.0;
 
     html! {
-        <div class="opsmaster-card rounded-xl sm:rounded-2xl p-2 sm:p-3 mx-1.5 sm:mx-2 mb-1.5 sm:mb-2 select-none flex flex-col">
+        <div class="jf-card p-2 sm:p-3 mx-1.5 sm:mx-2 mb-1.5 sm:mb-2 select-none flex flex-col">
+            <div class="jf-ct !mb-1.5">
+                <span>{ "PFR AXIAL PROFILE (20 CELLS)" }</span>
+                <small>{ "AXIAL" }</small>
+            </div>
             <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1 sm:mb-2 px-0.5 sm:px-1">
                 <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
-                    <span class="font-extrabold text-[11px] sm:text-[12px] text-white tracking-wide truncate">
-                        { format!("Perfil Axial PFR (20 Celdas) · Hot Spot en z = {:.2} L", z_hot_spot) }
+                    <span class="font-mono font-semibold text-[11px] sm:text-[11.5px] text-[var(--ink)] tracking-wide truncate">
+                        { format!("Hot Spot en z = {:.2} L", z_hot_spot) }
                     </span>
                     {
                         if is_scale_expanded {
                             html! {
-                                <span class="text-[9.5px] sm:text-[10px] px-2 sm:px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold tabular-nums">
+                                <span class="jf-tag hot tabular-nums">
                                     { format!("Escala adaptada: {:.0} K", t_max_scale) }
                                 </span>
                             }
@@ -170,12 +174,12 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         }
                     }
                 </div>
-                <div class="flex flex-wrap gap-2 sm:gap-4 text-[10.5px] sm:text-[11.5px] tabular-nums">
-                    <span class="text-rose-400 font-extrabold flex items-center gap-1.5">
-                        <span class="inline-block w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
+                <div class="flex flex-wrap gap-2 sm:gap-4 font-mono text-[10.5px] sm:text-[11px] tabular-nums">
+                    <span class="text-[var(--coral)] font-bold flex items-center gap-1.5">
+                        <span class="jf-dot hot animate-pulse" />
                         { format!("T(z) Pico: {:.1} K", max_t) }
                     </span>
-                    <span class="text-white font-extrabold">
+                    <span class="text-[var(--teal)] font-semibold">
                         { format!("Conc. A (Salida): {:.3} M", ca_out_molar) }
                     </span>
                 </div>
@@ -189,8 +193,8 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                 >
                     <defs>
                         <linearGradient id="pfr-temp-grad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="#f59e0b" stop-opacity="0.32" />
-                            <stop offset="100%" stop-color="#f59e0b" stop-opacity="0.03" />
+                            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" />
+                            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
                         </linearGradient>
                     </defs>
 
@@ -199,11 +203,10 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         y={format!("{:.1}", PAD_TOP)}
                         width={format!("{:.1}", PLOT_W)}
                         height={format!("{:.1}", PLOT_H)}
-                        fill="#0b0f19"
-                        fill-opacity="0.65"
-                        stroke="rgba(255,255,255,0.20)"
+                        fill="rgba(8, 13, 20, 0.78)"
+                        stroke="#1c3038"
                         stroke-width="1.2"
-                        rx="4"
+                        rx="6"
                     />
 
                     <line
@@ -211,18 +214,18 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         y1={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
                         x2={format!("{:.1}", PAD_LEFT + PLOT_W)}
                         y2={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
-                        stroke="rgba(255,255,255,0.16)"
+                        stroke="#1c3038"
                         stroke-dasharray="4 4"
-                        stroke-width="1.0"
+                        stroke-width="1.1"
                     />
 
                     <text
                         x={format!("{:.1}", PAD_LEFT - 8.0)}
                         y={format!("{:.1}", PAD_TOP + 6.0)}
                         text-anchor="end"
-                        fill="#ffffff"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-weight="700"
+                        font-weight="600"
                     >
                         { format!("{:.0} K", t_max_scale) }
                     </text>
@@ -230,9 +233,9 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         x={format!("{:.1}", PAD_LEFT - 8.0)}
                         y={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale) + 4.0)}
                         text-anchor="end"
-                        fill="#ffffff"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-weight="700"
+                        font-weight="600"
                     >
                         { format!("{:.0} K", t_mid_scale) }
                     </text>
@@ -240,9 +243,9 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         x={format!("{:.1}", PAD_LEFT - 8.0)}
                         y={format!("{:.1}", PAD_TOP + PLOT_H)}
                         text-anchor="end"
-                        fill="#ffffff"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-weight="700"
+                        font-weight="600"
                     >
                         { format!("{:.0} K", t_min_scale) }
                     </text>
@@ -251,9 +254,9 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         x={format!("{:.1}", PAD_LEFT)}
                         y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
                         text-anchor="start"
-                        fill="#ffffff"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-weight="700"
+                        font-weight="600"
                     >
                         { "z = 0.0 L (Entrada)" }
                     </text>
@@ -261,9 +264,9 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         x={format!("{:.1}", PAD_LEFT + PLOT_W / 2.0)}
                         y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
                         text-anchor="middle"
-                        fill="#ffffff"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-weight="700"
+                        font-weight="600"
                     >
                         { "z = 0.5 L (Centro)" }
                     </text>
@@ -271,9 +274,9 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         x={format!("{:.1}", PAD_LEFT + PLOT_W)}
                         y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
                         text-anchor="end"
-                        fill="#ffffff"
+                        fill="#8ab0b3"
                         font-size="11.5"
-                        font-weight="700"
+                        font-weight="600"
                     >
                         { "z = 1.0 L (Salida)" }
                     </text>
@@ -296,14 +299,14 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         }
                     }
 
-                    <path d={path_t} fill="none" stroke="#f59e0b" stroke-width="2.6" />
+                    <path d={path_t} fill="none" stroke="#38bdf8" stroke-width="2.5" />
 
                     <line
                         x1={format!("{:.2}", hot_x)}
                         y1={format!("{:.2}", hot_y_pt)}
                         x2={format!("{:.2}", hot_x)}
                         y2={format!("{:.2}", PAD_TOP + PLOT_H)}
-                        stroke="#f43f5e"
+                        stroke="#38bdf8"
                         stroke-dasharray="3 3"
                         stroke-width="1.5"
                         opacity="0.85"
@@ -317,8 +320,8 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                                 cx={format!("{:.2}", get_x(i, n))}
                                 cy={format!("{:.2}", get_y_t(t, t_min_scale, t_max_scale))}
                                 r={if is_hot { "5.5" } else { "2.8" }}
-                                fill={if is_hot { "#f43f5e" } else { "#f59e0b" }}
-                                stroke={if is_hot { "#ffffff" } else { "none" }}
+                                fill={if is_hot { "#38bdf8" } else { "#0284c7" }}
+                                stroke={if is_hot { "#080d14" } else { "none" }}
                                 stroke-width="1.8"
                             />
                         }
@@ -328,17 +331,17 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         cx={format!("{:.2}", hot_x)}
                         cy={format!("{:.2}", hot_y_pt)}
                         r="10.0"
-                        fill="#f43f5e"
-                        fill-opacity="0.28"
+                        fill="#38bdf8"
+                        fill-opacity="0.22"
                     />
 
                     <text
                         x={format!("{:.2}", hot_label_x)}
                         y={format!("{:.2}", hot_label_y)}
                         text-anchor={text_anchor}
-                        fill="#ffffff"
+                        fill="#e8f4f3"
                         font-size="12"
-                        font-weight="800"
+                        font-weight="700"
                     >
                         { format!("HOT SPOT ({:.1} K)", max_t) }
                     </text>

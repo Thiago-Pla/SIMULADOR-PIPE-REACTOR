@@ -93,9 +93,9 @@ pub fn export_btn(props: &ExportBtnProps) -> Html {
     });
 
     let button_class = if is_disabled {
-        "px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--chip)] text-[var(--muted)] opacity-50 cursor-not-allowed flex items-center gap-1.5 text-[11px] font-medium shadow-xs"
+        "jf-btn flex items-center gap-1.5 !px-2.5 !py-1.5 !text-[10.5px] opacity-45 cursor-not-allowed"
     } else {
-        "px-2.5 py-1.5 rounded-lg border border-[var(--line)] bg-[var(--chip)] hover:border-sky-500/50 text-[var(--ink)] flex items-center gap-1.5 transition-all text-[11px] font-medium shadow-xs cursor-pointer"
+        "jf-btn flex items-center gap-1.5 !px-2.5 !py-1.5 !text-[10.5px]"
     };
 
     html! {
@@ -105,7 +105,7 @@ pub fn export_btn(props: &ExportBtnProps) -> Html {
             disabled={is_disabled}
             title={if is_disabled { "No hay datos de telemetría para exportar" } else { "Descargar registro de simulación en CSV" }}
         >
-            <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <svg class="w-3.5 h-3.5 text-[var(--teal)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
                 <polyline points="7 10 12 15 17 10" />
                 <line x1="12" y1="15" x2="12" y2="3" />

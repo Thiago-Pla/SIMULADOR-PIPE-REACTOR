@@ -1,4 +1,4 @@
-//! Panel del controlador PID, sintonía térmica e instrumentación de caudal bicomponente.
+//! Panel del controlador PID, sintonía térmica e instrumentación de caudal bicomponente (Medusa JF-4).
 
 use pipe_core::model::TwoStreamFeed;
 use wasm_bindgen::JsCast;
@@ -101,46 +101,49 @@ pub fn updated_params(
 pub fn pid_panel(props: &PidPanelProps) -> Html {
     let is_auto = props.auto;
     let temp_c = props.setpoint_k - 273.15;
+    let valve_pct = props.manual_valve_pct.clamp(0.0, 100.0);
 
     let fa_ls = m3_s_to_l_s(props.flow_a);
     let fb_ls = m3_s_to_l_s(props.flow_b);
     let f_total_ls = fa_ls + fb_ls;
+    let fa_pct = ((fa_ls / 20.0) * 100.0).clamp(0.0, 100.0);
+    let fb_pct = ((fb_ls / 20.0) * 100.0).clamp(0.0, 100.0);
     let (ca0, cb0) =
         diluted_concentrations(props.flow_a, props.flow_b, props.ca_tank, props.cb_tank);
 
     html! {
-        <div class="pt-2 mb-2 flex-1 select-none text-xs flex flex-col gap-3">
-            <div class="flex items-center justify-between px-0.5">
-                <span class="text-[10.5px] tracking-[0.14em] uppercase font-bold text-white">
-                    { "TEMP & CONTROL PID" }
-                </span>
-                <button
-                    onclick={
-                        let cb = props.on_toggle_mode.clone();
-                        move |_| cb.emit(!is_auto)
-                    }
-                    class={classes!(
-                        "px-3", "py-0.5", "rounded-full", "text-[10.5px]", "font-bold", "tracking-wider", "transition-all", "cursor-pointer", "shadow-sm",
-                        if is_auto {
-                            "bg-white text-[#0d0f14] ring-1 ring-white/60"
-                        } else {
-                            "bg-amber-500 text-white ring-1 ring-amber-400"
-                        }
-                    )}
-                >
-                    { if is_auto { "AUTO" } else { "MANUAL" } }
-                </button>
-            </div>
-
-            <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
-                <div class="flex justify-between items-center text-[11px]">
-                    <span class="font-semibold text-white">{ "Temperatura SP" }</span>
-                    <span class="font-extrabold text-[13px] text-white tabular-nums tracking-tight">
-                        { format!("{:.1} K ({:.1} °C)", props.setpoint_k, temp_c) }
-                    </span>
+        <div class="select-none text-xs flex flex-col gap-2.5">
+            // 05: PID CONTROLLER
+            <section class="jf-card p-3 flex flex-col gap-2.5">
+                <div class="jf-ct">
+                    <span>{ "PID CONTROLLER" }</span>
+                    <small>{ "05" }</small>
                 </div>
 
-                <div class="opsmaster-slider-track">
+                <div class="flex items-center justify-between">
+                    <span class="jf-tiny">{ "Modo Lazo Térmico" }</span>
+                    <button
+                        onclick={
+                            let cb = props.on_toggle_mode.clone();
+                            move |_| cb.emit(!is_auto)
+                        }
+                        class={classes!(
+                            "jf-btn", "!px-2.5", "!py-1", "!text-[10px]",
+                            if is_auto { Some("teal-on") } else { Some("on") }
+                        )}
+                    >
+                        { if is_auto { "AUTO" } else { "MANUAL" } }
+                    </button>
+                </div>
+
+                // Temperatura SP
+                <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col gap-1.5">
+                    <div class="flex justify-between items-center text-[11px]">
+                        <span class="jf-tiny !text-[9.5px]">{ "Temperatura SP" }</span>
+                        <span class="font-bold text-[12px] text-[var(--ink)] tabular-nums">
+                            { format!("{:.1} K ({:.1} °C)", props.setpoint_k, temp_c) }
+                        </span>
+                    </div>
                     <input
                         type="range"
                         min="300"
@@ -157,41 +160,48 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 }
                             }
                         }
-                        class="w-full accent-white cursor-pointer h-2 bg-transparent"
+                        class="jf-range w-full"
                     />
                 </div>
-            </div>
 
-            <div class={classes!(
-                "p-2.5", "rounded-xl", "border", "flex", "flex-col", "gap-1.5", "transition-all",
-                if is_auto {
-                    "bg-[var(--chip)]/75 border-[var(--line)]"
-                } else {
-                    "bg-amber-950/20 border-amber-500/40"
-                }
-            )}>
-                <div class="flex justify-between items-center text-[11px]">
-                    <div class="flex items-center gap-1.5">
-                        <span class="font-semibold text-white">
-                            { "Apertura Válvula" }
-                        </span>
-                        <span class={if is_auto {
-                            "px-1.5 py-0.5 rounded text-[9px] font-bold bg-sky-500/20 text-sky-300 border border-sky-500/40"
-                        } else {
-                            "px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/20 text-amber-300 border border-amber-500/40"
-                        }}>
-                            { if is_auto { "AUTO (PID)" } else { "MANUAL" } }
+                // Apertura Válvula (pista estilo .armrow + slider)
+                <div class={classes!(
+                    "p-2", "border", "flex", "flex-col", "gap-1.5", "transition-all",
+                    if is_auto {
+                        "bg-[#091018]/80 border-[var(--line)]"
+                    } else {
+                        "bg-[#121e2b]/95 border-[var(--coral)]"
+                    }
+                )}>
+                    <div class="flex justify-between items-center">
+                        <div class="flex items-center gap-1.5">
+                            <span class="jf-tiny !text-[9.5px]">{ "Apertura Válvula" }</span>
+                            <span class={if is_auto { "jf-tag" } else { "jf-tag hot" }}>
+                                { if is_auto { "AUTO (PID)" } else { "MANUAL" } }
+                            </span>
+                        </div>
+                        <span class={classes!(
+                            "font-bold", "text-[12px]", "tabular-nums",
+                            if is_auto { "text-[var(--teal)]" } else { "text-[var(--coral)]" }
+                        )}>
+                            { format!("{:.1}%", props.manual_valve_pct) }
                         </span>
                     </div>
-                    <span class={classes!(
-                        "font-extrabold", "text-[13px]", "tabular-nums", "tracking-tight",
-                        if is_auto { "text-sky-300" } else { "text-amber-300" }
-                    )}>
-                        { format!("{:.1}%", props.manual_valve_pct) }
-                    </span>
-                </div>
 
-                <div class="opsmaster-slider-track">
+                    // Pista .armrow proporcional en vivo
+                    <div class="jf-armrow">
+                        <span class="text-[9.5px] text-[var(--mid)] w-10">{ "VALVE" }</span>
+                        <div class="jf-armbar">
+                            <div
+                                class="jf-armfill"
+                                style={format!("width: {:.1}%;", valve_pct)}
+                            />
+                        </div>
+                        <span class="text-[10px] font-semibold tabular-nums w-10 text-right">
+                            { format!("{:.0}%", valve_pct) }
+                        </span>
+                    </div>
+
                     <input
                         type="range"
                         min="0"
@@ -211,30 +221,112 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 }
                             }
                         }
-                        class={classes!(
-                            "w-full", "h-2", "bg-transparent",
-                            if is_auto {
-                                "accent-sky-400 cursor-not-allowed opacity-85"
-                            } else {
-                                "accent-amber-400 cursor-pointer"
-                            }
-                        )}
+                        class="jf-range w-full"
                     />
                 </div>
-            </div>
 
-            <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
-                <div class="flex justify-between items-center text-[10px] uppercase tracking-wider font-bold text-white">
-                    <span>{ "Alimentación (Caudal A / B)" }</span>
-                    <span class="tabular-nums text-sky-300 font-extrabold">
-                        { format!("Total: {:.1} L/s", f_total_ls) }
+                // Sintonía PID (Kp · Ti · Td)
+                <div class="flex flex-col gap-1.5">
+                    <span class="jf-tiny !text-[9.5px]">
+                        { "Sintonía PID (Kp · Ti · Td)" }
                     </span>
+                    <div class="grid grid-cols-3 gap-1.5">
+                        <div class="bg-[#091018]/85 p-1.5 border border-[var(--line)] flex flex-col">
+                            <span class="jf-tiny !text-[8.5px]">{ "Kp" }</span>
+                            <input
+                                type="number"
+                                step="0.1"
+                                min="0.1"
+                                max="30"
+                                value={format!("{:.2}", props.kp)}
+                                oninput={
+                                    let cb = props.on_params_change.clone();
+                                    let params = (props.kp, props.ti, props.td);
+                                    move |e: InputEvent| {
+                                        let Some(target) = e.target() else { return };
+                                        let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+                                        if let Ok(val) = input.value().parse::<f64>()
+                                            && let Some(new_params) = updated_params(params, PidField::Kp, val)
+                                        {
+                                            cb.emit(new_params);
+                                        }
+                                    }
+                                }
+                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5"
+                            />
+                        </div>
+
+                        <div class="bg-[#091018]/85 p-1.5 border border-[var(--line)] flex flex-col">
+                            <span class="jf-tiny !text-[8.5px]">{ "Ti (s)" }</span>
+                            <input
+                                type="number"
+                                step="1"
+                                min="1"
+                                max="300"
+                                value={format!("{:.1}", props.ti)}
+                                oninput={
+                                    let cb = props.on_params_change.clone();
+                                    let params = (props.kp, props.ti, props.td);
+                                    move |e: InputEvent| {
+                                        let Some(target) = e.target() else { return };
+                                        let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+                                        if let Ok(val) = input.value().parse::<f64>()
+                                            && let Some(new_params) = updated_params(params, PidField::Ti, val)
+                                        {
+                                            cb.emit(new_params);
+                                        }
+                                    }
+                                }
+                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5"
+                            />
+                        </div>
+
+                        <div class="bg-[#091018]/85 p-1.5 border border-[var(--line)] flex flex-col">
+                            <span class="jf-tiny !text-[8.5px]">{ "Td (s)" }</span>
+                            <input
+                                type="number"
+                                step="0.5"
+                                min="0"
+                                max="60"
+                                value={format!("{:.1}", props.td)}
+                                oninput={
+                                    let cb = props.on_params_change.clone();
+                                    let params = (props.kp, props.ti, props.td);
+                                    move |e: InputEvent| {
+                                        let Some(target) = e.target() else { return };
+                                        let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
+                                        if let Ok(val) = input.value().parse::<f64>()
+                                            && let Some(new_params) = updated_params(params, PidField::Td, val)
+                                        {
+                                            cb.emit(new_params);
+                                        }
+                                    }
+                                }
+                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5"
+                            />
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            // 06: FEED STREAMS A/B
+            <section class="jf-card p-3 flex flex-col gap-2">
+                <div class="jf-ct">
+                    <span>{ "FEED STREAMS A/B" }</span>
+                    <small>{ "06" }</small>
                 </div>
 
-                <div>
-                    <div class="flex justify-between text-[10.5px] mb-0.5">
-                        <span class="font-semibold text-emerald-400">{ "Caudal Tubo A:" }</span>
-                        <span class="font-bold text-white tabular-nums">{ format!("{:.1} L/s", fa_ls) }</span>
+                // STREAM A
+                <div class="flex flex-col gap-1">
+                    <div class="jf-armrow">
+                        <span class="font-semibold text-[var(--teal)] w-20">{ "STREAM A" }</span>
+                        <div class="jf-armbar">
+                            <div
+                                class="jf-armfill teal"
+                                style={format!("width: {:.1}%;", fa_pct)}
+                            />
+                        </div>
+                        <span class="font-bold tabular-nums w-14 text-right">{ format!("{:.1} L/s", fa_ls) }</span>
                     </div>
                     <input
                         type="range"
@@ -254,14 +346,21 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 }
                             }
                         }
-                        class="w-full accent-emerald-400 cursor-pointer h-1.5"
+                        class="jf-range w-full"
                     />
                 </div>
 
-                <div>
-                    <div class="flex justify-between text-[10.5px] mb-0.5">
-                        <span class="font-semibold text-indigo-300">{ "Caudal Tubo B:" }</span>
-                        <span class="font-bold text-white tabular-nums">{ format!("{:.1} L/s", fb_ls) }</span>
+                // STREAM B
+                <div class="flex flex-col gap-1">
+                    <div class="jf-armrow">
+                        <span class="font-semibold text-[var(--coral)] w-20">{ "STREAM B" }</span>
+                        <div class="jf-armbar">
+                            <div
+                                class="jf-armfill"
+                                style={format!("width: {:.1}%;", fb_pct)}
+                            />
+                        </div>
+                        <span class="font-bold tabular-nums w-14 text-right">{ format!("{:.1} L/s", fb_ls) }</span>
                     </div>
                     <input
                         type="range"
@@ -281,103 +380,32 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 }
                             }
                         }
-                        class="w-full accent-indigo-400 cursor-pointer h-1.5"
+                        class="jf-range w-full"
                     />
                 </div>
 
-                <div class="grid grid-cols-2 gap-1.5 text-[9.5px] pt-1.5 border-t border-[var(--line)]">
+                // Fila .tri: F TOTAL | CA0 (MIX) | CB0 (MIX)
+                <div class="jf-tri">
                     <div class="flex flex-col">
-                        <span class="text-white font-medium">{ "Conc. Entrada A diluida:" }</span>
-                        <span class="font-bold text-emerald-400 tabular-nums">{ format!("{:.0} mol/m³", ca0) }</span>
+                        <span class="jf-tiny !text-[8.5px]">{ "F TOTAL" }</span>
+                        <span class="font-bold text-[11px] text-[var(--ink)] tabular-nums mt-0.5">
+                            { format!("{:.1} L/s", f_total_ls) }
+                        </span>
                     </div>
                     <div class="flex flex-col">
-                        <span class="text-white font-medium">{ "Conc. Entrada B diluida:" }</span>
-                        <span class="font-bold text-indigo-300 tabular-nums">{ format!("{:.0} mol/m³", cb0) }</span>
+                        <span class="jf-tiny !text-[8.5px]">{ "CA0 (MIX)" }</span>
+                        <span class="font-bold text-[11px] text-[var(--teal)] tabular-nums mt-0.5">
+                            { format!("{:.0} mol/m³", ca0) }
+                        </span>
+                    </div>
+                    <div class="flex flex-col">
+                        <span class="jf-tiny !text-[8.5px]">{ "CB0 (MIX)" }</span>
+                        <span class="font-bold text-[11px] text-[var(--coral)] tabular-nums mt-0.5">
+                            { format!("{:.0} mol/m³", cb0) }
+                        </span>
                     </div>
                 </div>
-            </div>
-
-            <div class="flex flex-col gap-1.5">
-                <span class="text-[10px] uppercase tracking-[0.14em] font-bold text-white px-0.5">
-                    { "Sintonía PID (Kp · Ti · Td)" }
-                </span>
-                <div class="grid grid-cols-3 gap-2">
-                    <div class="bg-[var(--chip)]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-[9.5px] text-white font-semibold">{ "Kp (Ganancia)" }</span>
-                        <input
-                            type="number"
-                            step="0.1"
-                            min="0.1"
-                            max="30"
-                            value={format!("{:.2}", props.kp)}
-                            oninput={
-                                let cb = props.on_params_change.clone();
-                                let params = (props.kp, props.ti, props.td);
-                                move |e: InputEvent| {
-                                    let Some(target) = e.target() else { return };
-                                    let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                    if let Ok(val) = input.value().parse::<f64>()
-                                        && let Some(new_params) = updated_params(params, PidField::Kp, val)
-                                    {
-                                        cb.emit(new_params);
-                                    }
-                                }
-                            }
-                            class="w-full font-extrabold text-sm tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-white text-white pt-1"
-                        />
-                    </div>
-
-                    <div class="bg-[var(--chip)]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-[9.5px] text-white font-semibold">{ "Ti (Integral, s)" }</span>
-                        <input
-                            type="number"
-                            step="1"
-                            min="1"
-                            max="300"
-                            value={format!("{:.1}", props.ti)}
-                            oninput={
-                                let cb = props.on_params_change.clone();
-                                let params = (props.kp, props.ti, props.td);
-                                move |e: InputEvent| {
-                                    let Some(target) = e.target() else { return };
-                                    let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                    if let Ok(val) = input.value().parse::<f64>()
-                                        && let Some(new_params) = updated_params(params, PidField::Ti, val)
-                                    {
-                                        cb.emit(new_params);
-                                    }
-                                }
-                            }
-                            class="w-full font-extrabold text-sm tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-white text-white pt-1"
-                        />
-                    </div>
-
-                    <div class="bg-[var(--chip)]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-[9.5px] text-white font-semibold">{ "Td (Deriv., s)" }</span>
-                        <input
-                            type="number"
-                            step="0.5"
-                            min="0"
-                            max="60"
-                            value={format!("{:.1}", props.td)}
-                            oninput={
-                                let cb = props.on_params_change.clone();
-                                let params = (props.kp, props.ti, props.td);
-                                move |e: InputEvent| {
-                                    let Some(target) = e.target() else { return };
-                                    let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                    if let Ok(val) = input.value().parse::<f64>()
-                                        && let Some(new_params) = updated_params(params, PidField::Td, val)
-                                    {
-                                        cb.emit(new_params);
-                                    }
-                                }
-                            }
-                            class="w-full font-extrabold text-sm tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-white text-white pt-1"
-                        />
-                    </div>
-                </div>
-            </div>
+            </section>
         </div>
     }
 }

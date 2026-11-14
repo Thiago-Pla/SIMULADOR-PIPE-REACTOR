@@ -1,4 +1,4 @@
-//! SCADA Variables de Proceso y Control Térmico.
+//! SCADA Variables de Proceso y Control Térmico (Medusa JF-4).
 
 use common::protocol::dto::{BatchOpDto, BatchPhaseDto, ReactorType};
 use yew::prelude::*;
@@ -116,8 +116,9 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
     let conversion = conversion_label(props.ca);
     let gauge_pct = gauge_width_pct(t_real_val);
     let sp_needle_pct = setpoint_needle_pct(props.pid_sp);
-    let gauge_color = gauge_bar_color(t_real_val);
+    let _gauge_color = gauge_bar_color(t_real_val);
     let is_cutaway = props.cutaway_active;
+    let active_cells = ((gauge_pct / 100.0) * 36.0).round().clamp(1.0, 36.0) as usize;
 
     let on_toggle_mode_auto = {
         let cb = props.on_toggle_pid_mode.clone();
@@ -132,34 +133,70 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
     html! {
         <article
             aria-live="polite"
-            class="h-full flex flex-col bg-[var(--panel)]/95 backdrop-blur-xl border border-[var(--line)] rounded-2xl p-4 overflow-y-auto text-xs select-none shadow-xl"
+            class="h-full flex flex-col gap-2.5 bg-[#080d14]/70 backdrop-blur-md p-2.5 sm:p-3 overflow-y-auto text-xs select-none text-[var(--ink)]"
         >
-            <div class="flex items-center justify-between gap-2 mb-3">
-                <div class="flex items-center gap-1.5 flex-1">
+            // 04: THERMAL LOAD & KPIS
+            <section class="jf-card p-3 flex flex-col gap-2.5">
+                <div class="jf-ct">
+                    <span>{ "THERMAL LOAD & KPIS" }</span>
+                    <small>{ "04" }</small>
+                </div>
+
+                // Fila superior de estado: Modo PID + Solver + Visión Interna
+                <div class="flex items-center justify-between gap-1.5 flex-wrap">
+                    <div class="flex items-center gap-1.5">
+                        <span class="font-display font-bold text-sm text-[var(--ink)]">
+                            { name }
+                        </span>
+                        <span class={if props.pid_auto { "jf-tag" } else { "jf-tag hot" }}>
+                            { if props.pid_auto { "PID AUTO" } else { "MANUAL" } }
+                        </span>
+                        {
+                            if props.stiffness_warning {
+                                html! {
+                                    <span class="jf-tag hot animate-pulse">{ "RIGIDEZ" }</span>
+                                }
+                            } else {
+                                html! {
+                                    <span class="jf-tag">{ "ESTABLE" }</span>
+                                }
+                            }
+                        }
+                    </div>
+
+                    <button
+                        onclick={let cb = props.on_toggle_cutaway.clone(); move |_| cb.emit(())}
+                        class={classes!(
+                            "jf-btn", "flex", "items-center", "gap-1", "!px-2", "!py-1", "!text-[10px]",
+                            if is_cutaway { Some("on") } else { None }
+                        )}
+                        title={if is_cutaway { "Desactivar Visión Interna" } else { "Activar Visión Interna del Reactor" }}
+                    >
+                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                            <circle cx="12" cy="12" r="3" />
+                        </svg>
+                        <span>{ if is_cutaway { "Corte ON" } else { "Visión Interna" } }</span>
+                    </button>
+                </div>
+
+                // Botones rápidos de conmutación AUTO / MANUAL
+                <div class="grid grid-cols-2 gap-1.5">
                     <button
                         onclick={on_toggle_mode_auto}
                         class={classes!(
-                            "flex-1", "py-1.5", "px-2.5", "rounded-xl", "text-[11px]", "font-bold", "tracking-wider", "transition-all", "cursor-pointer", "shadow-sm", "text-center",
-                            if props.pid_auto {
-                                "bg-white text-[#0d0f14] shadow-md ring-1 ring-white/60"
-                            } else {
-                                "bg-[var(--chip)] text-white border border-[var(--line)] hover:border-white/40"
-                            }
+                            "jf-btn", "!py-1.5", "!text-[10.5px]", "text-center",
+                            if props.pid_auto { Some("teal-on") } else { None }
                         )}
                         title="Modo Automático: el lazo PID modula la válvula"
                     >
                         { "PID AUTO" }
                     </button>
-
                     <button
                         onclick={on_toggle_mode_manual}
                         class={classes!(
-                            "flex-1", "py-1.5", "px-2.5", "rounded-xl", "text-[11px]", "font-bold", "tracking-wider", "transition-all", "cursor-pointer", "shadow-sm", "text-center",
-                            if !props.pid_auto {
-                                "bg-amber-500 text-white shadow-md ring-1 ring-amber-400"
-                            } else {
-                                "bg-[var(--chip)] text-white border border-[var(--line)] hover:border-white/40"
-                            }
+                            "jf-btn", "!py-1.5", "!text-[10.5px]", "text-center",
+                            if !props.pid_auto { Some("on") } else { None }
                         )}
                         title="Modo Manual: ajuste libre de apertura de válvula"
                     >
@@ -167,54 +204,119 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </button>
                 </div>
 
-                <button
-                    onclick={let cb = props.on_toggle_cutaway.clone(); move |_| cb.emit(())}
-                    class={classes!(
-                        "w-8", "h-8", "rounded-xl", "border", "transition-all", "flex", "items-center", "justify-center", "font-bold", "text-xs", "cursor-pointer", "shadow-sm",
-                        if is_cutaway {
-                            "bg-sky-500 text-white border-sky-400 ring-2 ring-sky-300/40"
-                        } else {
-                            "bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40"
-                        }
-                    )}
-                    title={if is_cutaway { "Desactivar Visión Interna" } else { "Activar Visión Interna del Reactor" }}
-                >
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                        <circle cx="12" cy="12" r="3" />
-                    </svg>
-                </button>
-            </div>
+                // Grilla 2x2 de KPIs con tipografía .jf-big
+                <div class="grid grid-cols-2 gap-2">
+                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                        <span class="jf-tiny !text-[9px]">{ "Temp. Real Reactor" }</span>
+                        <div class="jf-big !text-2xl mt-1">
+                            {
+                                if let Some(t) = props.t_real {
+                                    html! { <>{ format!("{:.1}", t) }<small>{ "K" }</small></> }
+                                } else {
+                                    html! { "---" }
+                                }
+                            }
+                        </div>
+                        <span class="jf-tiny !text-[9px] mt-1">
+                            {
+                                if let Some(t) = props.t_real {
+                                    format!("{:.1} °C", t - 273.15)
+                                } else {
+                                    "-- °C".to_string()
+                                }
+                            }
+                        </span>
+                    </div>
 
-            <div class="flex items-center justify-between mb-3 px-0.5">
-                <div>
-                    <span class="text-[10px] tracking-[0.16em] uppercase font-bold text-white">
-                        { "UNIDAD OPERATIVA" }
-                    </span>
-                    <h1 class="text-xl font-black text-white tracking-tight mt-0.5">
-                        { name }
-                    </h1>
+                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                        <span class="jf-tiny !text-[9px]">{ "Temp. Medida RTD" }</span>
+                        <div class="jf-big !text-2xl mt-1">
+                            {
+                                if let Some(tm) = props.t_measured {
+                                    html! { <>{ format!("{:.1}", tm) }<small>{ "K" }</small></> }
+                                } else {
+                                    html! { "---" }
+                                }
+                            }
+                        </div>
+                        <span class="jf-tiny !text-[9px] !text-[var(--coral)] font-semibold mt-1">
+                            { format!("SP {:.1} K", props.pid_sp) }
+                        </span>
+                    </div>
+
+                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                        <span class="jf-tiny !text-[9px]">{ "Conversión de A" }</span>
+                        <div class="jf-big !text-2xl !text-[var(--teal)] mt-1">
+                            { conversion.trim_end_matches('%') }
+                            <small>{ "%" }</small>
+                        </div>
+                        <span class="jf-tiny !text-[9px] mt-1">{ "Rendimiento" }</span>
+                    </div>
+
+                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                        <span class="jf-tiny !text-[9px]">{ "Temp. Camisa" }</span>
+                        <div class="jf-big !text-2xl mt-1">
+                            {
+                                if let Some(tj) = props.tj {
+                                    html! { <>{ format!("{:.1}", tj) }<small>{ "K" }</small></> }
+                                } else {
+                                    html! { "---" }
+                                }
+                            }
+                        </div>
+                        <span class="jf-tiny !text-[9px] mt-1">{ "Refrigerante" }</span>
+                    </div>
                 </div>
 
-                <div class="flex items-center gap-1.5">
-                    {
-                        if props.stiffness_warning {
-                            html! {
-                                <span class="px-2.5 py-1 rounded-full font-bold text-[10px] bg-red-500/25 text-white border border-red-400 animate-pulse">
-                                    { "RIGIDEZ" }
-                                </span>
-                            }
-                        } else {
-                            html! {
-                                <span class="px-2.5 py-1 rounded-full font-bold text-[10px] bg-emerald-500/20 text-emerald-300 border border-emerald-400/50">
-                                    { "ESTABLE" }
-                                </span>
-                            }
-                        }
-                    }
-                </div>
-            </div>
+                // Medidor de carga térmica de 36 celdas (Evolución Térmica 280–370 K)
+                <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col gap-1.5">
+                    <div class="flex justify-between items-center">
+                        <span class="jf-tiny !text-[9.5px] font-semibold !text-[var(--ink)]">
+                            { "Evolución Térmica 280–370 K" }
+                        </span>
+                        <span class="text-[10px] font-semibold text-[var(--coral)] tabular-nums">
+                            { format!("SP: {:.1} K", props.pid_sp) }
+                        </span>
+                    </div>
 
+                    <div class="relative w-full py-0.5">
+                        <div class="jf-cellbar">
+                            {
+                                for (0..36).map(|i| {
+                                    let cell_t = 280.0 + (i as f64 / 35.0) * 90.0;
+                                    let bg = if i < active_cells {
+                                        if cell_t < 320.0 {
+                                            "var(--aqua)"
+                                        } else if cell_t <= 345.0 {
+                                            "var(--teal)"
+                                        } else {
+                                            "var(--coral)"
+                                        }
+                                    } else {
+                                        "var(--line)"
+                                    };
+                                    html! {
+                                        <i key={i} style={format!("background: {bg};")} />
+                                    }
+                                })
+                            }
+                        </div>
+                        <div
+                            class="absolute top-0 bottom-0 w-[2px] bg-[#e8f4f3] ring-1 ring-black/70 z-10 pointer-events-none"
+                            style={format!("left: {:.1}%;", sp_needle_pct)}
+                            title={format!("SP: {:.1} K", props.pid_sp)}
+                        />
+                    </div>
+
+                    <div class="jf-tiny !text-[8.5px] flex justify-between">
+                        <span>{ "COLD 280K" }</span>
+                        <span>{ "NOMINAL" }</span>
+                        <span class="text-[var(--coral)]">{ "RUNAWAY 370K" }</span>
+                    </div>
+                </div>
+            </section>
+
+            // 05: PID CONTROLLER & 06: FEED STREAMS A/B
             <PidPanel
                 auto={props.pid_auto}
                 setpoint_k={props.pid_sp}
@@ -233,115 +335,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 on_feed_change={props.on_feed_change.clone()}
             />
 
-            <div class="bg-[var(--chip)]/85 px-3 py-2 rounded-xl border border-[var(--line)] flex items-center justify-between mb-3">
-                <span class="text-[11px] font-semibold text-white">{ "Salida de Proceso" }</span>
-                <span class="font-extrabold text-[13px] text-emerald-400 tabular-nums tracking-tight">
-                    { format!("Conversión: {}", conversion) }
-                </span>
-            </div>
-
-            <div class="border-t border-[var(--line)] pt-3 mb-3 flex flex-col gap-2">
-                <div class="flex items-center justify-between text-[10.5px] tracking-[0.14em] uppercase font-bold text-white px-0.5">
-                    <span>{ "VARIABLES DE PROCESO" }</span>
-                    <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <polyline points="6 9 12 15 18 9" />
-                    </svg>
-                </div>
-
-                <div class="grid grid-cols-2 gap-2 text-[11px]">
-                    <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "Temp. Real Reactor" }</span>
-                        <span class="font-extrabold text-base text-white mt-0.5 tabular-nums tracking-tight">
-                            {
-                                if let Some(t) = props.t_real {
-                                    format!("{:.1} K", t)
-                                } else {
-                                    "---".to_string()
-                                }
-                            }
-                        </span>
-                        <span class="text-[10px] text-white font-medium tabular-nums">
-                            {
-                                if let Some(t) = props.t_real {
-                                    format!("({:.1} °C)", t - 273.15)
-                                } else {
-                                    "".to_string()
-                                }
-                            }
-                        </span>
-                    </div>
-
-                    <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "Temp. Medida RTD" }</span>
-                        <span class="font-extrabold text-base text-white mt-0.5 tabular-nums tracking-tight">
-                            {
-                                if let Some(tm) = props.t_measured {
-                                    format!("{:.1} K", tm)
-                                } else {
-                                    "---".to_string()
-                                }
-                            }
-                        </span>
-                        <span class="text-[10px] text-amber-300 font-bold tabular-nums">
-                            { format!("SP: {:.1} K", props.pid_sp) }
-                        </span>
-                    </div>
-
-                    <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "Conversión de A" }</span>
-                        <span class="font-extrabold text-base text-emerald-400 mt-0.5 tabular-nums tracking-tight">
-                            { conversion }
-                        </span>
-                        <span class="text-[10px] text-white font-medium">{ "Rendimiento" }</span>
-                    </div>
-
-                    <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col">
-                        <span class="text-white text-[10px] font-semibold">{ "Temp. Camisa" }</span>
-                        <span class="font-extrabold text-base text-sky-300 mt-0.5 tabular-nums tracking-tight">
-                            {
-                                if let Some(tj) = props.tj {
-                                    format!("{:.1} K", tj)
-                                } else {
-                                    "---".to_string()
-                                }
-                            }
-                        </span>
-                        <span class="text-[10px] text-white font-medium">{ "Refrigerante" }</span>
-                    </div>
-                </div>
-
-                <div class="mt-1 bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)]">
-                    <div class="flex justify-between items-center text-[11px] mb-1.5">
-                        <span class="font-bold text-white">{ "Evolución Térmica" }</span>
-                        <span class="text-amber-300 font-extrabold tabular-nums">{ format!("SP: {:.1} K", props.pid_sp) }</span>
-                    </div>
-                    <div class="relative w-full h-3 bg-[var(--bg)] rounded-full overflow-hidden border border-[var(--line)]">
-                        <div
-                            class="h-full rounded-full transition-all duration-300 shadow-sm"
-                            style={format!("width: {:.1}%; background-color: {};", gauge_pct, gauge_color)}
-                        />
-                        <div
-                            class="absolute top-0 bottom-0 w-1 bg-white z-10 shadow-md ring-1 ring-black"
-                            style={format!("left: {:.1}%;", sp_needle_pct)}
-                            title={format!("SP: {:.1} K", props.pid_sp)}
-                        />
-                    </div>
-                    <div class="flex justify-between text-[10px] text-white font-bold mt-1.5 tabular-nums">
-                        <span>{ "280 K" }</span>
-                        <span class="text-sky-300 font-extrabold">
-                            {
-                                if let Some(tj) = props.tj {
-                                    format!("Camisa: {:.1} K", tj)
-                                } else {
-                                    "Camisa: --- K".to_string()
-                                }
-                            }
-                        </span>
-                        <span>{ "370 K" }</span>
-                    </div>
-                </div>
-            </div>
-
+            // 07: BATCH SEQUENCER (solo en reactor Batch)
             {
                 if props.reactor_kind == ReactorType::Batch {
                     html! {
@@ -355,42 +349,32 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 }
             }
 
+            // Botón inferior de Visión Interna (corte longitudinal)
             <button
                 onclick={
                     let cb = props.on_toggle_cutaway.clone();
                     move |_| cb.emit(())
                 }
                 class={classes!(
-                    "w-full", "mt-auto", "p-2.5", "rounded-xl", "border", "transition-all", "flex", "items-center", "justify-between", "cursor-pointer", "shadow-sm",
-                    if is_cutaway {
-                        "bg-sky-500/25 border-sky-400 text-white ring-1 ring-sky-400/50"
-                    } else {
-                        "bg-[var(--chip)] border-[var(--line)] hover:border-white/40 text-white"
-                    }
+                    "jf-btn", "w-full", "mt-auto", "!p-2.5", "flex", "items-center", "justify-between", "!normal-case", "!tracking-normal",
+                    if is_cutaway { Some("on") } else { None }
                 )}
             >
-                <div class="flex items-center gap-2.5">
-                    <div class={classes!(
-                        "w-8", "h-8", "rounded-lg", "flex", "items-center", "justify-center", "font-bold", "text-[10px]",
-                        if is_cutaway { "bg-sky-500 text-white" } else { "bg-[var(--bg)] text-sky-300" }
-                    )}>
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                            <circle cx="12" cy="12" r="3" />
-                        </svg>
-                    </div>
-                    <div class="text-left">
-                        <div class="font-bold text-[11.5px] leading-tight text-white">
+                <div class="flex items-center gap-2.5 text-left">
+                    <svg class="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+                        <circle cx="12" cy="12" r="3" />
+                    </svg>
+                    <div>
+                        <div class="font-bold text-[11px] leading-tight">
                             { if is_cutaway { "Visión Interna: ACTIVA" } else { "Visión Interna" } }
                         </div>
-                        <div class="text-[10px] text-white font-medium">
+                        <div class={if is_cutaway { "text-[9.5px] text-white/85" } else { "text-[9.5px] text-[var(--mid)]" }}>
                             { if is_cutaway { "Ocultar corte interior" } else { "Corte longitudinal del reactor" } }
                         </div>
                     </div>
                 </div>
-                <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <polyline points="9 18 15 12 9 6" />
-                </svg>
+                <span class="font-bold">{ "→" }</span>
             </button>
         </article>
     }

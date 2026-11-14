@@ -4,12 +4,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <title>Simulador de Reactores Químicos - UBA FIUBA</title>
+  <title>Simulador Web De Reactores Químicos · FIUBA Ingeniería Informática</title>
   <meta name="description"
     content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
-  <meta property="og:title" content="Simulador de Reactores Químicos - UBA FIUBA" />
+  <meta property="og:title" content="Simulador Web De Reactores Químicos · FIUBA Ingeniería Informática" />
   <meta property="og:description"
     content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script type="importmap">
     {
       "imports": {
@@ -28,12 +31,21 @@
           spacing: {
             '18': '4.5rem',
           },
+          fontFamily: {
+            display: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+          },
           colors: {
+            coral: 'var(--coral)',
+            teal: 'var(--teal)',
+            aqua: 'var(--aqua)',
+            ink: 'var(--ink)',
+            mid: 'var(--mid)',
+            faint: 'var(--faint)',
+            line: 'var(--line)',
             panel: 'var(--panel)',
             'panel-elevated': 'var(--panel-elevated)',
             chip: 'var(--chip)',
-            line: 'var(--line)',
-            ink: 'var(--ink)',
             muted: 'var(--muted)',
             sage: 'var(--sage)',
           }
@@ -41,9 +53,289 @@
       }
     };
   </script>
+  <style>
+    :root {
+      --bg: #080d14;
+      --bg2: #04070b;
+      --ink: #e8f4f3;
+      --mid: #8ab0b3;
+      --faint: #4e7376;
+      --line: #182b3c;
+      --coral: #38bdf8;
+      --teal: #0ea5e9;
+      --aqua: #60a5fa;
+      --card: rgba(12, 20, 29, 0.78);
+      --card-strong: rgba(15, 25, 36, 0.94);
+      --card-border: rgba(56, 189, 248, 0.20);
+      --card-shadow: 0 0.5rem 2.2rem rgba(0, 0, 0, 0.55);
+    }
+
+    html, body {
+      height: 100%;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    /* Fondo técnico radial estilo Medusa JF-4 Dark */
+    .jf-page {
+      background: radial-gradient(90% 80% at 50% 42%, #0f1a24 0%, var(--bg) 55%, var(--bg2) 100%);
+      color: var(--ink);
+    }
+
+    /* Tarjetas translúcidas con blur */
+    .jf-card {
+      background: var(--card);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+      border: 1px solid var(--card-border);
+      box-shadow: var(--card-shadow);
+      border-radius: 2px;
+    }
+
+    /* Cabecera numerada de sección: barra izquierda coral + índice derecha */
+    .jf-ct {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 0.76rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--ink);
+    }
+    .jf-ct > span:first-child {
+      border-left: 0.24rem solid var(--coral);
+      padding-left: 0.55rem;
+    }
+    .jf-ct small {
+      font-size: 0.64rem;
+      color: var(--faint);
+      font-weight: 400;
+    }
+
+    /* Tipografía de números grandes */
+    .jf-big {
+      font: 700 2.05rem/1 'Inter', sans-serif;
+      color: var(--ink);
+      letter-spacing: -0.02em;
+    }
+    .jf-big small {
+      font: 500 0.88rem 'Inter', sans-serif;
+      color: var(--mid);
+      margin-left: 0.22rem;
+    }
+
+    /* Tipografía display Inter */
+    .font-display {
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+
+    /* Etiquetas técnicas diminutas */
+    .jf-tiny {
+      font-size: 0.64rem;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--mid);
+    }
+
+    /* Botones técnicos cuadrados */
+    .jf-btn {
+      font: 500 0.72rem 'JetBrains Mono', monospace;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink);
+      background: rgba(16, 27, 38, 0.85);
+      border: 1px solid var(--line);
+      padding: 0.4rem 0.68rem;
+      border-radius: 2px;
+      cursor: pointer;
+      transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
+    }
+    .jf-btn:hover:not(:disabled) {
+      background: rgba(24, 39, 54, 0.95);
+      border-color: var(--coral);
+      color: var(--ink);
+    }
+    .jf-btn.on, .jf-btn-active {
+      background: #0284c7;
+      border-color: var(--coral);
+      color: #fff;
+    }
+    .jf-btn.teal-on {
+      background: #0369a1;
+      border-color: var(--teal);
+      color: #fff;
+    }
+    .jf-btn:disabled {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    /* Píldoras de estado (ctag) */
+    .jf-tag {
+      font-size: 0.6rem;
+      letter-spacing: 0.12em;
+      padding: 0.18rem 0.48rem;
+      background: #0369a1;
+      color: #fff;
+      font-weight: 600;
+      text-transform: uppercase;
+      border-radius: 1px;
+    }
+    .jf-tag.hot {
+      background: #0284c7;
+    }
+    .jf-tag.idle {
+      background: rgba(28, 48, 56, 0.9);
+      color: var(--mid);
+    }
+
+    /* Punto de estado */
+    .jf-dot {
+      display: inline-block;
+      width: 0.46rem;
+      height: 0.46rem;
+      border-radius: 50%;
+      background: var(--teal);
+      margin-right: 0.45rem;
+    }
+    .jf-dot.hot {
+      background: var(--coral);
+      box-shadow: 0 0 8px var(--coral);
+    }
+    .jf-dot.idle {
+      background: var(--mid);
+    }
+
+    /* Barras de celdas discretas (estilo JET LOAD / BATTERY de Medusa) */
+    .jf-cellbar {
+      display: flex;
+      gap: 0.14rem;
+      height: 1.15rem;
+      width: 100%;
+    }
+    .jf-cellbar i {
+      flex: 1;
+      background: var(--line);
+      transition: background 0.15s;
+    }
+
+    /* Filas proporcionales de caudal/apertura estilo .armrow */
+    .jf-armrow {
+      display: flex;
+      align-items: center;
+      gap: 0.55rem;
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      color: var(--ink);
+    }
+    .jf-armbar {
+      position: relative;
+      flex: 1;
+      height: 0.42rem;
+      background: var(--line);
+      border-radius: 1px;
+      overflow: hidden;
+    }
+    .jf-armfill {
+      height: 100%;
+      background: var(--coral);
+      transition: width 0.15s ease;
+    }
+    .jf-armfill.teal {
+      background: var(--teal);
+    }
+    .jf-armfill.ink {
+      background: var(--ink);
+    }
+
+    /* Grilla de 3 columnas métricas estilo .tri */
+    .jf-tri {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.45rem;
+      border-top: 1px solid var(--line);
+      padding-top: 0.55rem;
+    }
+
+    /* Fila de subsistema / secuenciador estilo .sub */
+    .jf-sub {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.36rem 0.5rem;
+      border-left: 3px solid var(--line);
+      background: rgba(10, 17, 25, 0.65);
+      border-bottom: 1px solid var(--line);
+      font-size: 0.68rem;
+      letter-spacing: 0.08em;
+      color: var(--mid);
+    }
+    .jf-sub.active {
+      border-left-color: var(--coral);
+      background: rgba(22, 36, 49, 0.95);
+      color: var(--ink);
+      font-weight: 600;
+    }
+
+    /* Sliders técnicos limpios */
+    input[type="range"].jf-range {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 3px;
+      background: var(--line);
+      outline: none;
+      cursor: pointer;
+    }
+    input[type="range"].jf-range::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #0c141d;
+      border: 2px solid var(--coral);
+      cursor: pointer;
+    }
+    input[type="range"].jf-range::-moz-range-thumb {
+      width: 13px;
+      height: 13px;
+      border-radius: 50%;
+      background: #0c141d;
+      border: 2px solid var(--coral);
+      cursor: pointer;
+    }
+    input[type="range"].jf-range:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    /* Etiquetas de callout 3D */
+    .jf-callout-tag {
+      font-size: 0.72rem;
+      font-weight: 600;
+      letter-spacing: 0.12em;
+      color: var(--ink);
+      text-transform: uppercase;
+      display: inline-flex;
+      align-items: center;
+    }
+    .jf-callout-tag b {
+      display: inline-block;
+      width: 0.5rem;
+      height: 0.5rem;
+      background: var(--coral);
+      margin-right: 0.45rem;
+      flex-shrink: 0;
+    }
+  </style>
 </head>
 
-<body class="overflow-hidden antialiased select-none bg-[#0d0f14] text-[#f3f4f8]">
+<body class="overflow-hidden antialiased select-none jf-page">
 </body>
 
 </html>

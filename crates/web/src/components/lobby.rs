@@ -49,37 +49,37 @@ enum ConnectionTab {
 
 struct ReactorCardInfo {
     kind: ReactorType,
+    unit_code: &'static str,
     title: &'static str,
     subtitle: &'static str,
     desc: &'static str,
     badge: &'static str,
-    color: &'static str,
 }
 
 const REACTORS: [ReactorCardInfo; 3] = [
     ReactorCardInfo {
         kind: ReactorType::Pfr,
+        unit_code: "UNIT 01 · PFR",
         title: "Reactor PFR",
         subtitle: "Tubular en Cascada",
         desc: "Haz de tubos de cobre en carcasa de refrigerante. Ilumina el punto caliente (hot spot) axial.",
         badge: "Multitubular",
-        color: "#f59e0b",
     },
     ReactorCardInfo {
         kind: ReactorType::Batch,
+        unit_code: "UNIT 02 · BATCH",
         title: "Reactor Batch",
         subtitle: "Discontinuo por Lotes",
         desc: "Ciclo dinámico: Carga inicial, tiempo de reacción con agitación y vaciado inferior.",
         badge: "Por Lotes",
-        color: "#ec4899",
     },
     ReactorCardInfo {
         kind: ReactorType::Cstr,
+        unit_code: "UNIT 03 · CSTR",
         title: "Reactor CSTR",
         subtitle: "Tanque Agitado Continuo",
         desc: "Operación continua en estado estacionario con camisa de refrigeración y lazo PID térmico.",
         badge: "Continuo",
-        color: "#10b981",
     },
 ];
 
@@ -193,26 +193,23 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
 
     html! {
         <div class="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between p-2.5 sm:p-4 md:p-6 select-none overflow-hidden">
-            // Emblema FIUBA superior izquierdo
-            <div class="absolute top-3 left-3 sm:top-4 sm:left-4 md:top-5 md:left-6 pointer-events-auto flex items-center gap-2.5 sm:gap-3 z-40 scale-75 sm:scale-90 md:scale-100 origin-top-left">
-                <FiubaMedallion size={54} />
-                <div class="hidden sm:flex flex-col">
-                    <span class="text-white font-bold text-xs tracking-wider uppercase">{ "FIUBA" }</span>
-                    <span class="text-[10px] text-[var(--muted)] font-medium leading-tight">{ "Universidad de Buenos Aires" }</span>
+            // Encabezado técnico superior izquierdo estilo Medusa JF-4
+            <header class="pointer-events-auto flex items-start gap-2.5 sm:gap-3.5 pr-28 sm:pr-44">
+                <div class="flex items-center flex-shrink-0">
+                    <FiubaMedallion size={48} />
                 </div>
-            </div>
 
-            // Título superior central
-            <header class="text-center pointer-events-auto pt-12 sm:pt-11 lg:pt-1 px-2 lg:px-52">
-                <h1 class="text-xl sm:text-3xl md:text-4xl lg:text-5xl font-bold tracking-tight text-white drop-shadow-sm leading-tight">
-                    { "Simulador de Reactores Químicos" }
-                </h1>
-                <p class="text-[11px] sm:text-xs md:text-sm text-sky-400 font-medium mt-1 sm:mt-1.5 max-w-xl mx-auto tracking-wide">
-                    { "3D interactivo Open Source · Hecho por alumnos de UBA" }
-                </p>
+                <div class="jf-card px-3 py-2 sm:px-4 sm:py-2.5">
+                    <h1 class="font-display text-lg sm:text-2xl md:text-3xl font-bold tracking-tight text-[var(--ink)] leading-tight">
+                        { "Simulador Web De Reactores Químicos" }
+                    </h1>
+                    <p class="text-[11px] sm:text-xs font-medium text-[var(--coral)] mt-0.5 tracking-wide">
+                        { "Hecho por estudiantes FIUBA Ingeniería Informática" }
+                    </p>
+                </div>
             </header>
 
-            // Espaciador central transparente para visualización de reactores
+            // Espaciador central transparente para visualización de reactores 3D
             <div class="flex-1 pointer-events-none" />
 
             // Barra inferior de selección de reactores e ingreso a sala
@@ -237,41 +234,43 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                                     key={r.title}
                                     onclick={on_select}
                                     class={classes!(
-                                        "p-2", "sm:p-3", "rounded-xl", "text-left", "border", "transition-all", "duration-200", "shadow-md",
+                                        "jf-card", "p-2", "sm:p-3", "text-left", "transition-all", "duration-200",
                                         "flex", "flex-col", "justify-between", "cursor-pointer", "min-w-0",
                                         if is_selected {
-                                            "bg-[var(--panel-elevated)] border-sky-500 ring-2 ring-sky-500/40"
+                                            "!border-[var(--coral)] ring-1 ring-[var(--coral)] !bg-[#121f2d]/95"
                                         } else {
-                                            "bg-[var(--panel)] border-[var(--line)] hover:border-sky-500/40 hover:bg-[var(--panel-elevated)]"
+                                            "hover:!border-[var(--coral)]/60 hover:!bg-[#101b27]/90"
                                         }
                                     )}
                                 >
-                                    <div>
-                                        <div class="flex items-center justify-between gap-1 mb-1">
-                                            <span
-                                                class="px-1.5 py-0.5 rounded text-[8px] sm:text-[9.5px] font-bold uppercase tracking-wider text-white truncate max-w-full"
-                                                style={format!("background-color: {}", r.color)}
-                                            >
+                                    <div class="w-full">
+                                        <div class="jf-ct mb-1.5">
+                                            <span class="truncate text-[9.5px] sm:text-[11px]">{ r.unit_code }</span>
+                                            <span class={if is_selected { "jf-tag hot hidden sm:inline-block" } else { "jf-tag hidden sm:inline-block" }}>
                                                 { r.badge }
                                             </span>
-                                            <span class="text-[10px] text-[var(--muted)] font-medium hidden md:inline truncate">
+                                        </div>
+                                        <div class="flex items-baseline justify-between gap-1">
+                                            <h3 class="font-display text-xs sm:text-base font-bold text-[var(--ink)] leading-tight truncate">
+                                                { r.title }
+                                            </h3>
+                                            <span class="jf-tiny hidden md:inline truncate">
                                                 { r.subtitle }
                                             </span>
                                         </div>
-                                        <h3 class="text-xs sm:text-base font-bold text-white leading-tight truncate">
-                                            { r.title }
-                                        </h3>
-                                        <p class="hidden sm:line-clamp-2 lg:line-clamp-none text-[11px] text-[var(--muted)] mt-0.5 leading-snug text-justify hyphens-auto">
+                                        <p class="hidden sm:line-clamp-2 lg:line-clamp-none text-[10.5px] text-[var(--mid)] mt-1 leading-snug text-justify hyphens-auto">
                                             { r.desc }
                                         </p>
                                     </div>
 
-                                    <div class="mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-[var(--line)] flex items-center justify-between gap-1 text-[10px] sm:text-[11px]">
-                                        <span class="font-semibold text-sky-400 truncate">
+                                    <div class="w-full mt-1.5 sm:mt-2 pt-1 sm:pt-1.5 border-t border-[var(--line)] flex items-center justify-between gap-1 text-[10px] sm:text-[10.5px]">
+                                        <span class={if is_selected { "font-semibold text-[var(--coral)] truncate uppercase tracking-wider" } else { "font-semibold text-[var(--teal)] truncate uppercase tracking-wider" }}>
                                             <span class="sm:hidden">{ if is_selected { "● Fijado" } else { "Elegir" } }</span>
                                             <span class="hidden sm:inline">{ if is_selected { "● Fijado en centro" } else { "Seleccionar" } }</span>
                                         </span>
-                                        <span class="text-xs text-sky-400 font-bold flex-shrink-0">{ "→" }</span>
+                                        <span class={if is_selected { "text-xs text-[var(--coral)] font-bold flex-shrink-0" } else { "text-xs text-[var(--teal)] font-bold flex-shrink-0" }}>
+                                            { "→" }
+                                        </span>
                                     </div>
                                 </button>
                             }
@@ -280,61 +279,58 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                 </div>
 
                 // Barra de ingreso a la sala de simulación (Local / Crear Sala / Unirse con Código)
-                <div class="bg-[var(--panel)] border border-[var(--line)] rounded-xl p-2 sm:p-2.5 shadow-lg flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-3 text-xs">
+                <div class="jf-card p-2 sm:p-2.5 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-3 text-xs">
                     <div class="flex flex-wrap items-center gap-2 sm:gap-3">
                         <div class="flex items-center gap-1.5 flex-1 min-w-[120px] sm:flex-initial">
-                            <span class="text-[var(--muted)] text-[11px]">{ "Operador:" }</span>
+                            <span class="jf-tiny">{ "Operador:" }</span>
                             <input
                                 type="text"
                                 value={(*user_name).clone()}
                                 oninput={on_input_user}
-                                class="bg-[var(--chip)] border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-semibold w-full sm:w-28 min-w-0 focus:outline-none focus:border-sky-400"
+                                class="bg-[#091018]/90 border border-[var(--line)] rounded-sm px-2 py-1 text-xs text-[var(--ink)] font-semibold w-full sm:w-28 min-w-0 focus:outline-none focus:border-[var(--coral)]"
                             />
                         </div>
 
                         <div class="flex items-center gap-1.5">
-                            <span class="text-[var(--muted)] text-[11px]">{ "Rol:" }</span>
+                            <span class="jf-tiny">{ "Rol:" }</span>
                             <select
                                 onchange={on_change_role}
-                                class="bg-[var(--chip)] border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-semibold focus:outline-none focus:border-sky-400"
+                                class="bg-[#091018]/90 border border-[var(--line)] rounded-sm px-2 py-1 text-xs text-[var(--ink)] font-semibold focus:outline-none focus:border-[var(--coral)]"
                             >
-                                <option value="Alumno" selected={*role == Role::Student}>{ "Alumno" }</option>
-                                <option value="Docente" selected={*role == Role::Teacher}>{ "Docente" }</option>
+                                <option value="Alumno" selected={*role == Role::Student} class="bg-[#0c141d] text-[var(--ink)]">{ "Alumno" }</option>
+                                <option value="Docente" selected={*role == Role::Teacher} class="bg-[#0c141d] text-[var(--ink)]">{ "Docente" }</option>
                             </select>
                         </div>
 
                         // Selector de Modo: Local | Crear Online | Unirse con Código
-                        <div class="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1 bg-[var(--bg)] p-0.5 rounded-lg border border-[var(--line)]">
+                        <div class="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1">
                             <button
                                 type="button"
                                 onclick={let tab = tab.clone(); move |_| tab.set(ConnectionTab::Local)}
-                                class={if *tab == ConnectionTab::Local {
-                                    "px-1.5 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-[10.5px] font-bold bg-sky-500 text-white transition-all cursor-pointer truncate text-center"
-                                } else {
-                                    "px-1.5 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-[10.5px] font-medium text-[var(--muted)] hover:text-white transition-all cursor-pointer truncate text-center"
-                                }}
+                                class={classes!(
+                                    "jf-btn", "!px-2", "!py-1", "!text-[10px]", "truncate", "text-center",
+                                    if *tab == ConnectionTab::Local { Some("on") } else { None }
+                                )}
                             >
                                 { "Simulación Local" }
                             </button>
                             <button
                                 type="button"
                                 onclick={let tab = tab.clone(); move |_| tab.set(ConnectionTab::CreateOnline)}
-                                class={if *tab == ConnectionTab::CreateOnline {
-                                    "px-1.5 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-[10.5px] font-bold bg-emerald-500 text-white transition-all cursor-pointer truncate text-center"
-                                } else {
-                                    "px-1.5 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-[10.5px] font-medium text-[var(--muted)] hover:text-white transition-all cursor-pointer truncate text-center"
-                                }}
+                                class={classes!(
+                                    "jf-btn", "!px-2", "!py-1", "!text-[10px]", "truncate", "text-center",
+                                    if *tab == ConnectionTab::CreateOnline { Some("teal-on") } else { None }
+                                )}
                             >
                                 { "Crear Sala Online" }
                             </button>
                             <button
                                 type="button"
                                 onclick={let tab = tab.clone(); move |_| tab.set(ConnectionTab::JoinOnline)}
-                                class={if *tab == ConnectionTab::JoinOnline {
-                                    "px-1.5 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-[10.5px] font-bold bg-indigo-500 text-white transition-all cursor-pointer truncate text-center"
-                                } else {
-                                    "px-1.5 sm:px-2.5 py-1 rounded-md text-[10px] sm:text-[10.5px] font-medium text-[var(--muted)] hover:text-white transition-all cursor-pointer truncate text-center"
-                                }}
+                                class={classes!(
+                                    "jf-btn", "!px-2", "!py-1", "!text-[10px]", "truncate", "text-center",
+                                    if *tab == ConnectionTab::JoinOnline { Some("on") } else { None }
+                                )}
                             >
                                 { "Unirse con Código" }
                             </button>
@@ -344,13 +340,13 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                             if *tab == ConnectionTab::JoinOnline {
                                 html! {
                                     <div class="flex items-center gap-1.5">
-                                        <span class="text-[var(--muted)] text-[11px]">{ "Sala:" }</span>
+                                        <span class="jf-tiny">{ "Sala:" }</span>
                                         <input
                                             type="text"
                                             placeholder="Ej: RX-4829"
                                             value={(*room_code).clone()}
                                             oninput={on_input_code}
-                                            class="bg-[var(--chip)] border border-indigo-500/50 rounded-lg px-2 py-1 text-xs text-sky-300 font-mono font-bold w-24 uppercase focus:outline-none focus:border-sky-400"
+                                            class="bg-[#091018]/90 border border-[var(--coral)]/60 rounded-sm px-2 py-1 text-xs text-[var(--ink)] font-mono font-bold w-24 uppercase focus:outline-none focus:border-[var(--coral)]"
                                         />
                                     </div>
                                 }
@@ -362,7 +358,7 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
 
                     <button
                         onclick={on_enter}
-                        class="w-full sm:w-auto px-4 sm:px-5 py-2 rounded-lg bg-sky-500 text-white font-semibold text-xs tracking-wide shadow-md hover:bg-sky-400 active:scale-95 transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                        class="jf-btn on w-full sm:w-auto !px-4 !py-2 !text-xs flex items-center justify-center gap-1.5 shadow-sm"
                     >
                         <span>{ button_label }</span>
                         <span>{ "→" }</span>

@@ -16,18 +16,15 @@ pub struct RoomActivityStackProps {
 
 const fn role_badge_info(role: Role) -> (&'static str, &'static str) {
     match role {
-        Role::Teacher => (
-            "Docente",
-            "bg-indigo-500/20 text-indigo-300 border-indigo-500/30",
-        ),
-        Role::Student => ("Operador", "bg-sky-500/20 text-sky-300 border-sky-500/30"),
+        Role::Teacher => ("Docente", "jf-tag hot"),
+        Role::Student => ("Operador", "jf-tag"),
     }
 }
 
 fn render_role_badge(role: Role) -> Html {
     let (label, color_classes) = role_badge_info(role);
     html! {
-        <span class={classes!("px-1.5", "py-0.5", "text-[10px]", "font-semibold", "rounded", "border", color_classes)}>
+        <span class={color_classes}>
             { label }
         </span>
     }
@@ -61,24 +58,22 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
     };
 
     html! {
-        <aside class="flex flex-col bg-[var(--panel)] border border-[var(--line)] rounded-xl shadow-lg overflow-hidden text-xs text-[var(--ink)] w-72 max-w-[calc(100vw-2rem)] select-none">
+        <aside class="jf-card !bg-[#0c141d]/95 flex flex-col overflow-hidden text-xs text-[var(--ink)] w-72 max-w-[calc(100vw-2rem)] select-none">
             <div
                 onclick={on_toggle}
-                class="flex items-center justify-between px-3 py-2 bg-[var(--chip)] cursor-pointer hover:bg-[var(--line)] transition-colors border-b border-[var(--line)]"
+                class="flex items-center justify-between px-3 py-2 bg-[#091018]/90 cursor-pointer hover:bg-[#12202f] transition-colors border-b border-[var(--line)]"
             >
-                <div class="flex items-center gap-2">
-                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                    <span class="font-semibold text-[var(--ink)] tracking-wide">
-                        { "Sala Colaborativa" }
-                    </span>
-                    <span class="px-1.5 py-0.5 text-[10px] bg-emerald-500/20 text-emerald-300 font-bold rounded-full">
-                        { props.users.len() }
-                    </span>
+                <div class="flex items-center gap-2 min-w-0">
+                    <span class="jf-dot !mr-0 flex-shrink-0"></span>
+                    <div class="jf-ct gap-2">
+                        <span>{ "COLLAB ROOM" }</span>
+                        <small>{ format!("{} ON", props.users.len()) }</small>
+                    </div>
                 </div>
                 <button
                     type="button"
                     aria-label="Alternar panel de actividad"
-                    class="text-[var(--muted)] hover:text-[var(--ink)] transition-colors focus:outline-none"
+                    class="text-[var(--mid)] hover:text-[var(--coral)] transition-colors focus:outline-none text-[10px] font-bold"
                 >
                     if is_collapsed {
                         { "▲" }
@@ -92,28 +87,28 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                 <div class="flex flex-col p-2.5 gap-3 max-h-[360px] overflow-y-auto">
                     // 1. Integrantes Online
                     <div>
-                        <div class="text-[10px] uppercase font-bold tracking-wider text-[var(--muted)] mb-1.5 flex items-center justify-between">
-                            <span>{ "Integrantes Online" }</span>
-                            <span>{ format!("{} activos", props.users.len()) }</span>
+                        <div class="jf-tiny mb-1.5 flex items-center justify-between">
+                            <span>{ "INTEGRANTES ONLINE" }</span>
+                            <span>{ format!("{} ACTIVOS", props.users.len()) }</span>
                         </div>
                         if props.users.is_empty() {
-                            <div class="text-[11px] text-[var(--muted)] italic py-1 px-2 bg-[var(--bg)] rounded border border-[var(--line)]/50">
+                            <div class="text-[11px] text-[var(--mid)] italic py-1.5 px-2 bg-[#091018]/80 border border-[var(--line)]">
                                 { "No hay otros usuarios en la sala" }
                             </div>
                         } else {
                             <div class="flex flex-col gap-1.5">
                                 { for props.users.iter().map(|user| {
                                     html! {
-                                        <div class="flex items-center justify-between p-1.5 rounded bg-[var(--bg)] border border-[var(--line)]/60">
+                                        <div class="flex items-center justify-between p-1.5 bg-[#091018]/80 border border-[var(--line)]">
                                             <div class="flex items-center gap-1.5 min-w-0">
-                                                <span class="w-1.5 h-1.5 rounded-full bg-emerald-400 flex-shrink-0"></span>
-                                                <span class="font-medium truncate max-w-[110px]" title={user.user_name.clone()}>
+                                                <span class="jf-dot !mr-0 !w-1.5 !h-1.5 flex-shrink-0"></span>
+                                                <span class="font-semibold text-[var(--ink)] truncate max-w-[110px]" title={user.user_name.clone()}>
                                                     { &user.user_name }
                                                 </span>
                                             </div>
                                             <div class="flex items-center gap-1.5">
                                                 if let Some(ctrl) = &user.last_control {
-                                                    <span class="text-[9px] text-[var(--muted)] truncate max-w-[70px]" title={ctrl.clone()}>
+                                                    <span class="text-[9px] text-[var(--mid)] truncate max-w-[70px]" title={ctrl.clone()}>
                                                         { ctrl }
                                                     </span>
                                                 }
@@ -126,12 +121,12 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                         }
                     </div>
                     <div>
-                        <div class="text-[10px] uppercase font-bold tracking-wider text-[var(--muted)] mb-1.5 flex items-center justify-between">
-                            <span>{ "Eventos" }</span>
-                            <span class="text-[9px] text-[var(--sage)] font-mono">{ format!("{} evts", props.events.len()) }</span>
+                        <div class="jf-tiny mb-1.5 flex items-center justify-between">
+                            <span>{ "OPERATION LOG" }</span>
+                            <span class="text-[9px] text-[var(--teal)] font-semibold">{ format!("{} EVTS", props.events.len()) }</span>
                         </div>
                         if props.events.is_empty() {
-                            <div class="text-[11px] text-[var(--muted)] italic py-2 px-2 text-center bg-[var(--bg)] rounded border border-[var(--line)]/50">
+                            <div class="text-[11px] text-[var(--mid)] italic py-2 px-2 text-center bg-[#091018]/80 border border-[var(--line)]">
                                 { "Esperando actividad en la sala..." }
                             </div>
                         } else {
@@ -139,10 +134,10 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                                 // `Sala` ya entrega `recent_events` en orden LIFO (push_front), por lo que iteramos directo sin `.rev()`.
                                 { for props.events.iter().map(|evt| {
                                     html! {
-                                        <div class="flex flex-col gap-0.5 p-1.5 rounded bg-[var(--bg)] border border-[var(--line)]/60 text-[11px]">
-                                            <div class="flex items-center justify-between text-[10px] text-[var(--muted)]">
-                                                <span class="font-mono text-[var(--sage)]">
-                                                    { format!("[t = {:.1}s]", evt.sim_time_s) }
+                                        <div class="flex flex-col gap-0.5 p-1.5 bg-[#091018]/80 border border-[var(--line)] text-[10.5px]">
+                                            <div class="flex items-center justify-between text-[9.5px] text-[var(--mid)]">
+                                                <span class="font-semibold text-[var(--coral)]">
+                                                    { format!("[T={:.1}S]", evt.sim_time_s) }
                                                 </span>
                                                 <div class="flex items-center gap-1">
                                                     <span class="font-semibold text-[var(--ink)] truncate max-w-[80px]">

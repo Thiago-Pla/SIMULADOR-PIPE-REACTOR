@@ -195,25 +195,24 @@ pub fn github_team_modal() -> Html {
             <button
                 onclick={on_toggle.clone()}
                 class={classes!(
-                    "group", "flex", "items-center", "gap-2", "sm:gap-2.5", "px-2.5", "sm:px-3.5", "py-1.5", "sm:py-2", "rounded-xl", "border",
-                    "backdrop-blur-md", "transition-all", "duration-300", "shadow-xl", "cursor-pointer",
-                    if *is_open {
-                        "bg-sky-500 text-white border-sky-400 ring-2 ring-sky-400/40"
-                    } else {
-                        "bg-[#12151e]/90 hover:bg-[#1b202e] text-white border-white/15 hover:border-sky-400/60"
-                    }
+                    "jf-btn", "group", "flex", "items-center", "gap-2", "!px-2.5", "sm:!px-3.5", "!py-1.5", "sm:!py-2", "shadow-md",
+                    if *is_open { Some("on") } else { None }
                 )}
                 title="Ver repositorio e integrantes del proyecto en GitHub"
             >
-                <svg class="w-4 h-4 sm:w-5 sm:h-5 fill-current transition-transform duration-300 group-hover:scale-110" viewBox="0 0 24 24">
+                <svg class="w-4 h-4 sm:w-4 sm:h-4 fill-current transition-transform duration-300 group-hover:scale-110" viewBox="0 0 24 24">
                     <path
                         fill-rule="evenodd"
                         clip-rule="evenodd"
                         d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"
                     />
                 </svg>
-                <span class="text-[11px] sm:text-xs font-semibold tracking-wide">{ "Integrantes" }</span>
-                <span class="w-4 h-4 rounded-full bg-white/10 text-[10px] font-mono flex items-center justify-center font-bold text-sky-400">
+                <span class="text-[10.5px] sm:text-xs font-semibold tracking-wider">{ "Integrantes" }</span>
+                <span class={if *is_open {
+                    "px-1.5 py-0.5 bg-black/25 text-[10px] font-mono font-bold text-white rounded-sm"
+                } else {
+                    "jf-tag !text-[9.5px]"
+                }}>
                     { members.len() }
                 </span>
             </button>
@@ -221,19 +220,22 @@ pub fn github_team_modal() -> Html {
             {
                 if *is_open {
                     html! {
-                        <div class="absolute top-11 sm:top-12 right-0 w-[min(22rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-5rem)] overflow-y-auto bg-[#131620]/95 backdrop-blur-xl border border-white/15 rounded-2xl p-3.5 sm:p-4 shadow-2xl flex flex-col gap-3 text-left">
-                            <div class="flex items-center justify-between pb-2.5 border-b border-white/10">
+                        <div class="jf-card !bg-[#0c141d]/95 backdrop-blur-md border border-[var(--line)] absolute top-11 sm:top-12 right-0 w-[min(22rem,calc(100vw-1.5rem))] max-h-[calc(100dvh-5rem)] overflow-y-auto p-3.5 sm:p-4 shadow-xl flex flex-col gap-3 text-left text-[var(--ink)]">
+                            <div class="flex items-center justify-between pb-2.5 border-b border-[var(--line)]">
                                 <div>
-                                    <h4 class="text-sm font-bold text-white tracking-tight">
+                                    <div class="jf-ct">
+                                        <span>{ "TEAM ROSTER" }</span>
+                                    </div>
+                                    <h4 class="font-display text-sm font-bold text-[var(--ink)] tracking-tight mt-1">
                                         { "Integrantes del Proyecto" }
                                     </h4>
-                                    <p class="text-[10px] text-[var(--muted)] font-medium">
+                                    <p class="jf-tiny mt-0.5">
                                         { "Taller de Programación 95.08 · FIUBA UBA" }
                                     </p>
                                 </div>
                                 <button
                                     onclick={on_toggle}
-                                    class="text-[var(--muted)] hover:text-white p-1 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+                                    class="jf-btn !px-2 !py-1 !text-[10px]"
                                 >
                                     { "✕" }
                                 </button>
@@ -243,20 +245,20 @@ pub fn github_team_modal() -> Html {
                                 href="https://github.com/Thiago-Pla/SIMULADOR-PIPE-REACTOR"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="p-2.5 rounded-xl bg-gradient-to-r from-sky-500/10 to-indigo-500/10 border border-sky-500/30 hover:border-sky-400 transition-all flex items-center justify-between group"
+                                class="p-2.5 bg-[#091018]/85 border border-[var(--teal)]/45 hover:border-[var(--coral)] transition-all flex items-center justify-between group"
                             >
                                 <div class="flex items-center gap-2">
-                                    <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                                    <span class="jf-dot !mr-0" />
                                     <div class="text-left">
-                                        <div class="text-[11px] font-bold text-white group-hover:text-sky-300 transition-colors">
+                                        <div class="text-[11px] font-bold text-[var(--ink)] group-hover:text-[var(--coral)] transition-colors">
                                             { "SIMULADOR-PIPE-REACTOR" }
                                         </div>
-                                        <div class="text-[9.5px] text-[var(--muted)]">
+                                        <div class="text-[9.5px] text-[var(--mid)]">
                                             { "github.com/Thiago-Pla/SIMULADOR-PIPE-REACTOR" }
                                         </div>
                                     </div>
                                 </div>
-                                <span class="text-xs text-sky-400 font-bold">{ "↗" }</span>
+                                <span class="text-xs text-[var(--teal)] group-hover:text-[var(--coral)] font-bold">{ "↗" }</span>
                             </a>
 
                             <div class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-1">
@@ -284,16 +286,16 @@ pub fn github_team_modal() -> Html {
                                         html! {
                                             <div
                                                 key={m.id.clone()}
-                                                class="p-2 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 transition-all flex items-center justify-between"
+                                                class="p-2 bg-[#091018]/85 hover:bg-[#12202f] border border-[var(--line)] transition-all flex items-center justify-between"
                                             >
                                                 <div class="min-w-0 text-left">
-                                                    <div class="text-xs font-bold text-white truncate">
+                                                    <div class="text-xs font-bold text-[var(--ink)] truncate">
                                                         { &m.name }
                                                     </div>
-                                                    <div class="text-[10px] text-sky-400 truncate font-mono">
+                                                    <div class="text-[10px] text-[var(--teal)] truncate font-mono">
                                                         { format!("@{handle}") }
                                                     </div>
-                                                    <div class="text-[9.5px] text-[var(--muted)] truncate">
+                                                    <div class="text-[9.5px] text-[var(--mid)] truncate">
                                                         { &m.role }
                                                     </div>
                                                 </div>
@@ -303,7 +305,7 @@ pub fn github_team_modal() -> Html {
                                                         href={m.github.clone()}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
-                                                        class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-white border border-sky-500/30 text-[10.5px] font-semibold transition-all"
+                                                        class="jf-btn !px-2 !py-1 !text-[10px]"
                                                     >
                                                         { "Perfil ↗" }
                                                     </a>
@@ -312,7 +314,7 @@ pub fn github_team_modal() -> Html {
                                                             html! {
                                                                 <button
                                                                     onclick={on_remove}
-                                                                    class="text-[var(--muted)] hover:text-rose-400 p-1 text-[11px] cursor-pointer"
+                                                                    class="text-[var(--mid)] hover:text-[var(--coral)] p-1 text-[11px] cursor-pointer font-bold"
                                                                     title="Quitar"
                                                                 >
                                                                     { "✕" }
@@ -332,8 +334,8 @@ pub fn github_team_modal() -> Html {
                             {
                                 if *show_add_form {
                                     html! {
-                                        <div class="p-2.5 rounded-xl bg-white/[0.03] border border-white/10 flex flex-col gap-2 text-xs">
-                                            <div class="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                                        <div class="p-2.5 bg-[#091018]/90 border border-[var(--line)] flex flex-col gap-2 text-xs">
+                                            <div class="jf-tiny font-bold text-[var(--coral)]">
                                                 { "Añadir Integrante" }
                                             </div>
                                             <input
@@ -341,34 +343,34 @@ pub fn github_team_modal() -> Html {
                                                 placeholder="Nombre completo"
                                                 value={(*new_name).clone()}
                                                 oninput={on_input_name}
-                                                class="bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-sky-400"
+                                                class="bg-[#080d14] border border-[var(--line)] rounded-sm px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
                                             />
                                             <input
                                                 type="text"
                                                 placeholder="GitHub (ej: usuario o link)"
                                                 value={(*new_github).clone()}
                                                 oninput={on_input_github}
-                                                class="bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-sky-400"
+                                                class="bg-[#080d14] border border-[var(--line)] rounded-sm px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
                                             />
                                             <input
                                                 type="text"
                                                 placeholder="Rol o módulo"
                                                 value={(*new_role).clone()}
                                                 oninput={on_input_role}
-                                                class="bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-white text-xs focus:outline-none focus:border-sky-400"
+                                                class="bg-[#080d14] border border-[var(--line)] rounded-sm px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
                                             />
                                             <div class="flex items-center justify-end gap-2 pt-1">
                                                 <button
                                                     type="button"
                                                     onclick={let show = show_add_form.clone(); move |_| show.set(false)}
-                                                    class="px-2.5 py-1 text-[11px] text-[var(--muted)] hover:text-white cursor-pointer"
+                                                    class="jf-btn !py-1 !px-2.5 !text-[10px]"
                                                 >
                                                     { "Cancelar" }
                                                 </button>
                                                 <button
                                                     type="button"
                                                     onclick={on_save_member}
-                                                    class="px-3 py-1 bg-sky-500 hover:bg-sky-400 text-white rounded-lg text-[11px] font-semibold cursor-pointer"
+                                                    class="jf-btn on !py-1 !px-3 !text-[10px]"
                                                 >
                                                     { "Guardar" }
                                                 </button>
@@ -379,7 +381,7 @@ pub fn github_team_modal() -> Html {
                                     html! {
                                         <button
                                             onclick={let show = show_add_form.clone(); move |_| show.set(true)}
-                                            class="py-1.5 rounded-xl border border-dashed border-white/20 hover:border-sky-400/60 text-[var(--muted)] hover:text-sky-300 text-[11px] font-medium transition-all text-center cursor-pointer"
+                                            class="jf-btn !border-dashed w-full text-center !text-[10.5px]"
                                         >
                                             { "+ Agregar otro integrante" }
                                         </button>

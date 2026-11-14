@@ -1,4 +1,4 @@
-//! Sidebar izquierdo de navegación, escenarios SCADA y perturbaciones dinámicas.
+//! Sidebar izquierdo de navegación, escenarios SCADA y perturbaciones dinámicas (Medusa JF-4).
 
 use common::protocol::dto::{PerturbationKind, ReactorType, ScenarioKind};
 use yew::prelude::*;
@@ -35,65 +35,56 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
 
     let volume_str = match props.current_reactor {
         ReactorType::Cstr => "1000.0 L (1.0 m³)",
-        ReactorType::Batch => "1000.0 L (1.0 m³)",
+        ReactorType::Batch => "1000.0 L (V_max)",
         ReactorType::Pfr => "19 Tubos · 20 Cel.",
     };
 
     html! {
-        <aside class="w-full h-full flex flex-col p-3.5 sm:p-4 bg-[var(--panel)]/95 backdrop-blur-xl text-xs text-white select-none overflow-y-auto">
-            <div class="flex items-center gap-2.5 mb-4 px-1 pb-3 border-b border-[var(--line)]">
+        <aside class="w-full h-full flex flex-col gap-2.5 p-2.5 sm:p-3 bg-[#080d14]/70 backdrop-blur-md text-xs text-[var(--ink)] select-none overflow-y-auto">
+            // Cabecera institucional FIUBA
+            <div class="jf-card p-2.5 flex items-center gap-2.5">
                 <FiubaMedallion size={32} />
-                <div>
-                    <div class="text-[13px] font-bold text-white leading-tight tracking-tight">
+                <div class="min-w-0">
+                    <div class="font-display text-[12.5px] font-bold text-[var(--ink)] leading-tight tracking-tight truncate">
                         { "FIUBA · Reactores" }
                     </div>
-                    <div class="text-[10px] text-white font-semibold tracking-wider uppercase mt-0.5">
+                    <div class="jf-tiny !text-[9px] mt-0.5 truncate">
                         { "Universidad de Buenos Aires" }
                     </div>
                 </div>
             </div>
 
-            <div class="mb-4">
-                <div class="flex items-center justify-between text-[10.5px] tracking-[0.12em] uppercase font-bold text-white px-1 mb-2">
-                    <span>{ "DATOS DE UNIDAD" }</span>
-                    <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                        <polyline points="6 9 12 15 18 9" />
-                    </svg>
+            // 01: UNIT SPECS
+            <section class="jf-card p-3 flex flex-col gap-2">
+                <div class="jf-ct">
+                    <span>{ "UNIT SPECS" }</span>
+                    <small>{ "01" }</small>
                 </div>
-                <div class="bg-[var(--chip)]/75 p-2.5 rounded-xl border border-[var(--line)] flex flex-col gap-2">
-                    <div class="scada-kv-row text-[11.5px]">
-                        <span class="text-white font-semibold">{ "Reactor" }</span>
-                        <span class="scada-kv-pill text-[11px] text-white font-bold">
-                            { reactor_name_str }
-                        </span>
+                <div class="flex flex-col text-[11px]">
+                    <div class="flex items-center justify-between py-1.5 border-b border-[var(--line)]">
+                        <span class="text-[var(--mid)] font-medium">{ "Unidad" }</span>
+                        <span class="font-semibold text-[var(--ink)]">{ reactor_name_str }</span>
                     </div>
-                    <div class="scada-kv-row text-[11.5px]">
-                        <span class="text-white font-semibold">{ "Volumen" }</span>
-                        <span class="scada-kv-pill text-[11px] text-white font-bold">
-                            { volume_str }
-                        </span>
+                    <div class="flex items-center justify-between py-1.5 border-b border-[var(--line)]">
+                        <span class="text-[var(--mid)] font-medium">{ "Volumen" }</span>
+                        <span class="font-semibold text-[var(--ink)]">{ volume_str }</span>
                     </div>
-                    <div class="scada-kv-row text-[11.5px]">
-                        <span class="text-white font-semibold">{ "Solver ODE" }</span>
-                        <span class="scada-kv-pill text-[11px] text-emerald-400 font-bold">
-                            { "Dopri5 + BDF1" }
-                        </span>
+                    <div class="flex items-center justify-between py-1.5 border-b border-[var(--line)]">
+                        <span class="text-[var(--mid)] font-medium">{ "Solver ODE" }</span>
+                        <span class="font-semibold text-[var(--teal)]">{ "Dopri5 + BDF1" }</span>
                     </div>
-                    <div class="scada-kv-row text-[11.5px]">
-                        <span class="text-white font-semibold">{ "Régimen" }</span>
-                        <span class="scada-kv-pill text-[11px] text-sky-300 font-bold">
-                            { "RK45 Adapt." }
-                        </span>
+                    <div class="flex items-center justify-between pt-1.5">
+                        <span class="text-[var(--mid)] font-medium">{ "Régimen" }</span>
+                        <span class="font-semibold text-[var(--ink)]">{ "RK45 Adapt." }</span>
                     </div>
                 </div>
-            </div>
+            </section>
 
-            <div class="mb-4">
-                <div class="flex items-center justify-between text-[10.5px] tracking-[0.12em] uppercase font-bold text-white px-1 mb-2">
-                    <span>{ "ESCENARIOS TÍPICOS" }</span>
-                    <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                        <polyline points="6 9 12 15 18 9" />
-                    </svg>
+            // 02: SCENARIOS
+            <section class="jf-card p-3 flex flex-col gap-2">
+                <div class="jf-ct">
+                    <span>{ "SCENARIOS" }</span>
+                    <small>{ "02" }</small>
                 </div>
                 <div class="flex flex-col gap-1.5">
                     <button
@@ -101,16 +92,11 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             let cb = on_apply_scenario.clone();
                             Callback::from(move |_| cb.emit(ScenarioKind::Startup))
                         }}
-                        class="text-left px-3 py-2 rounded-xl bg-[var(--chip)]/80 hover:bg-[var(--chip-hover)] border border-[var(--line)] hover:border-white/40 transition-all flex items-center justify-between text-[11.5px] cursor-pointer"
+                        class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
                         title="Arranque en frío a 300 K hasta régimen permanente"
                     >
-                        <span class="text-white font-semibold">
-                            { "Arranque en Frío" }
-                        </span>
-                        <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/25 text-white border border-emerald-400/50 font-bold text-[10.5px]">
-                            <span class="w-1.5 h-1.5 rounded-full bg-emerald-400" />
-                            <span>{ "300 K" }</span>
-                        </div>
+                        <span class="font-semibold text-[var(--ink)]">{ "Arranque en Frío" }</span>
+                        <span class="jf-tag">{ "300 K" }</span>
                     </button>
 
                     <button
@@ -118,16 +104,11 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             let cb = on_apply_scenario.clone();
                             Callback::from(move |_| cb.emit(ScenarioKind::Servo))
                         }}
-                        class="text-left px-3 py-2 rounded-xl bg-[var(--chip)]/80 hover:bg-[var(--chip-hover)] border border-[var(--line)] hover:border-white/40 transition-all flex items-center justify-between text-[11.5px] cursor-pointer"
+                        class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
                         title="Evaluación de seguimiento de consigna (setpoint)"
                     >
-                        <span class="text-white font-semibold">
-                            { "Control Servo (SP)" }
-                        </span>
-                        <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-500/25 text-white border border-amber-400/50 font-bold text-[10.5px]">
-                            <span class="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            <span>{ "+10 K" }</span>
-                        </div>
+                        <span class="font-semibold text-[var(--ink)]">{ "Control Servo (SP)" }</span>
+                        <span class="jf-tag">{ "340 K" }</span>
                     </button>
 
                     <button
@@ -135,34 +116,50 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             let cb = on_apply_scenario;
                             Callback::from(move |_| cb.emit(ScenarioKind::Regulatory))
                         }}
-                        class="text-left px-3 py-2 rounded-xl bg-[var(--chip)]/80 hover:bg-[var(--chip-hover)] border border-[var(--line)] hover:border-white/40 transition-all flex items-center justify-between text-[11.5px] cursor-pointer"
+                        class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
                         title="Rechazo de perturbación en caudal y temperatura de alimentación"
                     >
-                        <span class="text-white font-semibold">
-                            { "Regulatorio (Feed)" }
-                        </span>
-                        <div class="flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-500/25 text-white border border-rose-400/50 font-bold text-[10.5px]">
-                            <span class="w-1.5 h-1.5 rounded-full bg-rose-400" />
-                            <span>{ "ΔT₀" }</span>
-                        </div>
+                        <span class="font-semibold text-[var(--ink)]">{ "Regulatorio (Feed)" }</span>
+                        <span class="jf-tag hot">{ "350 K" }</span>
                     </button>
                 </div>
-            </div>
 
-            <div class="mb-4">
-                <div class="flex items-center justify-between text-[10.5px] tracking-[0.12em] uppercase font-bold text-white px-1 mb-2">
-                    <span>{ "INYECTAR PERTURBACIÓN" }</span>
-                    <svg class="w-3.5 h-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                        <polyline points="6 9 12 15 18 9" />
-                    </svg>
+                {
+                    if props.current_reactor == ReactorType::Cstr {
+                        html! {
+                            <button
+                                onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
+                                class="jf-btn w-full flex items-center justify-between !border-[var(--teal)] hover:!border-[var(--coral)] !bg-[#101c28]/90 !py-2 mt-1"
+                            >
+                                <div class="flex items-center gap-2">
+                                    <svg class="w-4 h-4 text-[var(--coral)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                        <path d="M3 3v18h18" />
+                                        <path d="M19 9c-5 0-6 8-12 8" />
+                                    </svg>
+                                    <span class="font-semibold text-[var(--ink)]">{ "Curvas van Heerden" }</span>
+                                </div>
+                                <span class="text-[var(--coral)] font-bold">{ "→" }</span>
+                            </button>
+                        }
+                    } else {
+                        html! {}
+                    }
+                }
+            </section>
+
+            // 03: PERTURBATIONS
+            <section class="jf-card p-3 flex flex-col gap-2">
+                <div class="jf-ct">
+                    <span>{ "PERTURBATIONS" }</span>
+                    <small>{ "03" }</small>
                 </div>
-                <div class="grid grid-cols-2 gap-2 text-[11.5px]">
+                <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">
                     <button
                         onclick={{
                             let cb = on_apply_disturbance.clone();
                             Callback::from(move |_| cb.emit(PerturbationKind::FeedTempStep { delta_t0_k: 10.0 }))
                         }}
-                        class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
+                        class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
                         title="Inyectar +10 K a temperatura de entrada T0"
                     >
                         { "+10 K (T₀)" }
@@ -173,7 +170,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             let cb = on_apply_disturbance.clone();
                             Callback::from(move |_| cb.emit(PerturbationKind::FeedFlowStep { delta_f: 0.003 }))
                         }}
-                        class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
+                        class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
                         title="Aumentar caudal de alimentación un 30%"
                     >
                         { "+30% Caudal" }
@@ -184,7 +181,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             let cb = on_apply_disturbance.clone();
                             Callback::from(move |_| cb.emit(PerturbationKind::FeedConcStep { delta_ca0: 300.0, delta_cb0: 0.0 }))
                         }}
-                        class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
+                        class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
                         title="Pico de concentración +0.3 M (300 mol/m³)"
                     >
                         { "+0.3 M Conc. A" }
@@ -195,39 +192,13 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                             let cb = on_apply_disturbance;
                             Callback::from(move |_| cb.emit(PerturbationKind::JacketTempStep { delta_tj0_k: 8.0 }))
                         }}
-                        class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
+                        class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
                         title="Falla temporal en camisa de refrigeración (+8 K)"
                     >
                         { "+8 K Camisa" }
                     </button>
                 </div>
-            </div>
-
-            {
-                if props.current_reactor == ReactorType::Cstr {
-                    html! {
-                        <div class="mb-4">
-                            <button
-                                onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
-                                class="w-full flex items-center justify-between px-3 py-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 hover:border-emerald-400 transition-all text-white font-bold text-[11.5px] cursor-pointer"
-                            >
-                                <div class="flex items-center gap-2">
-                                    <svg class="w-4 h-4 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                                        <path d="M3 3v18h18" />
-                                        <path d="M19 9c-5 0-6 8-12 8" />
-                                    </svg>
-                                    <span>{ "Curvas van Heerden" }</span>
-                                </div>
-                                <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                                    <polyline points="9 18 15 12 9 6" />
-                                </svg>
-                            </button>
-                        </div>
-                    }
-                } else {
-                    html! {}
-                }
-            }
+            </section>
         </aside>
     }
 }

@@ -148,18 +148,18 @@ export class ReactorScene {
     scene.environment = this.envRT.texture;
     pmrem.dispose();
 
-    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x334155, 1.4);
+    this.hemiLight = new THREE.HemisphereLight(0xffffff, 0x0f172a, 1.45);
     scene.add(this.hemiLight);
 
     this.keyLight = new THREE.DirectionalLight(0xfff7ed, 2.2);
     this.keyLight.position.set(5, 8, 6);
     scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0x38bdf8, 1.6);
+    this.rimLight = new THREE.DirectionalLight(0x46c9bf, 1.6);
     this.rimLight.position.set(-5, 4, -4);
     scene.add(this.rimLight);
 
-    this.fillLight = new THREE.DirectionalLight(0x93c5fd, 1.1);
+    this.fillLight = new THREE.DirectionalLight(0x38bdf8, 1.1);
     this.fillLight.position.set(0, -5, 4);
     scene.add(this.fillLight);
 
@@ -168,6 +168,7 @@ export class ReactorScene {
 
     this._initMaterials();
     this._buildReactors();
+    this._buildStageAccents();
     this._initInteractions();
 
     this.clock = new THREE.Clock();
@@ -305,6 +306,36 @@ export class ReactorScene {
         depthWrite: false,
       }),
     };
+  }
+
+  _buildStageAccents() {
+    // Sombra radial suave en el piso para anclar el equipo sobre el fondo oscuro
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 256;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+      grad.addColorStop(0.0, 'rgba(0, 0, 0, 0.52)');
+      grad.addColorStop(0.5, 'rgba(0, 0, 0, 0.22)');
+      grad.addColorStop(1.0, 'rgba(0, 0, 0, 0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 256);
+    }
+    this.groundShadowTex = new THREE.CanvasTexture(canvas);
+    const shadowMat = new THREE.MeshBasicMaterial({
+      map: this.groundShadowTex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.9,
+    });
+    const shadowGeo = new THREE.PlaneGeometry(4.2, 4.2);
+    this.groundShadow = new THREE.Mesh(shadowGeo, shadowMat);
+    this.groundShadow.rotation.x = -Math.PI / 2;
+    this.groundShadow.position.set(0, -1.64, 0);
+    this.groundShadow.userData.noPick = true;
+    this.groundShadow.visible = false;
+    this.scene.add(this.groundShadow);
   }
 
   _cyl(par, r, h, mat, x = 0, y = 0, z = 0, seg = 28) {
@@ -916,9 +947,19 @@ export class ReactorScene {
       return raycaster.intersectObjects(this.scene.children, true);
     };
 
+    const isNoPick = (obj) => {
+      let cur = obj;
+      while (cur && cur !== this.scene) {
+        if (cur.userData && cur.userData.noPick) return true;
+        cur = cur.parent;
+      }
+      return false;
+    };
+
     const raycastReactor = (e) => {
       const hits = getHits(e);
       for (const hit of hits) {
+        if (isNoPick(hit.object)) continue;
         let obj = hit.object;
         while (obj && obj.parent && obj.parent !== this.scene) obj = obj.parent;
         if (obj && obj.visible && (obj.name === 'cstr' || obj.name === 'batch' || obj.name === 'pfr')) {
@@ -931,6 +972,7 @@ export class ReactorScene {
     const raycastPart = (e) => {
       const hits = getHits(e);
       for (const hit of hits) {
+        if (isNoPick(hit.object)) continue;
         let obj = hit.object;
         // Verificar que pertenezca al reactor activo y sea visible
         let root = obj;
@@ -1068,9 +1110,15 @@ export class ReactorScene {
   setTheme(lightMode) {
     this.lightMode = lightMode;
     const isDay = lightMode === 'day';
-    this.renderer.toneMappingExposure = isDay ? 1.45 : 1.35;
-    this.hemiLight.intensity = isDay ? 1.6 : 1.4;
-    this.keyLight.intensity = isDay ? 2.5 : 2.2;
+    this.renderer.toneMappingExposure = 1.35;
+    this.hemiLight.groundColor.setHex(isDay ? 0x162433 : 0x0f172a);
+    this.hemiLight.intensity = isDay ? 1.5 : 1.45;
+    this.keyLight.color.setHex(0xfff7ed);
+    this.keyLight.intensity = 2.2;
+    this.rimLight.color.setHex(0x46c9bf);
+    this.rimLight.intensity = 1.6;
+    this.fillLight.color.setHex(isDay ? 0x67e8f9 : 0x38bdf8);
+    this.fillLight.intensity = 1.1;
   }
 
   setCutaway(on) {
@@ -1172,6 +1220,10 @@ export class ReactorScene {
       Object.values(this.mat).forEach((m) => {
         if (m && typeof m.dispose === 'function') m.dispose();
       });
+    }
+    if (this.groundShadowTex) {
+      this.groundShadowTex.dispose();
+      this.groundShadowTex = null;
     }
     if (this.envRT) this.envRT.dispose();
 
@@ -1300,6 +1352,7 @@ export class ReactorScene {
         grp.scale.lerp(this._tmpScale, 0.12);
         grp.quaternion.slerp(this.homeQuat, 0.08);
       }
+      if (this.groundShadow) this.groundShadow.visible = false;
     } else {
       const targetCamZ =
         aspect < 1.0
@@ -1321,6 +1374,12 @@ export class ReactorScene {
       activeGrp.quaternion.copy(this.spinQuat);
       const sc = Math.max(0.55, Math.min(3.4, this.zoomState));
       activeGrp.scale.set(sc, sc, sc);
+
+      if (this.groundShadow) {
+        this.groundShadow.visible = true;
+        const shadowSc = Math.max(0.7, Math.min(1.8, 0.92 + (sc - 1.0) * 0.42));
+        this.groundShadow.scale.set(shadowSc, shadowSc, 1);
+      }
 
       if (this.cstrGroup !== activeGrp) this.cstrGroup.visible = false;
       if (this.batchGroup !== activeGrp) this.batchGroup.visible = false;
