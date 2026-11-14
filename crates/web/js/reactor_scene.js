@@ -38,6 +38,16 @@ function vesselPts(R, hb, H, ht, n = 16) {
   return p;
 }
 
+function vesselInnerRadius(y, R, hb) {
+  const rMax = R * 0.95;
+  if (y <= 0.0) return 0.0;
+  if (y < hb) {
+    const t = 1.0 - y / hb;
+    return rMax * Math.sqrt(Math.max(0.0, 1.0 - t * t));
+  }
+  return rMax;
+}
+
 function tagPart(obj, partName) {
   obj.traverse((child) => {
     child.userData.part = partName;
@@ -86,6 +96,7 @@ export class ReactorScene {
     this.stiffness = false;
     this.hotSpot = -1;
     this.lastEpoch = null;
+    this._snapNextFrame = false;
 
     this.curAxialConv = new Float64Array(20);
     this.tgtAxialConv = new Float64Array(20);
@@ -101,6 +112,8 @@ export class ReactorScene {
     // Temporales preasignados para cero allocs en _tick (60 FPS)
     this._dummy = new THREE.Object3D();
     this._tmpVec = new THREE.Vector3();
+    this._tmpVec2 = new THREE.Vector3();
+    this._tmpVec3 = new THREE.Vector3();
     this._tmpScale = new THREE.Vector3();
     this._tmpQuat = new THREE.Quaternion();
     this._tmpQuatX = new THREE.Quaternion();
@@ -118,6 +131,7 @@ export class ReactorScene {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const initW = container.clientWidth || window.innerWidth || 800;
     const initH = container.clientHeight || window.innerHeight || 600;
+    this.aspect = initW / Math.max(initH, 1);
     renderer.setSize(initW, initH, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.35;
@@ -125,7 +139,7 @@ export class ReactorScene {
 
     // Escena y cámara
     const scene = (this.scene = new THREE.Scene());
-    this.camera = new THREE.PerspectiveCamera(28, initW / initH, 0.1, 100);
+    this.camera = new THREE.PerspectiveCamera(28, this.aspect, 0.1, 100);
     this.camera.position.set(0, 0.05, 8.8);
 
     // Entorno reflectivo industrial (PMREM)
@@ -175,7 +189,13 @@ export class ReactorScene {
     this.mat = {
       steel: m('#cbd5e1', 0.65, 0.35),
       pipeSteel: m('#cbd5e1', 0.65, 0.35),
-      steelC: m('#cbd5e1', 0.65, 0.35, { clippingPlanes: clip, side: THREE.DoubleSide }),
+      steelC: m('#cbd5e1', 0.65, 0.35, {
+        clippingPlanes: clip,
+        side: THREE.DoubleSide,
+        transparent: false,
+        opacity: 1.0,
+        depthWrite: true,
+      }),
       darkSteel: m('#475569', 0.60, 0.40, { clippingPlanes: clip, side: THREE.DoubleSide }),
       copper: m('#d97706', 0.80, 0.30, { clippingPlanes: clip }),
       motor: m('#f59e0b', 0.40, 0.45),
@@ -294,6 +314,138 @@ export class ReactorScene {
     return o;
   }
 
+  _ring(par, rIn, rOut, h, mat, y = 0, seg = 36) {
+    const hh = h * 0.5;
+    const pts = [
+      V2(rIn, y + hh),
+      V2(rIn, y - hh),
+      V2(rIn, y - hh),
+      V2(rOut, y - hh),
+      V2(rOut, y - hh),
+      V2(rOut, y + hh),
+      V2(rOut, y + hh),
+      V2(rIn, y + hh),
+    ];
+    const o = new THREE.Mesh(new THREE.LatheGeometry(pts, seg), mat);
+    par.add(o);
+    return o;
+  }
+
+  _createLiquidGeometry(angSegs = 44, sideRings = 24, topRings = 10) {
+    const stride = angSegs;
+    const totalRings = 2 + sideRings + topRings;
+    const vertCount = totalRings * stride;
+    const positions = new Float32Array(vertCount * 3);
+    const indices = [];
+
+    // Fondo plano interior (entre anillo 0 y anillo 1)
+    for (let j = 0; j < angSegs; j++) {
+      const jn = (j + 1) % angSegs;
+      indices.push(stride + j, stride + jn, jn);
+    }
+
+    // Pared lateral curva/cilíndrica (anillos 2 .. 2 + sideRings - 1)
+    for (let r = 2; r < 2 + sideRings - 1; r++) {
+      const row0 = r * stride;
+      const row1 = (r + 1) * stride;
+      for (let j = 0; j < angSegs; j++) {
+        const jn = (j + 1) % angSegs;
+        indices.push(row0 + j, row1 + j, row0 + jn);
+        indices.push(row1 + j, row1 + jn, row0 + jn);
+      }
+    }
+
+    // Superficie libre y menisco de vórtice (anillos 2 + sideRings .. totalRings - 1)
+    const topStart = 2 + sideRings;
+    for (let r = topStart; r < totalRings - 1; r++) {
+      const row0 = r * stride;
+      const row1 = (r + 1) * stride;
+      const isCenterNext = r + 1 === totalRings - 1;
+      for (let j = 0; j < angSegs; j++) {
+        const jn = (j + 1) % angSegs;
+        indices.push(row0 + j, row1 + j, row0 + jn);
+        if (!isCenterNext) {
+          indices.push(row1 + j, row1 + jn, row0 + jn);
+        }
+      }
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geom.setIndex(indices);
+
+    const cosTable = new Float32Array(angSegs);
+    const sinTable = new Float32Array(angSegs);
+    for (let j = 0; j < angSegs; j++) {
+      const a = (j / angSegs) * Math.PI * 2;
+      cosTable[j] = Math.cos(a);
+      sinTable[j] = Math.sin(a);
+    }
+
+    return { geom, angSegs, sideRings, topRings, cosTable, sinTable };
+  }
+
+  _updateLiquidMesh(grp, fillLvl, agit) {
+    const info = grp.userData.liqInfo;
+    const params = grp.userData.liqParams;
+    if (!info || !params) return;
+
+    const clampedFill = Math.max(0.015, Math.min(1.0, fillLvl));
+    const clampedAgit = Math.max(0.0, Math.min(1.5, agit));
+    if (
+      Math.abs(clampedFill - grp.userData.lastLiqFill) < 0.0008 &&
+      Math.abs(clampedAgit - grp.userData.lastLiqAgit) < 0.002
+    ) {
+      return;
+    }
+    grp.userData.lastLiqFill = clampedFill;
+    grp.userData.lastLiqAgit = clampedAgit;
+
+    const { geom, angSegs, sideRings, topRings, cosTable, sinTable } = info;
+    const { R, hb, maxLiqH, yBot } = params;
+    const yTop = yBot + clampedFill * maxLiqH;
+    const availH = Math.max(0.005, yTop - yBot);
+    const rBot = vesselInnerRadius(yBot, R, hb);
+    const rTop = vesselInnerRadius(yTop, R, hb);
+    const vortexDepth = Math.min(availH * 0.55, 0.01 + 0.25 * clampedAgit * clampedAgit);
+
+    const posAttr = geom.getAttribute('position');
+    const arr = posAttr.array;
+
+    const writeRing = (ringIdx, rad, yVal) => {
+      let base = ringIdx * angSegs * 3;
+      for (let j = 0; j < angSegs; j++) {
+        arr[base] = rad * cosTable[j];
+        arr[base + 1] = yVal;
+        arr[base + 2] = rad * sinTable[j];
+        base += 3;
+      }
+    };
+
+    writeRing(0, 0.0, yBot);
+    writeRing(1, rBot, yBot);
+
+    for (let i = 0; i < sideRings; i++) {
+      const u = i / (sideRings - 1);
+      const t = Math.pow(u, 1.35);
+      const y = yBot + t * availH;
+      const r = vesselInnerRadius(y, R, hb);
+      writeRing(2 + i, r, y);
+    }
+
+    const topStart = 2 + sideRings;
+    for (let m = 0; m < topRings; m++) {
+      const rho = 1.0 - m / (topRings - 1);
+      const r = rTop * rho;
+      const y = yTop - vortexDepth * (1.0 - rho * rho);
+      writeRing(topStart + m, r, y);
+    }
+
+    posAttr.needsUpdate = true;
+    geom.computeVertexNormals();
+    geom.computeBoundingSphere();
+  }
+
   _bolts(par, R, y, n, rb, mat) {
     const im = new THREE.InstancedMesh(new THREE.CylinderGeometry(rb, rb, 0.08, 6), mat, n);
     const d = this._dummy;
@@ -349,8 +501,9 @@ export class ReactorScene {
     // 1. Cuerpo del recipiente con fondo toriesférico y domo (part: 'vessel')
     const vesselPart = new THREE.Group();
     const body = new THREE.Mesh(new THREE.LatheGeometry(vesselPts(R, hb, H, ht, 16), 48), M.steelC);
+    body.renderOrder = 3;
     vesselPart.add(body);
-    this._cyl(vesselPart, R * 1.06, 0.1, M.darkSteel, 0, H * 0.5, 0);
+    this._ring(vesselPart, R * 0.99, R * 1.06, 0.1, M.darkSteel, H * 0.5, 36);
     this._bolts(vesselPart, R * 1.03, H * 0.5 + 0.05, 20, 0.035, M.darkSteel);
 
     // Deflectores internos (baffles)
@@ -411,32 +564,28 @@ export class ReactorScene {
     // 3. Volumen de líquido con nivel local + menisco de vórtice (part: 'vessel')
     const liqMat = type === 'cstr' ? M.liquidCstr : M.liquidBatch;
     const liqGroup = new THREE.Group();
-    liqGroup.position.y = 0.06;
     const maxLiqH = H * 0.92;
-    const liqGeom = new THREE.CylinderGeometry(R * 0.91, R * 0.88, maxLiqH, 40);
-    liqGeom.translate(0, maxLiqH * 0.5, 0);
-    const liqMesh = new THREE.Mesh(liqGeom, liqMat);
+    const liqInfo = this._createLiquidGeometry();
+    const liqMesh = new THREE.Mesh(liqInfo.geom, liqMat);
     liqMesh.renderOrder = 2;
     liqGroup.add(liqMesh);
-
-    // Cono invertido de vórtice superficial en el tope del líquido
-    const vortexGeom = new THREE.ConeGeometry(R * 0.72, 0.28, 32, 1, true);
-    vortexGeom.rotateX(Math.PI);
-    const vortexMesh = new THREE.Mesh(vortexGeom, liqMat);
-    vortexMesh.position.y = maxLiqH - 0.02;
-    vortexMesh.scale.y = 0.01;
-    liqGroup.add(vortexMesh);
 
     tagPart(liqGroup, 'vessel');
     inner.add(liqGroup);
     g.userData.liqGroup = liqGroup;
-    g.userData.vortexMesh = vortexMesh;
+    g.userData.liqMesh = liqMesh;
+    g.userData.liqInfo = liqInfo;
+    g.userData.liqParams = { R, hb, maxLiqH, yBot: 0.04 };
+    g.userData.lastLiqFill = -1;
+    g.userData.lastLiqAgit = -1;
+    this._updateLiquidMesh(g, type === 'batch' ? 0.85 : 0.82, 0.8);
 
     // 4. Camisa térmica + Partículas de refrigerante en espiral (part: 'jacket')
     const jacketPart = new THREE.Group();
-    const jacketGeom = new THREE.CylinderGeometry(R * 1.15, R * 1.15, H * 0.65, 36, 1, true);
+    const jacketGeom = new THREE.CylinderGeometry(R * 1.15, R * 1.15, 1.20, 36, 1, true);
     const jacketMesh = new THREE.Mesh(jacketGeom, M.jacket);
-    jacketMesh.position.y = H * 0.45;
+    jacketMesh.position.y = 1.02;
+    jacketMesh.renderOrder = 4;
     jacketPart.add(jacketMesh);
 
     const coolCount = 36;
@@ -449,8 +598,8 @@ export class ReactorScene {
         u: i / coolCount,
         r: R * 1.09,
       })),
-      y0: H * 0.14,
-      y1: H * 0.76,
+      y0: 0.45,
+      y1: 1.59,
     };
 
     tagPart(jacketPart, 'jacket');
@@ -587,8 +736,11 @@ export class ReactorScene {
 
     // 1. Carcasa exterior y deflectores (part: 'jacket')
     const shellPart = new THREE.Group();
-    this._cyl(shellPart, R, H, M.steelC, 0, H * 0.5, 0, 36);
-    this._cyl(shellPart, R * 1.08, 0.1, M.darkSteel, 0, H * 0.5, 0);
+    const pfrShell = new THREE.Mesh(new THREE.CylinderGeometry(R, R, H, 36, 1, true), M.steelC);
+    pfrShell.position.y = H * 0.5;
+    pfrShell.renderOrder = 3;
+    shellPart.add(pfrShell);
+    this._ring(shellPart, R * 0.99, R * 1.08, 0.1, M.darkSteel, H * 0.5, 36);
     this._bolts(shellPart, R * 1.04, H * 0.5 + 0.05, 18, 0.035, M.darkSteel);
 
     // Camisa translúcida interna de carcasa para visualizar temperatura de refrigerante Tj
@@ -597,6 +749,7 @@ export class ReactorScene {
       M.jacket
     );
     shellFluid.position.y = H * 0.5;
+    shellFluid.renderOrder = 2;
     shellPart.add(shellFluid);
 
     // Partículas de refrigerante en contracorriente (ascendentes por carcasa)
@@ -747,6 +900,9 @@ export class ReactorScene {
     let isDragging = false;
     let downX = 0, downY = 0;
     let lastX = 0, lastY = 0;
+    const activePointers = new Map();
+    let pinchDist = 0;
+    let wasPinching = false;
     const raycaster = new THREE.Raycaster();
     const mouse = new THREE.Vector2();
 
@@ -793,18 +949,42 @@ export class ReactorScene {
     };
 
     container.addEventListener('pointerdown', (e) => {
-      isDragging = true;
-      downX = lastX = e.clientX;
-      downY = lastY = e.clientY;
-      if (this.mode === 'gallery') {
-        const hit = raycastReactor(e);
-        if (hit && this.onSelect) {
-          this.onSelect(hit);
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (activePointers.size === 2) {
+        isDragging = false;
+        wasPinching = true;
+        const pts = Array.from(activePointers.values());
+        pinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        return;
+      }
+      if (activePointers.size === 1) {
+        wasPinching = false;
+        isDragging = true;
+        downX = lastX = e.clientX;
+        downY = lastY = e.clientY;
+        if (this.mode === 'gallery') {
+          const hit = raycastReactor(e);
+          if (hit && this.onSelect) {
+            this.onSelect(hit);
+          }
         }
       }
     }, { signal });
 
     window.addEventListener('pointermove', (e) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (activePointers.size === 2) {
+        const pts = Array.from(activePointers.values());
+        const newDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        if (pinchDist > 4 && newDist > 4 && this.mode === 'operating') {
+          const factor = newDist / pinchDist;
+          this.zoomState = Math.max(0.55, Math.min(3.4, this.zoomState * factor));
+        }
+        pinchDist = newDist;
+        return;
+      }
       if (!isDragging) {
         if (this.mode === 'operating') {
           const hoveredPart = raycastPart(e);
@@ -827,24 +1007,47 @@ export class ReactorScene {
       this.targetSpinQuat.premultiply(this._tmpQuat).premultiply(this._tmpQuatX);
     }, { signal });
 
-    window.addEventListener('pointerup', (e) => {
-      if (!isDragging) return;
+    const onPointerEnd = (e) => {
+      activePointers.delete(e.pointerId);
+      if (activePointers.size < 2) {
+        pinchDist = 0;
+      }
+      if (activePointers.size === 1) {
+        const [rem] = activePointers.values();
+        lastX = rem.x;
+        lastY = rem.y;
+        isDragging = false;
+        return;
+      }
+      if (!isDragging) {
+        if (activePointers.size === 0) wasPinching = false;
+        container.style.cursor = 'grab';
+        return;
+      }
       isDragging = false;
       container.style.cursor = 'grab';
       const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
-      if (this.mode === 'operating' && moved < 6 && this.onSelectPart) {
+      if (!wasPinching && this.mode === 'operating' && moved < 6 && this.onSelectPart) {
         const part = raycastPart(e);
         if (part) {
           this.setHighlightPart(part);
           this.onSelectPart(part);
         }
       }
-    }, { signal });
+      if (activePointers.size === 0) {
+        wasPinching = false;
+      }
+    };
+
+    window.addEventListener('pointerup', onPointerEnd, { signal });
+    window.addEventListener('pointercancel', onPointerEnd, { signal });
   }
 
   // --- API PÚBLICA INVOCADA DESDE RUST/YEW ---
 
   setView(mode, selectedReactor, carouselBraked, zoomState) {
+    const wasGallery = this.mode === 'gallery';
+    const reactorChanged = this.selectedReactor !== selectedReactor;
     this.mode = mode;
     this.selectedReactor = selectedReactor;
     this.carouselBraked = Boolean(carouselBraked);
@@ -854,6 +1057,11 @@ export class ReactorScene {
       this.setCutaway(false);
       this.setHighlightPart('');
       this.targetSpinQuat.copy(this.homeQuat);
+    } else {
+      if (wasGallery || reactorChanged) {
+        this._snapNextFrame = true;
+      }
+      this.setCutaway(this.cutawayActive);
     }
   }
 
@@ -868,7 +1076,22 @@ export class ReactorScene {
   setCutaway(on) {
     const shouldCut = this.mode === 'operating' && Boolean(on);
     this.cutawayActive = shouldCut;
-    this.cutPlane.constant = shouldCut ? 0.0 : 1000.0;
+    if (!shouldCut) {
+      this.cutPlane.normal.set(0, 0, -1);
+      this.cutPlane.constant = 1000.0;
+    } else {
+      this.cutPlane.constant = 0.0;
+    }
+
+    const shellTranslucent = this.mode === 'operating' && !shouldCut;
+    const prevTrans = this.mat.steelC.transparent;
+    this.mat.steelC.transparent = shellTranslucent;
+    this.mat.steelC.opacity = shellTranslucent ? 0.48 : 1.0;
+    this.mat.steelC.depthWrite = !shellTranslucent;
+    if (prevTrans !== shellTranslucent) {
+      this.mat.steelC.needsUpdate = true;
+    }
+
     const op = shouldCut ? 0.52 : 0.85;
     this.mat.liquidCstr.opacity = op;
     this.mat.liquidBatch.opacity = op;
@@ -922,10 +1145,11 @@ export class ReactorScene {
       this.lastEpoch = epochVal;
     }
 
-    if (f.snapImmediate === true || epochChanged) {
+    if (f.snapImmediate === true || epochChanged || this._snapNextFrame) {
       Object.assign(this.cur, this.tgt);
       this.curAxialConv.set(this.tgtAxialConv);
       this.curAxialTheta.set(this.tgtAxialTheta);
+      this._snapNextFrame = false;
     }
   }
 
@@ -961,7 +1185,8 @@ export class ReactorScene {
     const w = this.container.clientWidth || window.innerWidth || 800;
     const h = this.container.clientHeight || window.innerHeight || 600;
     if (w <= 0 || h <= 0) return;
-    this.camera.aspect = w / h;
+    this.aspect = w / h;
+    this.camera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h, false);
   }
@@ -998,7 +1223,9 @@ export class ReactorScene {
     c.tMeasK      += (tg.tMeasK      - c.tMeasK) * alpha;
     c.tSpK        += (tg.tSpK        - c.tSpK) * alpha;
 
-    const fillSpeed = 0.28 * Math.max(this.timeScale, 0.08);
+    const isBatchFlowPhase =
+      this.selectedReactor === 'batch' && (this.phase === 'charging' || this.phase === 'draining');
+    const fillSpeed = 0.28 * Math.max(this.timeScale, isBatchFlowPhase ? 1.0 : 0.08);
     c.fill += Math.sign(tg.fill - c.fill) * Math.min(Math.abs(tg.fill - c.fill), fillSpeed * dt);
 
     for (let i = 0; i < 20; i++) {
@@ -1022,8 +1249,19 @@ export class ReactorScene {
     const motionScale = this.reducedMotion ? 0.35 : 1.0;
     const idleHover = Math.sin(now * 0.0015) * 0.025 * motionScale;
 
+    const aspect = this.aspect || 1.6;
+    const isPortrait = aspect < 0.85;
+
     // 3. Posicionamiento según modo Galería vs Operando
     if (this.mode === 'gallery') {
+      const targetCamZ =
+        aspect < 1.35
+          ? 8.8 * Math.max(1.0, Math.min(1.85, 1.22 / Math.max(aspect, 0.45)))
+          : 8.8;
+      const targetCamY = isPortrait ? -0.18 : 0.05;
+      this.camera.position.z += (targetCamZ - this.camera.position.z) * 0.12;
+      this.camera.position.y += (targetCamY - this.camera.position.y) * 0.12;
+
       if (!this.carouselBraked) {
         this.carouselAngle += dt * 0.45 * motionScale;
       } else {
@@ -1041,6 +1279,8 @@ export class ReactorScene {
         this.carouselAngle += (target - this.carouselAngle) * 0.09;
       }
 
+      const radiusX = Math.min(2.85, Math.max(1.55, 2.35 * aspect));
+      const radiusZ = Math.min(1.65, Math.max(1.05, 1.35 * aspect));
       const list = [
         { grp: this.cstrGroup, base: 0 },
         { grp: this.batchGroup, base: (Math.PI * 2) / 3 },
@@ -1050,8 +1290,8 @@ export class ReactorScene {
         const { grp, base } = list[i];
         grp.visible = true;
         const ang = base + this.carouselAngle;
-        const tx = Math.sin(ang) * 2.85;
-        const tz = (Math.cos(ang) - 1.0) * 1.65;
+        const tx = Math.sin(ang) * radiusX;
+        const tz = (Math.cos(ang) - 1.0) * radiusZ;
         const isSel = this.carouselBraked && this.selectedReactor === grp.name;
         const sc = isSel ? 0.85 : 0.65;
         this._tmpVec.set(tx, -0.05 + idleHover, tz);
@@ -1061,6 +1301,14 @@ export class ReactorScene {
         grp.quaternion.slerp(this.homeQuat, 0.08);
       }
     } else {
+      const targetCamZ =
+        aspect < 1.0
+          ? 8.8 * Math.max(1.0, Math.min(1.85, 0.95 / Math.max(aspect, 0.45)))
+          : 8.8;
+      const targetCamY = 0.05;
+      this.camera.position.z += (targetCamZ - this.camera.position.z) * 0.12;
+      this.camera.position.y += (targetCamY - this.camera.position.y) * 0.12;
+
       const activeGrp =
         this.selectedReactor === 'cstr'
           ? this.cstrGroup
@@ -1071,12 +1319,27 @@ export class ReactorScene {
       this._tmpVec.set(0, -0.05 + idleHover, 0);
       activeGrp.position.lerp(this._tmpVec, 0.15);
       activeGrp.quaternion.copy(this.spinQuat);
-      const sc = Math.max(0.85, Math.min(3.4, this.zoomState));
+      const sc = Math.max(0.55, Math.min(3.4, this.zoomState));
       activeGrp.scale.set(sc, sc, sc);
 
       if (this.cstrGroup !== activeGrp) this.cstrGroup.visible = false;
       if (this.batchGroup !== activeGrp) this.batchGroup.visible = false;
       if (this.pfrGroup !== activeGrp) this.pfrGroup.visible = false;
+
+      if (this.cutawayActive) {
+        this._tmpVec2.set(0, 1, 0).applyQuaternion(activeGrp.quaternion).normalize();
+        this._tmpVec3.set(0, 0, -1);
+        const dot = this._tmpVec3.dot(this._tmpVec2);
+        this._tmpVec3.addScaledVector(this._tmpVec2, -dot);
+        if (this._tmpVec3.lengthSq() < 1e-6) {
+          this._tmpVec3.set(0, 0, -1).applyQuaternion(activeGrp.quaternion);
+        }
+        this._tmpVec3.normalize();
+        this.cutPlane.setFromNormalAndCoplanarPoint(this._tmpVec3, activeGrp.position);
+      } else {
+        this.cutPlane.normal.set(0, 0, -1);
+        this.cutPlane.constant = 1000.0;
+      }
     }
 
     // 4. Color físico del líquido reactivo (conversión X_A + nivel térmico θ + pulso runaway)
@@ -1140,17 +1403,13 @@ export class ReactorScene {
 
       const isBatch = grp.name === 'batch';
       const fillLvl = this.mode === 'gallery' ? (isBatch ? 0.85 : 0.82) : c.fill;
+      const agitLvl = this.mode === 'gallery' ? 0.8 : c.agitator;
       const liqGrp = grp.userData.liqGroup;
       if (liqGrp) {
         liqGrp.visible = fillLvl > 0.015;
-        liqGrp.scale.set(1.0, Math.max(0.01, fillLvl), 1.0);
-      }
-
-      // Depresión parabólica del vórtice según velocidad del agitador (ω²)
-      const vortex = grp.userData.vortexMesh;
-      if (vortex) {
-        const ag = this.mode === 'gallery' ? 0.8 : c.agitator;
-        vortex.scale.y = 0.05 + 1.15 * ag * ag;
+        if (liqGrp.visible) {
+          this._updateLiquidMesh(grp, fillLvl, agitLvl);
+        }
       }
 
       // Rotación del agitador mecánico
@@ -1232,19 +1491,30 @@ export class ReactorScene {
 
       // Flujo en cañerías de entrada y salida/descarga
       const ts = (this.mode === 'gallery' ? 1.0 : this.timeScale) * motionScale;
+      const batchFlowTs = isBatch ? Math.max(ts, motionScale) : ts;
       const inActive = isBatch
-        ? (this.mode === 'operating' && this.phase === 'charging' && ts > 0)
+        ? (this.mode === 'operating' && this.phase === 'charging' && c.fill < tg.fill - 0.005)
         : (c.feedFlow > 0.02 && ts > 0);
-      this._updateCurveParticles(grp.userData.inFlow, Math.max(0.25, c.feedFlow * 0.55) * ts, inActive, dt);
+      this._updateCurveParticles(
+        grp.userData.inFlow,
+        Math.max(0.25, c.feedFlow * 0.55) * batchFlowTs,
+        inActive,
+        dt
+      );
 
       const outActive = isBatch
-        ? (this.mode === 'operating' && this.phase === 'draining' && ts > 0)
+        ? (this.mode === 'operating' && this.phase === 'draining' && c.fill > 0.015)
         : (c.feedFlow > 0.02 && ts > 0);
       if (grp.userData.outFlowMat) {
         grp.userData.outFlowMat.color.copy(fluidCol);
         grp.userData.outFlowMat.emissive.copy(fluidCol);
       }
-      this._updateCurveParticles(grp.userData.outFlow, Math.max(0.28, c.feedFlow * 0.55) * ts, outActive, dt);
+      this._updateCurveParticles(
+        grp.userData.outFlow,
+        Math.max(0.28, c.feedFlow * 0.55) * batchFlowTs,
+        outActive,
+        dt
+      );
 
       // Manija de la válvula esférica inferior en Batch (gira 90° al descargar)
       if (grp.userData.drainHandle) {
@@ -1253,16 +1523,23 @@ export class ReactorScene {
       }
 
       // Burbujas de ebullición y penacho de vapor según c.boiling
+      const liqP = grp.userData.liqParams;
+      const topLiqY = liqP.yBot + fillLvl * liqP.maxLiqH;
       const bObj = grp.userData.bubbles;
       if (bObj && fillLvl > 0.1) {
         const count = Math.round(bObj.data.length * c.boiling);
         bObj.im.count = count;
         const d = this._dummy;
-        const maxBubY = Math.max(0.25, fillLvl * 1.75);
+        const yBubMin = 0.08;
+        const maxBubY = Math.max(yBubMin + 0.08, topLiqY - 0.08);
         for (let i = 0; i < count; i++) {
           const b = bObj.data[i];
           const u = (b.ph + now * 0.001 * b.sp * (1.0 + c.agitator) * Math.max(ts, 0.1)) % 1.0;
-          d.position.set(b.x, b.y0 + u * (maxBubY - b.y0), b.z);
+          const yBub = yBubMin + u * (maxBubY - yBubMin);
+          const rLim = Math.max(0.06, vesselInnerRadius(yBub, liqP.R, liqP.hb) - 0.05);
+          const rCur = Math.hypot(b.x, b.z);
+          const kR = rCur > rLim && rCur > 1e-4 ? rLim / rCur : 1.0;
+          d.position.set(b.x * kR, yBub, b.z * kR);
           d.scale.setScalar(0.75 + Math.sin(now * 0.006 + i) * 0.3);
           d.updateMatrix();
           bObj.im.setMatrixAt(i, d.matrix);
@@ -1300,7 +1577,8 @@ export class ReactorScene {
           const conv = c.conversion;
           const d = this._dummy;
           const omega = (agit > 0.05 ? agit * 6.2 : 0.15) * (1.0 + 0.5 * c.rateNorm);
-          const maxY = Math.max(0.25, fillLvl * 1.72);
+          const yMin = 0.08;
+          const maxY = Math.max(yMin + 0.06, topLiqY - 0.06);
 
           for (let i = 0; i < count; i++) {
             const p = trObj.data[i];
@@ -1309,14 +1587,18 @@ export class ReactorScene {
             p.y += circV * dt + p.vY * dt * 0.1;
 
             if (p.y > maxY) {
-              p.y = 0.18;
-              p.r = 0.15 + Math.random() * 0.25;
-            } else if (p.y < 0.15) {
-              p.y = maxY - 0.05;
-              p.r = 0.45 + Math.random() * 0.32;
+              p.y = maxY - 0.03;
+              p.r = 0.12 + Math.random() * 0.28;
+            } else if (p.y < yMin) {
+              p.y = yMin + 0.03;
+              p.r = 0.46 + Math.random() * 0.36;
             }
 
-            d.position.set(Math.cos(p.ang) * p.r, p.y, Math.sin(p.ang) * p.r);
+            p.y = Math.max(yMin, Math.min(maxY, p.y));
+            const rLim = Math.max(0.08, vesselInnerRadius(p.y, liqP.R, liqP.hb) - 0.05);
+            const rSafe = Math.min(p.r, rLim);
+
+            d.position.set(Math.cos(p.ang) * rSafe, p.y, Math.sin(p.ang) * rSafe);
             d.scale.setScalar(0.9 + Math.sin(now * 0.004 + i) * 0.2);
             d.updateMatrix();
             im.setMatrixAt(i, d.matrix);

@@ -34,13 +34,13 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
     };
 
     let volume_str = match props.current_reactor {
-        ReactorType::Cstr => "100.0 L",
-        ReactorType::Batch => "100.0 L (V_max)",
+        ReactorType::Cstr => "1000.0 L (1.0 m³)",
+        ReactorType::Batch => "1000.0 L (1.0 m³)",
         ReactorType::Pfr => "19 Tubos · 20 Cel.",
     };
 
     html! {
-        <aside class="w-[260px] h-full flex flex-col p-4 bg-[var(--panel)]/95 backdrop-blur-xl text-xs text-white select-none overflow-y-auto">
+        <aside class="w-full h-full flex flex-col p-3.5 sm:p-4 bg-[var(--panel)]/95 backdrop-blur-xl text-xs text-white select-none overflow-y-auto">
             <div class="flex items-center gap-2.5 mb-4 px-1 pb-3 border-b border-[var(--line)]">
                 <FiubaMedallion size={32} />
                 <div>
@@ -171,7 +171,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                     <button
                         onclick={{
                             let cb = on_apply_disturbance.clone();
-                            Callback::from(move |_| cb.emit(PerturbationKind::FeedFlowStep { delta_f: 0.3 }))
+                            Callback::from(move |_| cb.emit(PerturbationKind::FeedFlowStep { delta_f: 0.003 }))
                         }}
                         class="py-2 px-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:bg-[var(--chip-hover)] hover:border-white/40 text-center transition-all text-white font-bold cursor-pointer shadow-sm"
                         title="Aumentar caudal de alimentación un 30%"

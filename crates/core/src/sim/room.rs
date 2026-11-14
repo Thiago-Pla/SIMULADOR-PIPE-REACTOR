@@ -64,6 +64,10 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         dt: f64,
         tol: f64,
     ) -> Self {
+        let initial_cmd = valve.position_pct();
+        let mut pid = PidController::new(pid_config.with_reverse_action(true));
+        pid.set_output_bias(initial_cmd);
+
         let mut sim = Self {
             kind,
             model,
@@ -71,7 +75,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
             inputs,
             valve,
             sensor,
-            pid: PidController::new(pid_config),
+            pid,
             pid_sp,
             temp_of,
             dt,
@@ -80,7 +84,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
             checkpoint_every: (CHECKPOINT_INTERVAL_S / dt).round().max(1.0) as u64,
             epoch: 0,
             last_pv: temp_of(&initial_state),
-            last_cmd: 0.0,
+            last_cmd: initial_cmd,
             stiffness_warning: false,
             checkpoints: VecDeque::with_capacity(MAX_CHECKPOINTS),
             last_rewind_range: None,
@@ -292,6 +296,7 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
             ControlMode::Manual
         });
         self.last_pv = (self.temp_of)(&self.state);
+        self.pid.set_output_bias(self.valve.position_pct());
         self.last_cmd = self.pid.step(self.last_pv, self.pid_sp, self.dt);
         self.stiffness_warning = false;
         self.epoch += 1;
@@ -546,5 +551,63 @@ mod tests {
         // Debe haber restaurado el checkpoint más viejo disponible (alrededor de 51 s)
         assert!(restored > 5.0);
         assert!(restored <= 60.0);
+    }
+
+    #[test]
+    fn pid_auto_opens_cooling_valve_when_temp_exceeds_setpoint() {
+        // Caso 1: T_med > SP -> el PID de enfriamiento debe abrir más la válvula (> 50%)
+        let hot_initial = State::new(1000.0, 1000.0, 325.0, 300.0);
+        let mut sim_hot = RoomSimulator::new(
+            ReactorKind::Cstr,
+            CstrModel::with_reference_params(),
+            hot_initial,
+            ReactorParams::default_reference_inputs(),
+            Valve::new(5.0, 0.0, 0.01, 50.0),
+            Sensor::new(0.0, 0, 0.0, Pcg32::new(1, 1), hot_initial.t),
+            PidConfig::new(2.0, 50.0, 0.0),
+            310.0,
+            |s| s.t,
+            0.1,
+            1e-4,
+        );
+        let baseline_cmd = sim_hot.valve_cmd_pct();
+        assert_eq!(baseline_cmd, 50.0);
+        sim_hot.step();
+        assert!(
+            sim_hot.t_measured() > sim_hot.pid_setpoint(),
+            "Se esperaba T_med > SP"
+        );
+        assert!(
+            sim_hot.valve_cmd_pct() > baseline_cmd,
+            "Cuando T_med > SP, la válvula de enfriamiento debe abrirse más (got {}, baseline {})",
+            sim_hot.valve_cmd_pct(),
+            baseline_cmd
+        );
+
+        // Caso 2: T_med < SP -> el PID debe cerrar la válvula (< 50%)
+        let cold_initial = State::new(1000.0, 1000.0, 300.0, 295.0);
+        let mut sim_cold = RoomSimulator::new(
+            ReactorKind::Cstr,
+            CstrModel::with_reference_params(),
+            cold_initial,
+            ReactorParams::default_reference_inputs(),
+            Valve::new(5.0, 0.0, 0.01, 50.0),
+            Sensor::new(0.0, 0, 0.0, Pcg32::new(1, 1), cold_initial.t),
+            PidConfig::new(2.0, 50.0, 0.0),
+            310.0,
+            |s| s.t,
+            0.1,
+            1e-4,
+        );
+        sim_cold.step();
+        assert!(
+            sim_cold.t_measured() < sim_cold.pid_setpoint(),
+            "Se esperaba T_med < SP"
+        );
+        assert!(
+            sim_cold.valve_cmd_pct() < 50.0,
+            "Cuando T_med < SP, la válvula de enfriamiento debe cerrarse (got {})",
+            sim_cold.valve_cmd_pct()
+        );
     }
 }

@@ -56,6 +56,8 @@ pub struct PidConfig {
     pub derivative_mode: DerivativeMode,
     /// Período nominal de muestreo (segundos).
     pub dt_nominal: f64,
+    /// Si es `true`, invierte el signo de acción (`error = PV - SP`) para lazos de enfriamiento.
+    pub reverse_acting: bool,
 }
 
 impl Default for PidConfig {
@@ -70,6 +72,7 @@ impl Default for PidConfig {
             anti_windup: AntiWindupMode::Clamping,
             derivative_mode: DerivativeMode::OnMeasurement,
             dt_nominal: 1.0,
+            reverse_acting: false,
         }
     }
 }
@@ -144,6 +147,12 @@ impl PidConfig {
     /// Configura el modo de cálculo de la derivada.
     pub fn with_derivative_mode(mut self, mode: DerivativeMode) -> Self {
         self.derivative_mode = mode;
+        self
+    }
+
+    /// Configura la acción inversa (`PV - SP`) para controladores de enfriamiento.
+    pub fn with_reverse_action(mut self, reverse: bool) -> Self {
+        self.reverse_acting = reverse;
         self
     }
 }

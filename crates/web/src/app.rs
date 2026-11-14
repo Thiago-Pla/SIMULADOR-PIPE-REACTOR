@@ -9,6 +9,8 @@ use common::protocol::dto::{
 };
 use common::protocol::{FromJson, ToJson};
 use room::Sala;
+use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
 use yew::platform::spawn_local;
 use yew::prelude::*;
 
@@ -61,6 +63,14 @@ fn update_theme_attribute(theme: Theme) {
     {
         let _ = element.set_attribute("data-light", theme.as_str());
     }
+}
+
+/// Indica si el viewport actual corresponde a una pantalla compacta (`< 1024 px`).
+fn is_compact_width() -> bool {
+    web_sys::window()
+        .and_then(|w| w.inner_width().ok())
+        .and_then(|v| v.as_f64())
+        .is_some_and(|w| w < 1024.0)
 }
 
 /// Extrae el parámetro `?room=XXXX` de la URL actual si está presente.
@@ -184,13 +194,16 @@ pub fn app() -> Html {
     let mode = use_state(|| ModoVista::Galeria);
     let selected_reactor = use_state(|| ReactorType::Cstr);
     let carousel_braked = use_state(|| false);
-    let speed = use_state(|| SimSpeed::X1);
+    let speed = use_state(|| SimSpeed::Paused);
     let theme = use_state(|| Theme::Dusk);
     let focus_mode = use_state(|| false);
     let zoom_state = use_state(|| 1.0);
     let cutaway_state = use_state(|| false);
-    let show_left_panel = use_state(|| true);
-    let show_right_panel = use_state(|| true);
+    let initial_compact = is_compact_width();
+    let is_compact_viewport = use_state(|| initial_compact);
+    let show_left_panel = use_state(|| !initial_compact);
+    let show_right_panel = use_state(|| !initial_compact);
+    let last_compact_ref = use_mut_ref(|| initial_compact);
     let show_van_heerden = use_state(|| false);
     let show_activity_panel = use_state(|| false);
     let user = use_state(|| ("Operador 1".to_string(), Role::Student));
@@ -212,13 +225,15 @@ pub fn app() -> Html {
 
     // Motor de sala de simulación física en memoria (WASM local)
     let sala = use_mut_ref(|| {
-        Sala::new(
+        let mut s = Sala::new(
             "A1B2".to_string(),
             CreateRoomRequest {
                 reactor_type: ReactorType::Cstr,
                 seed: 42,
             },
-        )
+        );
+        s.speed = SimSpeed::Paused;
+        s
     });
 
     let initial_snap = sala.borrow().snapshot();
@@ -244,6 +259,44 @@ pub fn app() -> Html {
         });
     }
 
+    // Detectar cambios de ancho de ventana (>= 1024 px vs compacto) para alternar drawers automáticamente
+    {
+        let is_compact_viewport = is_compact_viewport.clone();
+        let show_left_panel = show_left_panel.clone();
+        let show_right_panel = show_right_panel.clone();
+        let last_compact_ref = last_compact_ref.clone();
+
+        use_effect_with((), move |_| {
+            let win_opt = web_sys::window();
+            let closure_opt = win_opt.as_ref().map(|win| {
+                let is_compact_viewport = is_compact_viewport.clone();
+                let show_left_panel = show_left_panel.clone();
+                let show_right_panel = show_right_panel.clone();
+                let last_compact_ref = last_compact_ref.clone();
+
+                let cb = Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+                    let now_compact = is_compact_width();
+                    let mut last = last_compact_ref.borrow_mut();
+                    if *last != now_compact {
+                        *last = now_compact;
+                        is_compact_viewport.set(now_compact);
+                        show_left_panel.set(!now_compact);
+                        show_right_panel.set(!now_compact);
+                    }
+                });
+                let _ = win.add_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
+                cb
+            });
+
+            move || {
+                if let (Some(win), Some(cb)) = (win_opt, closure_opt) {
+                    let _ = win
+                        .remove_event_listener_with_callback("resize", cb.as_ref().unchecked_ref());
+                }
+            }
+        });
+    }
+
     // Reinicializar sala cuando cambia el tipo de reactor seleccionado
     {
         let sala = sala.clone();
@@ -259,11 +312,12 @@ pub fn app() -> Html {
         let feed_flows = feed_flows.clone();
         let recent_events = recent_events.clone();
         let is_online = *is_online;
-        let speed = *speed;
+        let speed = speed.clone();
         let selected_reactor = *selected_reactor;
 
         use_effect_with(selected_reactor, move |&reactor_type| {
             if !is_online {
+                speed.set(SimSpeed::Paused);
                 let mut s = Sala::new(
                     "A1B2".to_string(),
                     CreateRoomRequest {
@@ -271,7 +325,7 @@ pub fn app() -> Html {
                         seed: 42,
                     },
                 );
-                s.speed = speed;
+                s.speed = SimSpeed::Paused;
                 let snap = s.snapshot();
                 let initial = snap.latest_sample.clone();
                 pid_auto.set(snap.pid_auto);
@@ -464,9 +518,13 @@ pub fn app() -> Html {
         let user = user.clone();
         let mode = mode.clone();
         let is_online = is_online.clone();
+        let speed = speed.clone();
+        let sala = sala.clone();
         Callback::from(move |(user_name, user_role): (String, Role)| {
             user.set((user_name, user_role));
             is_online.set(false);
+            speed.set(SimSpeed::Paused);
+            sala.borrow_mut().speed = SimSpeed::Paused;
             mode.set(ModoVista::Operando);
         })
     };
@@ -475,6 +533,7 @@ pub fn app() -> Html {
         let user = user.clone();
         let mode = mode.clone();
         let is_online = is_online.clone();
+        let speed = speed.clone();
         let room_id_state = room_id_state.clone();
         let selected_reactor = selected_reactor.clone();
         let sala = sala.clone();
@@ -501,7 +560,9 @@ pub fn app() -> Html {
             match req.mode {
                 LobbyEntryMode::Local => {
                     is_online.set(false);
+                    speed.set(SimSpeed::Paused);
                     let mut s = sala.borrow_mut();
+                    s.speed = SimSpeed::Paused;
                     let _ = s.join(JoinRoomRequest {
                         user_name,
                         role: user_role,
@@ -516,6 +577,7 @@ pub fn app() -> Html {
                     let entry_mode = req.mode.clone();
                     let reactor_kind = *selected_reactor;
                     let is_online = is_online.clone();
+                    let speed = speed.clone();
                     let room_id_state = room_id_state.clone();
                     let selected_reactor = selected_reactor.clone();
                     let mode = mode.clone();
@@ -536,6 +598,7 @@ pub fn app() -> Html {
                     let tracking_epoch_ref = tracking_epoch_ref.clone();
 
                     spawn_local(async move {
+                        let is_create_online = matches!(entry_mode, LobbyEntryMode::CreateOnline);
                         let target_room = match entry_mode {
                             LobbyEntryMode::CreateOnline => {
                                 create_room_on_server(DEFAULT_SERVER_URL, reactor_kind).await
@@ -545,7 +608,7 @@ pub fn app() -> Html {
                         };
 
                         if let Ok(r_id) = target_room
-                            && let Ok(snap) = join_room_on_server(
+                            && let Ok(mut snap) = join_room_on_server(
                                 DEFAULT_SERVER_URL,
                                 &r_id,
                                 &user_name,
@@ -553,6 +616,19 @@ pub fn app() -> Html {
                             )
                             .await
                         {
+                            if is_create_online {
+                                let _ = send_command_with_user(
+                                    DEFAULT_SERVER_URL,
+                                    &snap.room_id,
+                                    &user_name,
+                                    &CommandPayload::SetSimSpeed {
+                                        speed: SimSpeed::Paused,
+                                    },
+                                )
+                                .await;
+                                snap.speed = SimSpeed::Paused;
+                            }
+                            speed.set(snap.speed);
                             room_id_state.set(snap.room_id.clone());
                             selected_reactor.set(snap.reactor_type);
                             pid_auto.set(snap.pid_auto);
@@ -579,7 +655,9 @@ pub fn app() -> Html {
 
                         // Fallback transparente a simulación local si el servidor :3000 no está disponible
                         is_online.set(false);
+                        speed.set(SimSpeed::Paused);
                         let mut s = sala.borrow_mut();
+                        s.speed = SimSpeed::Paused;
                         let _ = s.join(JoinRoomRequest {
                             user_name,
                             role: user_role,
@@ -871,21 +949,48 @@ pub fn app() -> Html {
         let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
+        let speed = speed.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |op: BatchOpDto| {
+            let should_auto_play = op == BatchOpDto::StartReaction && *speed == SimSpeed::Paused;
             if is_online {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
+                let speed_state = speed.clone();
                 spawn_local(async move {
-                    let _ = send_batch_op_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, op).await;
+                    if send_batch_op_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, op)
+                        .await
+                        .is_ok()
+                        && should_auto_play
+                    {
+                        speed_state.set(SimSpeed::X1);
+                        let _ = send_command_with_user(
+                            DEFAULT_SERVER_URL,
+                            &r_id,
+                            &u_name,
+                            &CommandPayload::SetSimSpeed {
+                                speed: SimSpeed::X1,
+                            },
+                        )
+                        .await;
+                    }
                 });
             } else {
                 let mut s = sala.borrow_mut();
                 if s.apply_batch_op(Some(&user_name), BatchOpRequest { op, client_seq: 1 })
                     .is_ok()
                 {
+                    if should_auto_play {
+                        speed.set(SimSpeed::X1);
+                        let _ = s.apply_command(
+                            Some(&user_name),
+                            CommandPayload::SetSimSpeed {
+                                speed: SimSpeed::X1,
+                            },
+                        );
+                    }
                     let snap = s.snapshot();
                     recent_events.set(snap.recent_events.clone());
                     latest_sample.set(Some(snap.latest_sample.clone()));
@@ -977,15 +1082,27 @@ pub fn app() -> Html {
 
     let on_toggle_left_panel = {
         let show_left_panel = show_left_panel.clone();
+        let show_right_panel = show_right_panel.clone();
+        let compact = *is_compact_viewport;
         Callback::from(move |()| {
-            show_left_panel.set(!*show_left_panel);
+            let next = !*show_left_panel;
+            show_left_panel.set(next);
+            if compact && next {
+                show_right_panel.set(false);
+            }
         })
     };
 
     let on_toggle_right_panel = {
         let show_right_panel = show_right_panel.clone();
+        let show_left_panel = show_left_panel.clone();
+        let compact = *is_compact_viewport;
         Callback::from(move |()| {
-            show_right_panel.set(!*show_right_panel);
+            let next = !*show_right_panel;
+            show_right_panel.set(next);
+            if compact && next {
+                show_left_panel.set(false);
+            }
         })
     };
 
@@ -1032,6 +1149,13 @@ pub fn app() -> Html {
         })
     };
 
+    let on_toggle_activity_bar = {
+        let show_activity_panel = show_activity_panel.clone();
+        Callback::from(move |()| {
+            show_activity_panel.set(!*show_activity_panel);
+        })
+    };
+
     // Perfiles axiales PFR para el gráfico espacial
     let (pfr_axial_ca, pfr_axial_t) =
         latest_sample
@@ -1048,7 +1172,7 @@ pub fn app() -> Html {
         .map_or(2000.0, |sn| if sn.ca0 > 1e-6 { sn.ca0 } else { 2000.0 });
 
     html! {
-        <div class="relative w-screen h-screen overflow-hidden bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans-custom select-none">
+        <div class="relative app-viewport overflow-hidden bg-[var(--bg)] text-[var(--ink)] flex flex-col font-sans-custom select-none">
             {
                 match *mode {
                     ModoVista::Galeria => html! {
@@ -1099,6 +1223,9 @@ pub fn app() -> Html {
                                     on_toggle_left_panel={on_toggle_left_panel}
                                     show_right_panel={*show_right_panel}
                                     on_toggle_right_panel={on_toggle_right_panel}
+                                    is_online={*is_online}
+                                    activity_open={*show_activity_panel}
+                                    on_toggle_activity={on_toggle_activity_bar}
                                     has_alarm={has_alarm}
                                 >
                                     <crate::components::export_btn::ExportBtn
@@ -1106,11 +1233,28 @@ pub fn app() -> Html {
                                         reactor_name={Some(format!("{:?}", *selected_reactor).to_lowercase())}
                                     />
                                 </TimeBar>
-                                <div class="flex-1 flex overflow-hidden p-3 gap-3">
+                                <div class="flex-1 flex overflow-hidden p-1.5 sm:p-2.5 lg:p-3 gap-2 lg:gap-3 relative min-h-0">
+                                    {
+                                        if !*focus_mode && (*show_left_panel || *show_right_panel) {
+                                            let show_left_bg = show_left_panel.clone();
+                                            let show_right_bg = show_right_panel.clone();
+                                            html! {
+                                                <div
+                                                    onclick={Callback::from(move |_| {
+                                                        show_left_bg.set(false);
+                                                        show_right_bg.set(false);
+                                                    })}
+                                                    class="lg:hidden absolute inset-0 bg-black/55 backdrop-blur-[2px] z-30"
+                                                />
+                                            }
+                                        } else {
+                                            html! {}
+                                        }
+                                    }
                                     {
                                         if !*focus_mode && *show_left_panel {
                                             html! {
-                                                <div class="h-full flex-shrink-0 z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
+                                                <div class="absolute top-1.5 bottom-1.5 left-1.5 w-[260px] max-w-[85vw] lg:static lg:w-[235px] xl:w-[260px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
                                                     <ScenariosPanel
                                                         current_reactor={*selected_reactor}
                                                         on_select_reactor={on_select_reactor.clone()}
@@ -1126,7 +1270,7 @@ pub fn app() -> Html {
                                             html! {}
                                         }
                                     }
-                                    <div class="flex-1 flex flex-col overflow-hidden relative rounded-2xl border border-[var(--line)] shadow-2xl bg-[var(--bg)]/90 backdrop-blur-md">
+                                    <div class="flex-1 min-w-0 flex flex-col overflow-hidden relative rounded-xl sm:rounded-2xl border border-[var(--line)] shadow-2xl bg-[var(--bg)]/90 backdrop-blur-md">
                                         <div class="flex-1 relative min-h-0 bg-transparent">
                                             <ReactorStage3D
                                                 mode="operating"
@@ -1181,7 +1325,7 @@ pub fn app() -> Html {
                                     {
                                         if !*focus_mode && *show_right_panel {
                                             html! {
-                                                <div class="w-[330px] h-full flex-shrink-0 z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
+                                                <div class="absolute top-1.5 bottom-1.5 right-1.5 w-[310px] max-w-[90vw] lg:static lg:w-[295px] xl:w-[330px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 shadow-2xl rounded-2xl overflow-hidden border border-[var(--line)]">
                                                     <DetailCard
                                                         reactor_kind={*selected_reactor}
                                                         t_real={latest_sample.as_ref().map(|s| s.t_real)}
@@ -1270,7 +1414,7 @@ fn render_room_activity_overlay(
         );
 
     html! {
-        <div class="absolute bottom-3.5 right-3.5 z-20 flex flex-col items-end gap-1.5 text-xs">
+        <div class="absolute bottom-2 right-2 sm:bottom-3.5 sm:right-3.5 z-20 flex flex-col items-end gap-1.5 text-xs max-w-[calc(100vw-1rem)]">
             {
                 if is_expanded {
                     html! {
@@ -1285,21 +1429,23 @@ fn render_room_activity_overlay(
                 }
             }
 
-            <div class="flex items-center gap-2 px-3 py-1.5 rounded-full bg-[var(--panel)]/95 backdrop-blur-md border border-[var(--line)] shadow-lg">
+            <div class="flex items-center gap-1.5 sm:gap-2 px-2 sm:px-3 py-1 sm:py-1.5 rounded-full bg-[var(--panel)]/95 backdrop-blur-md border border-[var(--line)] shadow-lg">
                 <span class={if is_online {
-                    "w-2 h-2 rounded-full bg-emerald-400 animate-pulse"
+                    "w-2 h-2 rounded-full bg-emerald-400 animate-pulse flex-shrink-0"
                 } else {
-                    "w-2 h-2 rounded-full bg-sky-400"
+                    "w-2 h-2 rounded-full bg-sky-400 flex-shrink-0"
                 }} />
-                <span class="font-bold text-[11px] text-white tabular-nums" title={share_link}>
-                    { if is_online { format!("ONLINE · #{room_id}") } else { format!("LOCAL · #{room_id}") } }
+                <span class="font-bold text-[10px] sm:text-[11px] text-white tabular-nums truncate max-w-[75px] sm:max-w-none" title={share_link}>
+                    <span class="sm:hidden">{ format!("#{room_id}") }</span>
+                    <span class="hidden sm:inline">{ if is_online { format!("ONLINE · #{room_id}") } else { format!("LOCAL · #{room_id}") } }</span>
                 </span>
                 <button
                     type="button"
                     onclick={on_toggle}
-                    class="ml-1 px-2 py-0.5 rounded-md bg-[var(--chip)] text-[10.5px] text-white hover:bg-white/15 font-bold cursor-pointer border border-[var(--line)] tabular-nums"
+                    class="ml-0.5 sm:ml-1 px-1.5 sm:px-2 py-0.5 rounded-md bg-[var(--chip)] text-[10px] sm:text-[10.5px] text-white hover:bg-white/15 font-bold cursor-pointer border border-[var(--line)] tabular-nums whitespace-nowrap"
                 >
-                    { format!("Operadores: {} · Evts: {}", active_users.len(), recent_events.len()) }
+                    <span class="sm:hidden">{ format!("Op: {} · Ev: {}", active_users.len(), recent_events.len()) }</span>
+                    <span class="hidden sm:inline">{ format!("Operadores: {} · Evts: {}", active_users.len(), recent_events.len()) }</span>
                 </button>
             </div>
         </div>
