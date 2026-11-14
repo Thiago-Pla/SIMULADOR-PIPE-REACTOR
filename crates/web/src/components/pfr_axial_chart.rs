@@ -152,16 +152,16 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
     let is_scale_expanded = t_max_scale > DEFAULT_T_MAX + 5.0;
 
     html! {
-        <div class="opsmaster-card rounded-2xl p-3 mx-2 mb-2 select-none flex flex-col">
-            <div class="flex items-center justify-between text-xs mb-2 px-1">
-                <div class="flex items-center gap-2.5">
-                    <span class="font-extrabold text-[12px] text-white tracking-wide">
+        <div class="opsmaster-card rounded-xl sm:rounded-2xl p-2 sm:p-3 mx-1.5 sm:mx-2 mb-1.5 sm:mb-2 select-none flex flex-col">
+            <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1 sm:mb-2 px-0.5 sm:px-1">
+                <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
+                    <span class="font-extrabold text-[11px] sm:text-[12px] text-white tracking-wide truncate">
                         { format!("Perfil Axial PFR (20 Celdas) · Hot Spot en z = {:.2} L", z_hot_spot) }
                     </span>
                     {
                         if is_scale_expanded {
                             html! {
-                                <span class="text-[10px] px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold tabular-nums">
+                                <span class="text-[9.5px] sm:text-[10px] px-2 sm:px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold tabular-nums">
                                     { format!("Escala adaptada: {:.0} K", t_max_scale) }
                                 </span>
                             }
@@ -170,7 +170,7 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         }
                     }
                 </div>
-                <div class="flex gap-4 text-[11.5px] tabular-nums">
+                <div class="flex flex-wrap gap-2 sm:gap-4 text-[10.5px] sm:text-[11.5px] tabular-nums">
                     <span class="text-rose-400 font-extrabold flex items-center gap-1.5">
                         <span class="inline-block w-2 h-2 rounded-full bg-rose-500 animate-pulse" />
                         { format!("T(z) Pico: {:.1} K", max_t) }
@@ -185,7 +185,7 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                 <svg
                     viewBox={format!("0 0 {CHART_WIDTH} {CHART_HEIGHT}")}
                     preserveAspectRatio="none"
-                    class="w-full h-32 block overflow-visible"
+                    class="w-full h-20 sm:h-24 xl:h-28 block overflow-visible"
                 >
                     <defs>
                         <linearGradient id="pfr-temp-grad" x1="0" y1="0" x2="0" y2="1">

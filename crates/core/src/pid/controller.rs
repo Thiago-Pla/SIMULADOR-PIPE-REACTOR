@@ -132,6 +132,14 @@ impl PidController {
         self.manual_output
     }
 
+    /// Inicializa la salida base (bias) del controlador y su integrador en [out_min, out_max].
+    pub fn set_output_bias(&mut self, bias: f64) {
+        let clamped = bias.clamp(self.config.out_min, self.config.out_max);
+        self.manual_output = clamped;
+        self.integral_state = clamped;
+        self.last_output = clamped;
+    }
+
     /// Reinicia todos los estados internos.
     pub fn reset(&mut self) {
         self.integral_state = 0.0;
@@ -163,7 +171,12 @@ impl PidController {
 
     /// Ejecuta un paso de control discreto (PV, SP, dt) y retorna la salida u.
     pub fn step(&mut self, pv: f64, sp: f64, dt: f64) -> f64 {
-        let error = sp - pv;
+        let sign = if self.config.reverse_acting {
+            -1.0
+        } else {
+            1.0
+        };
+        let error = sign * (sp - pv);
         self.last_error = error;
 
         if !dt.is_finite() || dt <= 0.0 {
@@ -212,7 +225,7 @@ impl PidController {
 
                     if denom > 1e-12 {
                         (tau_f / denom) * self.derivative_state
-                            - (self.config.kp * self.config.td / denom) * delta_pv
+                            - sign * (self.config.kp * self.config.td / denom) * delta_pv
                     } else {
                         0.0
                     }

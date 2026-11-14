@@ -61,7 +61,7 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
     };
 
     html! {
-        <aside class="flex flex-col bg-[var(--panel)] border border-[var(--line)] rounded-xl shadow-lg overflow-hidden text-xs text-[var(--ink)] w-72 select-none">
+        <aside class="flex flex-col bg-[var(--panel)] border border-[var(--line)] rounded-xl shadow-lg overflow-hidden text-xs text-[var(--ink)] w-72 max-w-[calc(100vw-2rem)] select-none">
             <div
                 onclick={on_toggle}
                 class="flex items-center justify-between px-3 py-2 bg-[var(--chip)] cursor-pointer hover:bg-[var(--line)] transition-colors border-b border-[var(--line)]"

@@ -270,15 +270,15 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
 
     html! {
         <>
-            <header class="h-14 px-4 bg-[var(--panel)]/95 backdrop-blur-xl border-b border-[var(--line)] flex items-center justify-between gap-3 text-xs select-none shadow-sm z-30">
-                <div class="flex items-center gap-2.5">
-                    <div class="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-[var(--chip)] border border-[var(--line)]">
-                        <div class="w-6 h-6 rounded-lg bg-white text-[#0d0f14] flex items-center justify-center shadow-sm">
-                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+            <header class="min-h-12 xl:h-14 py-1.5 xl:py-0 px-2 sm:px-3.5 bg-[var(--panel)]/95 backdrop-blur-xl border-b border-[var(--line)] flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs select-none shadow-sm z-30 flex-shrink-0">
+                <div class="order-1 flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+                    <div class="hidden sm:flex items-center gap-2 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-xl bg-[var(--chip)] border border-[var(--line)]">
+                        <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-white text-[#0d0f14] flex items-center justify-center shadow-sm">
+                            <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="currentColor">
                                 <path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z" />
                             </svg>
                         </div>
-                        <span class="font-bold tracking-wider text-[11.5px] text-white uppercase hidden sm:inline">
+                        <span class="font-bold tracking-wider text-[11.5px] text-white uppercase hidden xl:inline">
                             { "OPSMASTER · REACTOR" }
                         </span>
                     </div>
@@ -286,9 +286,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     <button
                         onclick={let cb = props.on_toggle_left_panel.clone(); move |_| cb.emit(())}
                         class={if props.show_left_panel {
-                            "p-2 rounded-xl border transition-all bg-white text-[#0d0f14] border-white shadow-sm cursor-pointer"
+                            "flex items-center gap-1 p-1.5 sm:p-2 rounded-xl border transition-all bg-white text-[#0d0f14] border-white shadow-sm cursor-pointer"
                         } else {
-                            "p-2 rounded-xl border transition-all bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40 cursor-pointer"
+                            "flex items-center gap-1 p-1.5 sm:p-2 rounded-xl border transition-all bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40 cursor-pointer"
                         }}
                         title={if props.show_left_panel { "Ocultar Panel Izquierdo" } else { "Mostrar Panel Izquierdo" }}
                     >
@@ -296,11 +296,12 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                             <rect x="3" y="3" width="18" height="18" rx="2" />
                             <path d="M9 3v18" />
                         </svg>
+                        <span class="text-[10.5px] font-bold sm:hidden">{ "Menú" }</span>
                     </button>
 
                     <button
                         onclick={let cb = props.on_go_to_lobby.clone(); move |_| cb.emit(())}
-                        class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--chip)] border border-[var(--line)] hover:border-white/40 text-white transition-all font-semibold text-[11.5px] cursor-pointer"
+                        class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl bg-[var(--chip)] border border-[var(--line)] hover:border-white/40 text-white transition-all font-semibold text-[11px] sm:text-[11.5px] cursor-pointer"
                         title="Salir al Menú Principal / Galería 3D"
                     >
                         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
@@ -310,9 +311,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     </button>
                 </div>
 
-                <div class="flex items-center gap-2.5">
+                <div class="order-3 xl:order-2 w-full xl:w-auto flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2">
                     <div class={classes!(
-                        "px-4", "py-1.5", "rounded-xl", "font-bold", "text-xs", "tracking-wide", "flex", "items-center", "gap-2", "shadow-md",
+                        "px-2.5", "sm:px-3.5", "py-1", "sm:py-1.5", "rounded-xl", "font-bold", "text-[11px]", "sm:text-xs", "tracking-wide", "flex", "items-center", "gap-1.5", "sm:gap-2", "shadow-md", "whitespace-nowrap",
                         if props.has_alarm {
                             "bg-red-600 text-white border border-red-400"
                         } else {
@@ -320,19 +321,20 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }
                     )}>
                         <span
-                            class="w-2.5 h-2.5 rounded-full"
+                            class="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full flex-shrink-0"
                             style={format!("background-color: {}", if props.has_alarm { "#ffffff" } else { reactor_color })}
                         />
-                        <span>{ format!("REACTOR {}", reactor_label) }</span>
+                        <span class="sm:hidden">{ reactor_label }</span>
+                        <span class="hidden sm:inline">{ format!("REACTOR {}", reactor_label) }</span>
                     </div>
 
-                    <div class="flex items-center gap-1 bg-[var(--bg)]/90 p-1 rounded-xl border border-[var(--line)]">
+                    <div class="flex items-center gap-0.5 sm:gap-1 bg-[var(--bg)]/90 p-0.5 sm:p-1 rounded-xl border border-[var(--line)]">
                         <button
                             onclick={on_toggle_play_pause}
                             class={if is_paused {
-                                "px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-emerald-500 hover:bg-emerald-400 text-white shadow-sm flex items-center gap-1.5 cursor-pointer"
+                                "px-2 sm:px-3 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-bold transition-all bg-emerald-500 hover:bg-emerald-400 text-white shadow-sm flex items-center gap-1 cursor-pointer"
                             } else {
-                                "px-3 py-1 rounded-lg text-[11px] font-bold transition-all bg-red-600 hover:bg-red-500 text-white shadow-sm flex items-center gap-1.5 cursor-pointer"
+                                "px-2 sm:px-3 py-1 rounded-lg text-[10.5px] sm:text-[11px] font-bold transition-all bg-red-600 hover:bg-red-500 text-white shadow-sm flex items-center gap-1 cursor-pointer"
                             }}
                             title={if is_paused { "Reanudar simulación (Play)" } else { "Pausar simulación" }}
                         >
@@ -340,7 +342,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 if is_paused {
                                     html! {
                                         <>
-                                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                            <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="currentColor">
                                                 <polygon points="6 4 20 12 6 20 6 4" />
                                             </svg>
                                             <span>{ "Play" }</span>
@@ -349,7 +351,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 } else {
                                     html! {
                                         <>
-                                            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                            <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="currentColor">
                                                 <rect x="6" y="4" width="4" height="16" rx="1" />
                                                 <rect x="14" y="4" width="4" height="16" rx="1" />
                                             </svg>
@@ -369,9 +371,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                         key={text}
                                         onclick={move |_| cb.emit(spd)}
                                         class={if is_active {
-                                            "px-2.5 py-1 rounded-lg text-[11.5px] font-bold transition-all bg-sky-500 text-white shadow-sm cursor-pointer"
+                                            "px-1.5 sm:px-2.5 py-1 rounded-lg text-[10.5px] sm:text-[11.5px] font-bold transition-all bg-sky-500 text-white shadow-sm cursor-pointer"
                                         } else {
-                                            "px-2.5 py-1 rounded-lg text-[11.5px] font-semibold transition-all text-white/85 hover:text-white hover:bg-[var(--chip)] cursor-pointer"
+                                            "px-1.5 sm:px-2.5 py-1 rounded-lg text-[10.5px] sm:text-[11.5px] font-semibold transition-all text-white/85 hover:text-white hover:bg-[var(--chip)] cursor-pointer"
                                         }}
                                     >
                                         { text }
@@ -381,8 +383,8 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }
                     </div>
 
-                    <div class="hidden lg:flex items-center gap-2.5 bg-[var(--bg)]/90 px-3 py-1.5 rounded-xl border border-[var(--line)] w-56">
-                        <span class="text-xs text-white font-bold whitespace-nowrap tabular-nums">
+                    <div class="flex items-center gap-2 bg-[var(--bg)]/90 px-2.5 py-1 sm:py-1.5 rounded-xl border border-[var(--line)] flex-1 min-w-[140px] sm:flex-initial sm:w-44 xl:w-52">
+                        <span class="text-[11px] sm:text-xs text-white font-bold whitespace-nowrap tabular-nums">
                             { format!("t: {:.1} s", props.sim_time) }
                         </span>
                         <input
@@ -407,12 +409,12 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     </div>
                 </div>
 
-                <div class="flex items-center gap-2">
+                <div class="order-2 xl:order-3 flex items-center gap-1 sm:gap-1.5 flex-shrink-0">
                     // Indicador accesible ONLINE / LOCAL
                     <div
                         class={classes!(
-                            "flex", "items-center", "gap-1.5", "px-2.5", "py-1.5", "rounded-xl", "border",
-                            "text-[11px]", "font-bold", "tracking-wider", "transition-colors",
+                            "flex", "items-center", "gap-1", "sm:gap-1.5", "px-2", "sm:px-2.5", "py-1", "sm:py-1.5", "rounded-xl", "border",
+                            "text-[10px]", "sm:text-[11px]", "font-bold", "tracking-wider", "transition-colors",
                             transport_class
                         )}
                         title={if is_online {
@@ -422,17 +424,18 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }}
                     >
                         <span
-                            class="w-2 h-2 rounded-full"
+                            class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full flex-shrink-0"
                             style={format!("background-color: {transport_dot}")}
                         />
-                        <span>{ transport_label }</span>
+                        <span class="hidden sm:inline">{ transport_label }</span>
                     </div>
 
                     // Badge de Sala
-                    <div class="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[var(--chip)] border border-[var(--line)] text-white text-xs">
-                        <span class="w-2 h-2 rounded-full bg-emerald-400" />
-                        <span class="font-bold">
-                            { if props.room_id.is_empty() { "SALA LOCAL".to_string() } else { format!("SALA #{}", props.room_id) } }
+                    <div class="flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 sm:py-1.5 rounded-xl bg-[var(--chip)] border border-[var(--line)] text-white text-[10.5px] sm:text-xs">
+                        <span class="w-1.5 h-1.5 sm:w-2 sm:h-2 rounded-full bg-emerald-400 hidden sm:inline-block" />
+                        <span class="font-bold whitespace-nowrap">
+                            <span class="sm:hidden">{ if props.room_id.is_empty() { "LOCAL".to_string() } else { format!("#{}", props.room_id) } }</span>
+                            <span class="hidden sm:inline">{ if props.room_id.is_empty() { "SALA LOCAL".to_string() } else { format!("SALA #{}", props.room_id) } }</span>
                         </span>
                     </div>
 
@@ -443,9 +446,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 <button
                                     onclick={on_copy_link}
                                     class={if *copied {
-                                        "flex items-center gap-1.5 px-3 py-1.5 rounded-xl border transition-all bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold text-xs shadow-xs cursor-pointer"
+                                        "flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border transition-all bg-emerald-500/20 text-emerald-300 border-emerald-500/40 font-semibold text-xs shadow-xs cursor-pointer"
                                     } else {
-                                        "flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:border-white/40 text-white transition-all font-semibold text-xs shadow-xs cursor-pointer"
+                                        "flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:border-white/40 text-white transition-all font-semibold text-xs shadow-xs cursor-pointer"
                                     }}
                                     title="Copiar enlace de invitación a la sala"
                                 >
@@ -456,7 +459,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                                     <svg class="w-3.5 h-3.5 text-emerald-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
                                                         <polyline points="20 6 9 17 4 12" />
                                                     </svg>
-                                                    <span>{ "✓ Link Copiado" }</span>
+                                                    <span class="hidden md:inline">{ "✓ Link Copiado" }</span>
                                                 </>
                                             }
                                         } else {
@@ -466,7 +469,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                                         <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" />
                                                         <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" />
                                                     </svg>
-                                                    <span class="hidden sm:inline">{ "Copiar Link" }</span>
+                                                    <span class="hidden lg:inline">{ "Copiar Link" }</span>
                                                 </>
                                             }
                                         }
@@ -485,9 +488,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 <button
                                     onclick={let cb = props.on_toggle_activity.clone(); move |_| cb.emit(())}
                                     class={if props.activity_open {
-                                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all bg-sky-500 text-white border-sky-400 shadow-sm cursor-pointer"
+                                        "flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border transition-all bg-sky-500 text-white border-sky-400 shadow-sm cursor-pointer"
                                     } else {
-                                        "flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border transition-all bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40 cursor-pointer"
+                                        "flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-xl border transition-all bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40 cursor-pointer"
                                     }}
                                     title={if props.activity_open { "Ocultar panel de actividad" } else { "Mostrar actividad y usuarios de la sala" }}
                                 >
@@ -497,7 +500,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                         <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
                                         <path d="M16 3.13a4 4 0 0 1 0 7.75" />
                                     </svg>
-                                    <span class="hidden md:inline font-semibold">{ "Actividad" }</span>
+                                    <span class="hidden lg:inline font-semibold">{ "Actividad" }</span>
                                 </button>
                             }
                         } else {
@@ -510,7 +513,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                             html! {
                                 <button
                                     onclick={let cb = props.on_export_csv.clone(); move |_| cb.emit(())}
-                                    class="px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:border-white/40 text-white flex items-center gap-1.5 transition-all text-xs font-semibold shadow-xs cursor-pointer"
+                                    class="px-2 sm:px-3 py-1.5 rounded-xl border border-[var(--line)] bg-[var(--chip)] hover:border-white/40 text-white flex items-center gap-1.5 transition-all text-xs font-semibold shadow-xs cursor-pointer"
                                     title="Descargar registro de telemetría en CSV"
                                 >
                                     <svg class="w-3.5 h-3.5 text-sky-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -518,7 +521,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                         <polyline points="7 10 12 15 17 10" />
                                         <line x1="12" y1="15" x2="12" y2="3" />
                                     </svg>
-                                    <span class="hidden sm:inline">{ "Exportar CSV" }</span>
+                                    <span class="hidden lg:inline">{ "Exportar CSV" }</span>
                                 </button>
                             }
                         } else {
@@ -529,9 +532,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     <button
                         onclick={let cb = props.on_toggle_focus.clone(); move |_| cb.emit(())}
                         class={if props.focus_mode {
-                            "p-2 rounded-xl border transition-all bg-sky-500 text-white border-sky-400 shadow-sm cursor-pointer"
+                            "p-1.5 sm:p-2 rounded-xl border transition-all bg-sky-500 text-white border-sky-400 shadow-sm cursor-pointer"
                         } else {
-                            "p-2 rounded-xl border transition-all border-[var(--line)] bg-[var(--chip)] text-white hover:border-white/40 cursor-pointer"
+                            "p-1.5 sm:p-2 rounded-xl border transition-all border-[var(--line)] bg-[var(--chip)] text-white hover:border-white/40 cursor-pointer"
                         }}
                         title="Modo Focus (pantalla 3D completa)"
                     >
@@ -543,12 +546,13 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     <button
                         onclick={let cb = props.on_toggle_right_panel.clone(); move |_| cb.emit(())}
                         class={if props.show_right_panel {
-                            "p-2 rounded-xl border transition-all bg-white text-[#0d0f14] border-white shadow-sm cursor-pointer"
+                            "flex items-center gap-1 p-1.5 sm:p-2 rounded-xl border transition-all bg-white text-[#0d0f14] border-white shadow-sm cursor-pointer"
                         } else {
-                            "p-2 rounded-xl border transition-all bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40 cursor-pointer"
+                            "flex items-center gap-1 p-1.5 sm:p-2 rounded-xl border transition-all bg-[var(--chip)] text-white border-[var(--line)] hover:border-white/40 cursor-pointer"
                         }}
                         title={if props.show_right_panel { "Ocultar Panel Derecho" } else { "Mostrar Panel Derecho" }}
                     >
+                        <span class="text-[10.5px] font-bold sm:hidden">{ "PID" }</span>
                         <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
                             <rect x="3" y="3" width="18" height="18" rx="2" />
                             <path d="M15 3v18" />
