@@ -132,18 +132,18 @@ fn operating_mode_label(
     match reactor {
         ReactorType::Cstr => {
             if pid_auto {
-                "CSTR · AUTO PID"
+                "CSTR · PID AUTOMÁTICO"
             } else {
                 "CSTR · MANUAL"
             }
         }
         ReactorType::Batch => match phase {
-            Some(BatchPhaseDto::Charging) => "BATCH · CHARGING",
-            Some(BatchPhaseDto::Reacting) => "BATCH · REACTING",
-            Some(BatchPhaseDto::Draining) => "BATCH · DRAINING",
-            Some(BatchPhaseDto::Idle) | None => "BATCH · IDLE",
+            Some(BatchPhaseDto::Charging) => "BATCH · CARGANDO",
+            Some(BatchPhaseDto::Reacting) => "BATCH · REACCIONANDO",
+            Some(BatchPhaseDto::Draining) => "BATCH · DESCARGANDO",
+            Some(BatchPhaseDto::Idle) | None => "BATCH · EN REPOSO",
         },
-        ReactorType::Pfr => "PFR · AXIAL FLOW",
+        ReactorType::Pfr => "PFR · FLUJO AXIAL",
     }
 }
 
@@ -189,7 +189,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-[var(--coral)]",
                     ),
                     (
-                        "Consigna (Setpoint)",
+                        "Temperatura de Consigna (SP)",
                         format!("{:.1} K", frame.t_sp_k),
                         "text-[var(--ink)]",
                     ),
@@ -225,12 +225,12 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-[var(--coral)]",
                     ),
                     (
-                        "Desfase Dinámico (Lag)",
+                        "Retardo Dinámico",
                         format!("{:+.2} K", frame.t_real_k - frame.t_meas_k),
                         "text-[var(--ink)]",
                     ),
                     (
-                        "Aguja Setpoint (Anillo)",
+                        "Aguja de Consigna (Anillo)",
                         format!("{:.1} K", frame.t_sp_k),
                         "text-[var(--teal)]",
                     ),
@@ -311,7 +311,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                 ],
             ),
             "hotspot" => (
-                "Anillo de Punto Caliente Axial (Hot-Spot)",
+                "Anillo de Punto Caliente Axial",
                 "Zona de máxima generación exotérmica en el haz multitubular PFR",
                 "∂T/∂t = -v·∂T/∂z + (-ΔH·r)/(ρ·Cp) - U·a·(T - T_j)/(ρ·Cp)",
                 vec![
@@ -327,7 +327,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
                         "text-[var(--coral)]",
                     ),
                     (
-                        "Temp. Máxima (Hot-Spot)",
+                        "Temp. Máxima (Punto Caliente)",
                         format!(
                             "{:.1} K ({:.1} °C)",
                             frame.hot_spot_temp_k,
@@ -864,7 +864,7 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                                             "hot"
                                         }
                                     )} />
-                                    <span class="jf-tiny font-semibold">{ "HOT-SPOT AXIAL" }</span>
+                                    <span class="jf-tiny font-semibold">{ "PUNTO CALIENTE AXIAL" }</span>
                                     <span class="font-mono font-bold tabular-nums text-[var(--ink)]">
                                         { format!("Celda #{} ({:.1} K)", idx + 1, frame.hot_spot_temp_k) }
                                     </span>
@@ -885,7 +885,7 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                                             if frame.stiffness {
                                                 "ALERTA · RIGIDEZ NUMÉRICA"
                                             } else {
-                                                "ALERTA · EXTREME HEAT / RUNAWAY"
+                                                "ALERTA · CALOR EXTREMO / EMBALAMIENTO"
                                             }
                                         }
                                     </span>
@@ -901,12 +901,12 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                             let mode_title = operating_mode_label(props.selected_reactor, props.pid_auto, frame.phase);
                             html! {
                                 <div class="absolute bottom-14 sm:bottom-16 left-2 sm:left-4 z-10 pointer-events-none max-w-[calc(100%-1rem)]">
-                                    <div class="jf-tiny">{ "OPERATING MODE" }</div>
+                                    <div class="jf-tiny">{ "MODO DE OPERACIÓN" }</div>
                                     <div class="font-display font-bold text-base sm:text-xl leading-tight tracking-tight text-[var(--coral)]">
                                         { mode_title }
                                     </div>
                                     <div class="jf-tiny mt-0.5 text-[var(--mid)]">
-                                        { format!("X_A {:.1}% · T {:.1} K · V_CMD {:.0}%", frame.conversion * 100.0, frame.t_real_k, frame.valve_pct) }
+                                        { format!("X_A {:.1}% · T {:.1} K · VÁLV {:.0}%", frame.conversion * 100.0, frame.t_real_k, frame.valve_pct) }
                                     </div>
                                     <div class="hidden md:block text-[9.5px] font-mono text-[var(--mid)]/85 mt-1 truncate">
                                         { "Clic en el modelo 3D o tarjetas superiores para inspeccionar su telemetría." }

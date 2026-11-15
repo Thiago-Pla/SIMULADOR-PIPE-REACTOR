@@ -159,7 +159,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
             // 04: THERMAL LOAD & KPIS
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
-                    <span>{ "THERMAL LOAD & KPIS" }</span>
+                    <span>{ "CARGA TÉRMICA Y KPIS" }</span>
                     <small>{ "04" }</small>
                 </div>
 
@@ -330,9 +330,9 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </div>
 
                     <div class="jf-tiny !text-[8.5px] flex justify-between">
-                        <span>{ "COLD 280K" }</span>
+                        <span>{ "FRÍO 280K" }</span>
                         <span>{ "NOMINAL" }</span>
-                        <span class="text-[var(--coral)]">{ "RUNAWAY 370K" }</span>
+                        <span class="text-[var(--coral)]">{ "EMBALAMIENTO 370K" }</span>
                     </div>
                 </div>
             </section>

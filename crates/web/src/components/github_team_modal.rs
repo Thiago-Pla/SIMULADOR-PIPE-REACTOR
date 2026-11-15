@@ -6,7 +6,7 @@ use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 
-const STORAGE_KEY: &str = "pipesplash_team_members";
+const STORAGE_KEY: &str = "pipesplash_team_members_v2";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TeamMember {
@@ -22,13 +22,25 @@ fn default_members() -> Vec<TeamMember> {
             id: "thiago".to_string(),
             name: "Thiago Pla".to_string(),
             github: "https://github.com/Thiago-Pla".to_string(),
-            role: "Simulación, Visor 3D & Arquitectura Full-Stack".to_string(),
+            role: "Arquitectura, Visor 3D, Servidor & Módulo D".to_string(),
         },
         TeamMember {
-            id: "fiuba-9508".to_string(),
-            name: "Taller de Programación (95.08)".to_string(),
-            github: "https://github.com/Thiago-Pla/SIMULADOR-PIPE-REACTOR".to_string(),
-            role: "Facultad de Ingeniería · Universidad de Buenos Aires".to_string(),
+            id: "nehuen".to_string(),
+            name: "Nehuen Kendziura".to_string(),
+            github: "https://github.com/Nehuenkend".to_string(),
+            role: "Integrador Numérico, Batch/PFR & Módulo B".to_string(),
+        },
+        TeamMember {
+            id: "tomas".to_string(),
+            name: "Tomás Díaz Landaburu".to_string(),
+            github: "https://github.com/TomasDiazLandaburu-FIUBA".to_string(),
+            role: "Modelado Fisicoquímico, Telemetría & Módulo A".to_string(),
+        },
+        TeamMember {
+            id: "marco".to_string(),
+            name: "Marco Bollini".to_string(),
+            github: "https://github.com/Marco-Bollini".to_string(),
+            role: "Control PID, Salas Colaborativas & Módulo C".to_string(),
         },
     ]
 }
@@ -224,7 +236,7 @@ pub fn github_team_modal() -> Html {
                             <div class="flex items-center justify-between pb-2.5 border-b border-[var(--line)]">
                                 <div>
                                     <div class="jf-ct">
-                                        <span>{ "TEAM ROSTER" }</span>
+                                        <span>{ "EQUIPO DEL PROYECTO" }</span>
                                     </div>
                                     <h4 class="font-display text-sm font-bold text-[var(--ink)] tracking-tight mt-1">
                                         { "Integrantes del Proyecto" }
@@ -261,14 +273,14 @@ pub fn github_team_modal() -> Html {
                                 <span class="text-xs text-[var(--teal)] group-hover:text-[var(--coral)] font-bold">{ "↗" }</span>
                             </a>
 
-                            <div class="flex flex-col gap-2 max-h-60 overflow-y-auto pr-1">
+                            <div class="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
                                 {
                                     for members.iter().map(|m| {
                                         let handle = m.github
                                             .trim_start_matches("https://github.com/")
                                             .trim_end_matches('/');
                                         let member_id = m.id.clone();
-                                        let can_remove = members.len() > 2;
+                                        let can_remove = members.len() > 4;
                                         let on_remove = {
                                             let members = members.clone();
                                             Callback::from(move |e: MouseEvent| {

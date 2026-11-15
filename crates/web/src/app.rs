@@ -1489,7 +1489,7 @@ fn render_room_activity_overlay(
                 }} />
                 <span class="font-semibold text-[10px] sm:text-[10.5px] tracking-wider uppercase text-[var(--ink)] tabular-nums truncate max-w-[85px] sm:max-w-none" title={share_link}>
                     <span class="sm:hidden">{ format!("#{room_id}") }</span>
-                    <span class="hidden sm:inline">{ if is_online { format!("ONLINE · #{room_id}") } else { format!("LOCAL · #{room_id}") } }</span>
+                    <span class="hidden sm:inline">{ if is_online { format!("EN LÍNEA · #{room_id}") } else { format!("LOCAL · #{room_id}") } }</span>
                 </span>
                 <button
                     type="button"
@@ -1497,7 +1497,7 @@ fn render_room_activity_overlay(
                     class="jf-btn !py-0.5 !px-2 !text-[10px] tabular-nums whitespace-nowrap"
                 >
                     <span class="sm:hidden">{ format!("Op: {} · Ev: {}", active_users.len(), recent_events.len()) }</span>
-                    <span class="hidden sm:inline">{ format!("Operadores: {} · Evts: {}", active_users.len(), recent_events.len()) }</span>
+                    <span class="hidden sm:inline">{ format!("Operadores: {} · Eventos: {}", active_users.len(), recent_events.len()) }</span>
                 </button>
             </div>
         </div>

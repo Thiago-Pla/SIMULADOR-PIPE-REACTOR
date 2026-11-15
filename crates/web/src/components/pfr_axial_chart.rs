@@ -154,13 +154,13 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
     html! {
         <div class="jf-card p-2 sm:p-3 mx-1.5 sm:mx-2 mb-1.5 sm:mb-2 select-none flex flex-col">
             <div class="jf-ct !mb-1.5">
-                <span>{ "PFR AXIAL PROFILE (20 CELLS)" }</span>
+                <span>{ "PERFIL AXIAL PFR (20 CELDAS)" }</span>
                 <small>{ "AXIAL" }</small>
             </div>
             <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1 sm:mb-2 px-0.5 sm:px-1">
                 <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
                     <span class="font-mono font-semibold text-[11px] sm:text-[11.5px] text-[var(--ink)] tracking-wide truncate">
-                        { format!("Hot Spot en z = {:.2} L", z_hot_spot) }
+                        { format!("Punto Caliente en z = {:.2} L", z_hot_spot) }
                     </span>
                     {
                         if is_scale_expanded {
@@ -343,7 +343,7 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                         font-size="12"
                         font-weight="700"
                     >
-                        { format!("HOT SPOT ({:.1} K)", max_t) }
+                        { format!("PUNTO CALIENTE ({:.1} K)", max_t) }
                     </text>
                 </svg>
             </div>

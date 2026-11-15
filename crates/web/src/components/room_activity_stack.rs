@@ -66,8 +66,8 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                 <div class="flex items-center gap-2 min-w-0">
                     <span class="jf-dot !mr-0 flex-shrink-0"></span>
                     <div class="jf-ct gap-2">
-                        <span>{ "COLLAB ROOM" }</span>
-                        <small>{ format!("{} ON", props.users.len()) }</small>
+                        <span>{ "SALA COLABORATIVA" }</span>
+                        <small>{ format!("{} EN LÍNEA", props.users.len()) }</small>
                     </div>
                 </div>
                 <button
@@ -88,7 +88,7 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                     // 1. Integrantes Online
                     <div>
                         <div class="jf-tiny mb-1.5 flex items-center justify-between">
-                            <span>{ "INTEGRANTES ONLINE" }</span>
+                            <span>{ "INTEGRANTES EN LÍNEA" }</span>
                             <span>{ format!("{} ACTIVOS", props.users.len()) }</span>
                         </div>
                         if props.users.is_empty() {
@@ -122,8 +122,8 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                     </div>
                     <div>
                         <div class="jf-tiny mb-1.5 flex items-center justify-between">
-                            <span>{ "OPERATION LOG" }</span>
-                            <span class="text-[9px] text-[var(--teal)] font-semibold">{ format!("{} EVTS", props.events.len()) }</span>
+                            <span>{ "REGISTRO DE OPERACIONES" }</span>
+                            <span class="text-[9px] text-[var(--teal)] font-semibold">{ format!("{} EVENTOS", props.events.len()) }</span>
                         </div>
                         if props.events.is_empty() {
                             <div class="text-[11px] text-[var(--mid)] italic py-2 px-2 rounded-lg text-center bg-[#091018]/80 border border-[var(--line)]">

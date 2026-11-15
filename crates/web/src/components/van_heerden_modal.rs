@@ -334,8 +334,8 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                 class="jf-card !bg-[#0c141d]/95 border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-3 sm:p-6 text-xs text-[var(--ink)] max-h-[92dvh] overflow-y-auto"
             >
                 <div class="jf-ct !mb-2">
-                    <span>{ "VAN HEERDEN STABILITY DIAGRAM" }</span>
-                    <small>{ "THERMAL ANALYSIS" }</small>
+                    <span>{ "DIAGRAMA DE ESTABILIDAD DE VAN HEERDEN" }</span>
+                    <small>{ "ANÁLISIS TÉRMICO" }</small>
                 </div>
                 <div class="flex items-start justify-between gap-3 mb-3 border-b border-[var(--line)] pb-2.5">
                     <div>

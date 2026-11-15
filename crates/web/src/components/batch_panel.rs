@@ -55,7 +55,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
     html! {
         <section class="jf-card p-3 flex flex-col gap-2.5">
             <div class="jf-ct">
-                <span>{ "BATCH SEQUENCER" }</span>
+                <span>{ "SECUENCIADOR POR LOTES" }</span>
                 <small>{ "07" }</small>
             </div>
 
@@ -66,7 +66,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                         <div class={classes!("jf-sub", if active { Some("active") } else { None })}>
                             <span>{ label }</span>
                             <span class={if active { "jf-tag hot" } else { "jf-tag idle" }}>
-                                { if active { "ACTIVE" } else { "STANDBY" } }
+                                { if active { "ACTIVO" } else { "EN ESPERA" } }
                             </span>
                         </div>
                     })

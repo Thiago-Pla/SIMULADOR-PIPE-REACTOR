@@ -78,7 +78,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
             // 01: UNIT SPECS
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
-                    <span>{ "UNIT SPECS" }</span>
+                    <span>{ "ESPECIFICACIONES" }</span>
                     <small>{ "01" }</small>
                 </div>
                 <div class="flex flex-col text-[11px]">
@@ -104,7 +104,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
             // 02: SCENARIOS
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
-                    <span>{ "SCENARIOS" }</span>
+                    <span>{ "ESCENARIOS" }</span>
                     <small>{ "02" }</small>
                 </div>
                 <div class="flex flex-col gap-1.5">
@@ -140,7 +140,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                         class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
                         title="Rechazo de perturbación en caudal y temperatura de alimentación"
                     >
-                        <span class="font-semibold text-[var(--ink)]">{ "Regulatorio (Feed)" }</span>
+                        <span class="font-semibold text-[var(--ink)]">{ "Regulatorio (Carga)" }</span>
                         <span class="jf-tag hot">{ "350 K" }</span>
                     </button>
                 </div>
@@ -171,7 +171,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
             // 03: PERTURBATIONS
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
-                    <span>{ "PERTURBATIONS" }</span>
+                    <span>{ "PERTURBACIONES" }</span>
                     <small>{ "03" }</small>
                 </div>
                 <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">

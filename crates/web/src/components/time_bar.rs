@@ -285,7 +285,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         class="jf-btn on flex items-center gap-1 sm:gap-1.5 !px-2 sm:!px-3 !py-1 sm:!py-1.5 !text-[10px] sm:!text-[11px]"
                         title="Salir al Menú Principal / Galería 3D"
                     >
-                        <span>{ "← LOBBY" }</span>
+                        <span>{ "← INICIO" }</span>
                     </button>
 
                     <button
@@ -307,7 +307,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         <span class={if props.has_alarm { "jf-dot hot" } else { "jf-dot" }} />
                         <span class="text-[10.5px] font-semibold tracking-[0.12em] uppercase text-[var(--ink)]">
                             <span class="md:hidden">{ reactor_label }</span>
-                            <span class="hidden md:inline">{ format!("UNIT ID: {unit_id}") }</span>
+                            <span class="hidden md:inline">{ format!("UNIDAD: {unit_id}") }</span>
                         </span>
                     </div>
                 </div>
@@ -361,7 +361,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     <div class="flex items-center gap-1.5 sm:gap-2.5 rounded-xl bg-[#091018]/80 px-2 sm:px-2.5 py-1 sm:py-1.5 border border-[var(--line)] flex-1 min-w-[105px] sm:flex-initial sm:w-52 xl:w-64">
                         <span class="text-[10px] sm:text-[10.5px] text-[var(--ink)] font-semibold tracking-[0.06em] sm:tracking-[0.08em] whitespace-nowrap tabular-nums">
                             <span class="sm:hidden">{ format!("{:.1}s", props.sim_time) }</span>
-                            <span class="hidden sm:inline">{ format!("RUNTIME // {:.1} S", props.sim_time) }</span>
+                            <span class="hidden sm:inline">{ format!("TIEMPO // {:.1} S", props.sim_time) }</span>
                         </span>
                         <input
                             type="range"
@@ -390,7 +390,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     // TRANSPORT + ROOM ID
                     <div class="hidden md:flex items-center gap-2 pl-2 border-l border-[var(--line)]">
                         <div class="flex flex-col leading-tight">
-                            <span class="jf-tiny !text-[8.5px]">{ "TRANSPORT" }</span>
+                            <span class="jf-tiny !text-[8.5px]">{ "CONEXIÓN" }</span>
                             <span
                                 class={if is_online { "jf-tag mt-0.5 text-center" } else { "jf-tag idle mt-0.5 text-center" }}
                                 title={if is_online {
@@ -403,7 +403,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                             </span>
                         </div>
                         <div class="flex flex-col leading-tight pl-2 border-l border-[var(--line)]">
-                            <span class="jf-tiny !text-[8.5px]">{ "ROOM ID" }</span>
+                            <span class="jf-tiny !text-[8.5px]">{ "SALA" }</span>
                             <span class="text-[11px] font-semibold text-[var(--ink)] tabular-nums mt-0.5">
                                 { if props.room_id.is_empty() { "LOCAL".to_string() } else { format!("#{}", props.room_id) } }
                             </span>

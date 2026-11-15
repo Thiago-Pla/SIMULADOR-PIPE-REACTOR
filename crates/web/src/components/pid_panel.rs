@@ -116,7 +116,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
             // 05: PID CONTROLLER
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
-                    <span>{ "PID CONTROLLER" }</span>
+                    <span>{ "CONTROLADOR PID" }</span>
                     <small>{ "05" }</small>
                 </div>
 
@@ -190,7 +190,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
                     // Pista .armrow proporcional en vivo
                     <div class="jf-armrow">
-                        <span class="text-[9.5px] text-[var(--mid)] w-10">{ "VALVE" }</span>
+                        <span class="text-[9.5px] text-[var(--mid)] w-10">{ "VÁLV." }</span>
                         <div class="jf-armbar">
                             <div
                                 class="jf-armfill"
@@ -312,14 +312,14 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
             // 06: FEED STREAMS A/B
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
-                    <span>{ "FEED STREAMS A/B" }</span>
+                    <span>{ "CORRIENTES DE ENTRADA A/B" }</span>
                     <small>{ "06" }</small>
                 </div>
 
-                // STREAM A
+                // FLUJO A
                 <div class="flex flex-col gap-1">
                     <div class="jf-armrow">
-                        <span class="font-semibold text-[var(--teal)] w-20">{ "STREAM A" }</span>
+                        <span class="font-semibold text-[var(--teal)] w-20">{ "FLUJO A" }</span>
                         <div class="jf-armbar">
                             <div
                                 class="jf-armfill teal"
@@ -353,7 +353,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                 // STREAM B
                 <div class="flex flex-col gap-1">
                     <div class="jf-armrow">
-                        <span class="font-semibold text-[var(--coral)] w-20">{ "STREAM B" }</span>
+                        <span class="font-semibold text-[var(--coral)] w-20">{ "FLUJO B" }</span>
                         <div class="jf-armbar">
                             <div
                                 class="jf-armfill"
@@ -393,13 +393,13 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         </span>
                     </div>
                     <div class="flex flex-col">
-                        <span class="jf-tiny !text-[8.5px]">{ "CA0 (MIX)" }</span>
+                        <span class="jf-tiny !text-[8.5px]">{ "CA0 (MEZCLA)" }</span>
                         <span class="font-bold text-[11px] text-[var(--teal)] tabular-nums mt-0.5">
                             { format!("{:.0} mol/m³", ca0) }
                         </span>
                     </div>
                     <div class="flex flex-col">
-                        <span class="jf-tiny !text-[8.5px]">{ "CB0 (MIX)" }</span>
+                        <span class="jf-tiny !text-[8.5px]">{ "CB0 (MEZCLA)" }</span>
                         <span class="font-bold text-[11px] text-[var(--coral)] tabular-nums mt-0.5">
                             { format!("{:.0} mol/m³", cb0) }
                         </span>
