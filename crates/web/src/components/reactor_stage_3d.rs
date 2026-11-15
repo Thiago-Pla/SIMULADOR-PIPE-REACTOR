@@ -453,7 +453,10 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         is_operating && (props.cutaway_active || *cutaway_toggle || props.zoom_state > 2.0);
 
     // Construir el cuadro físico-visual determinista a partir de la simulación actual
-    let params = ReactorParams::reference();
+    let mut params = ReactorParams::reference();
+    if props.selected_reactor == ReactorType::Cstr {
+        params.coef_transferencia_ua = 35_000.0;
+    }
     let frame = match &props.telemetry {
         Some(sample) => SceneFrame::from_live(
             props.selected_reactor,

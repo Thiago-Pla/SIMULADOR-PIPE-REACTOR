@@ -818,4 +818,38 @@ mod tests {
         assert!(eq.temp_k >= diagram.min_t && eq.temp_k <= diagram.max_t);
         assert!(eq.heat_kw <= diagram.max_q_kw);
     }
+
+    #[test]
+    fn diagram_reflects_calibrated_cstr_parameters() {
+        let props = VanHeerdenModalProps {
+            current_temp: 310.0,
+            coolant_temp: 298.0,
+            on_close: Callback::noop(),
+            volume: 1.0,
+            feed_flow: 0.01,
+            fj: 0.0125, // 50% de válvula con F_j,max = 0.025 m³/s
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            delta_h: -200_000.0,
+            k0: 1.0e8,
+            ea_over_r: 10_000.0,
+            rho_cp: 4_184_000.0,
+            ua: 35_000.0, // UA calibrado en Sala CSTR
+            ca_live: Some(1800.0),
+            cb_live: Some(1800.0),
+            pid_sp: Some(310.0),
+            is_batch: false,
+        };
+
+        let diagram = compute_van_heerden_diagram(&props);
+        assert!(diagram.has_flow);
+        assert!(diagram.current_q_gen_kw.is_finite() && diagram.current_q_gen_kw > 0.0);
+        assert!(diagram.current_q_rem_kw.is_finite() && diagram.current_q_rem_kw > 0.0);
+        // Con UA=35kW/K y Fj=12.5 L/s, existe un régimen estable frío cercano a 300-305 K
+        assert!(!diagram.equilibria.is_empty());
+        assert!(diagram.equilibria[0].is_stable);
+        assert!(diagram.equilibria[0].temp_k >= 295.0 && diagram.equilibria[0].temp_k <= 315.0);
+    }
 }

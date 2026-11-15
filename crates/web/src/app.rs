@@ -1422,7 +1422,7 @@ pub fn app() -> Html {
                     let sample_ref = latest_sample.as_ref();
                     let snap_ref = latest_snapshot.as_ref();
                     let fj_live = sample_ref
-                        .map_or(0.005, |s| (s.valve_cmd_pct / 100.0).clamp(0.0, 1.0) * 0.01);
+                        .map_or(0.0125, |s| (s.valve_cmd_pct / 100.0).clamp(0.0, 1.0) * 0.025);
                     html! {
                         <VanHeerdenModal
                             on_close={on_close_van_heerden}
@@ -1430,6 +1430,7 @@ pub fn app() -> Html {
                             coolant_temp={sample_ref.map_or(300.0, |s| s.tj)}
                             feed_flow={snap_ref.map_or(0.01, |snap| snap.f)}
                             fj={fj_live}
+                            ua={35_000.0}
                             ca0={snap_ref.map_or(2000.0, |snap| snap.ca0)}
                             cb0={snap_ref.map_or(2000.0, |snap| snap.cb0)}
                             t0={snap_ref.map_or(300.0, |snap| snap.t0)}
