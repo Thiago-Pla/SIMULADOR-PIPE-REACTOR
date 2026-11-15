@@ -224,6 +224,12 @@ impl TwoStreamFeed {
     }
 }
 
+impl Default for TwoStreamFeed {
+    fn default() -> Self {
+        Self::reference()
+    }
+}
+
 /// Entrada de fluido de proceso a una celda individual.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CellFeed {
@@ -646,6 +652,7 @@ impl Dynamics<PfrState> for PfrModel {
     /// Todas las celdas comparten el caudal volumétrico `u.f` y la refrigeración `(u.fj, u.tj0)`.
     fn deriv(&self, x: &PfrState, u: &Inputs) -> PfrState {
         let geom = self.cell_geometry();
+        let fj_cell = u.fj / (PFR_CELLS as f64);
         let mut d_cells = [State::new(0.0, 0.0, 0.0, 0.0); PFR_CELLS];
 
         for (i, d_cell) in d_cells.iter_mut().enumerate() {
@@ -656,7 +663,8 @@ impl Dynamics<PfrState> for PfrModel {
             };
 
             let feed = CellFeed::new(u.f, ca_in, cb_in, t_in);
-            *d_cell = single_cell_derivatives(&self.params, &x.cells[i], feed, geom, u.fj, u.tj0);
+            *d_cell =
+                single_cell_derivatives(&self.params, &x.cells[i], feed, geom, fj_cell, u.tj0);
         }
 
         PfrState { cells: d_cells }

@@ -44,9 +44,9 @@ pub struct DetailCardProps {
     pub flow_a: f64,
     #[prop_or(0.005)]
     pub flow_b: f64,
-    #[prop_or(2000.0)]
+    #[prop_or(4000.0)]
     pub ca_tank: f64,
-    #[prop_or(2000.0)]
+    #[prop_or(4000.0)]
     pub cb_tank: f64,
 
     #[prop_or_default]

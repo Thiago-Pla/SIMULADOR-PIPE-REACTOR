@@ -11,7 +11,6 @@ use common::protocol::dto::{
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
 use simulator_core::pid::{ControlMode, PidConfig};
-use simulator_core::scenarios::Escenario;
 use simulator_core::sim::RoomSimulator;
 use simulator_core::telemetry::{TelemetryData, TelemetryLog};
 use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
@@ -39,9 +38,11 @@ impl RoomReactor {
     pub fn new(reactor_type: ReactorType, random_seed: u64) -> Self {
         match reactor_type {
             ReactorType::Cstr => {
-                let initial_state = State::new(1000.0, 1000.0, 310.0, 300.0);
+                let mut cstr_params = ReactorParams::reference();
+                cstr_params.coef_transferencia_ua = 35_000.0;
+                let initial_state = State::new(1800.0, 1800.0, 310.0, 298.0);
                 let reference_inputs = ReactorParams::default_reference_inputs();
-                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
+                let cooling_valve = Valve::new(5.0, 0.0, 0.025, 50.0);
                 let temperature_sensor =
                     Sensor::new(2.0, 5, 0.3, Pcg32::new(random_seed, 1), initial_state.t);
                 let pid_config = PidConfig::new(2.0, 50.0, 0.0);
@@ -51,7 +52,7 @@ impl RoomReactor {
 
                 let simulator = RoomSimulator::new(
                     ReactorKind::Cstr,
-                    CstrModel::with_reference_params(),
+                    CstrModel::new(cstr_params),
                     initial_state,
                     reference_inputs,
                     cooling_valve,
@@ -65,12 +66,12 @@ impl RoomReactor {
                 RoomReactor::Cstr { simulator }
             }
             ReactorType::Batch => {
-                let initial_state = State::new(1000.0, 1000.0, 310.0, 300.0);
+                let initial_state = State::new(2000.0, 2000.0, 310.0, 300.0);
                 let mut batch_inputs = ReactorParams::default_reference_inputs();
                 // En un reactor por lotes (Batch), el caudal continuo de entrada es cero
                 batch_inputs.f = 0.0;
 
-                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
+                let cooling_valve = Valve::new(5.0, 0.0, 0.025, 50.0);
                 let temperature_sensor =
                     Sensor::new(2.0, 5, 0.3, Pcg32::new(random_seed, 1), initial_state.t);
                 let pid_config = PidConfig::new(2.0, 50.0, 0.0);
@@ -98,10 +99,10 @@ impl RoomReactor {
                 }
             }
             ReactorType::Pfr => {
-                let initial_cell_state = State::new(1000.0, 1000.0, 310.0, 300.0);
+                let initial_cell_state = State::new(1800.0, 1800.0, 310.0, 298.0);
                 let pfr_initial_state = PfrState::uniform(initial_cell_state);
                 let reference_inputs = ReactorParams::default_reference_inputs();
-                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
+                let cooling_valve = Valve::new(5.0, 0.0, 0.025, 50.0);
                 let temperature_sensor = Sensor::new(
                     2.0,
                     5,
@@ -350,20 +351,92 @@ impl RoomReactor {
     }
 
     pub fn apply_scenario(&mut self, scenario: ScenarioKind) {
-        let esc = match scenario {
-            ScenarioKind::Startup => Escenario::arranque(),
-            ScenarioKind::Servo => Escenario::servo(),
-            ScenarioKind::Regulatory => Escenario::regulatorio(),
-        };
-        let _ = self.set_pid_params(esc.kp, esc.ti, esc.td);
-        self.set_pid_auto(esc.modo_automatico_inicial, esc.consigna_inicial);
-        self.set_feed(
-            esc.entradas_base.f,
-            esc.entradas_base.ca0,
-            esc.entradas_base.cb0,
-            esc.entradas_base.t0,
-        );
-        self.set_jacket_inlet_temp(esc.entradas_base.tj0);
+        match scenario {
+            ScenarioKind::Startup => {
+                let _ = self.set_pid_params(2.0, 50.0, 0.0);
+                self.set_pid_auto(false, 310.0);
+                self.set_feed(0.01, 2000.0, 2000.0, 300.0);
+                self.set_jacket_inlet_temp(290.0);
+                match self {
+                    RoomReactor::Cstr { simulator } => {
+                        if simulator.state().t > 320.0 {
+                            simulator
+                                .set_state_and_sync(State::new(1795.0, 1795.0, 306.0, 298.0), 50.0);
+                        } else {
+                            simulator.set_valve_manual(50.0);
+                        }
+                    }
+                    RoomReactor::Batch { simulator, .. } => {
+                        simulator.set_valve_manual(50.0);
+                    }
+                    RoomReactor::Pfr { simulator } => {
+                        simulator.set_state_and_sync(
+                            PfrState::uniform(State::new(1800.0, 1800.0, 305.0, 295.0)),
+                            50.0,
+                        );
+                    }
+                }
+            }
+            ScenarioKind::Servo => {
+                let _ = self.set_pid_params(4.0, 25.0, 2.0);
+                self.set_pid_auto(true, 340.0);
+                match self {
+                    RoomReactor::Cstr { simulator } => {
+                        simulator.set_feed(0.01, 2000.0, 2000.0, 300.0);
+                        simulator.set_jacket_inlet_temp(298.0);
+                        if simulator.state().t < 335.0 || simulator.state().t > 343.0 {
+                            simulator
+                                .set_state_and_sync(State::new(850.0, 850.0, 339.0, 320.5), 27.0);
+                        }
+                    }
+                    RoomReactor::Batch { simulator, .. } => {
+                        simulator.set_feed(0.0, 2000.0, 2000.0, 300.0);
+                        simulator.set_jacket_inlet_temp(290.0);
+                    }
+                    RoomReactor::Pfr { simulator } => {
+                        let _ = simulator.set_pid_params(3.5, 35.0, 2.0);
+                        simulator.set_feed(0.01, 2000.0, 2000.0, 308.0);
+                        simulator.set_jacket_inlet_temp(290.0);
+                        if simulator.state().cells[PFR_CELLS - 1].t < 330.0
+                            || simulator.state().cells[PFR_CELLS - 1].t > 345.0
+                        {
+                            let mut cells = [State::new(0.0, 0.0, 0.0, 0.0); PFR_CELLS];
+                            let denom = (PFR_CELLS - 1) as f64;
+                            for (i, cell) in cells.iter_mut().enumerate() {
+                                let frac = i as f64 / denom;
+                                let ca = 1850.0 + (620.0 - 1850.0) * frac;
+                                let t = 310.0 + (340.0 - 310.0) * frac;
+                                let tj = 298.0 + (318.0 - 298.0) * frac;
+                                *cell = State::new(ca, ca, t, tj);
+                            }
+                            simulator.set_state_and_sync(PfrState { cells }, 35.0);
+                        }
+                    }
+                }
+            }
+            ScenarioKind::Regulatory => {
+                let _ = self.set_pid_params(7.5, 30.0, 3.5);
+                self.set_pid_auto(true, 350.0);
+                match self {
+                    RoomReactor::Cstr { simulator } => {
+                        simulator.set_feed(0.01, 2000.0, 2000.0, 300.0);
+                        simulator.set_jacket_inlet_temp(286.0);
+                        if simulator.state().t < 346.0 {
+                            simulator
+                                .set_state_and_sync(State::new(602.0, 602.0, 349.9, 329.7), 16.0);
+                        }
+                    }
+                    RoomReactor::Batch { simulator, .. } => {
+                        simulator.set_feed(0.0, 2000.0, 2000.0, 300.0);
+                        simulator.set_jacket_inlet_temp(285.0);
+                    }
+                    RoomReactor::Pfr { simulator } => {
+                        simulator.set_feed(0.01, 2000.0, 2000.0, 310.0);
+                        simulator.set_jacket_inlet_temp(288.0);
+                    }
+                }
+            }
+        }
     }
 
     pub fn apply_batch_op(&mut self, op: BatchOp) -> Result<BatchPhase, String> {
@@ -374,11 +447,16 @@ impl RoomReactor {
                 phase_history,
             } => {
                 let next = batch_phase.apply_op(op).map_err(|e| e.to_string())?;
-                // Al cargar un nuevo lote, restablecemos reactivos frescos a condiciones de entrada (CA0, CB0, T0)
+                // Al cargar un nuevo lote, restablecemos reactivos frescos sin reaccionar (CA0, CB0, 310 K)
                 if next == BatchPhase::Charging {
                     let inp = *simulator.inputs();
-                    let tj_actual = simulator.state().tj;
-                    simulator.set_state(State::new(inp.ca0, inp.cb0, inp.t0, tj_actual));
+                    let ca0 = inp.ca0.max(2000.0);
+                    let cb0 = inp.cb0.max(2000.0);
+                    simulator.set_feed(0.0, ca0, cb0, inp.t0);
+                    simulator.set_state_and_sync(
+                        State::new(ca0, cb0, 310.0, 300.0),
+                        simulator.valve_cmd_pct(),
+                    );
                 }
                 *batch_phase = next;
                 let current_ticks = simulator.ticks();
@@ -1520,6 +1598,159 @@ mod tests {
             sala.events[0]
                 .description
                 .contains("rebobinó la simulación")
+        );
+    }
+
+    #[test]
+    fn test_cstr_demo_servo_and_regulatory_rejection() {
+        let mut reactor = RoomReactor::new(ReactorType::Cstr, 42);
+
+        // Tramo 1 / 2: Control Servo SP = 340 K
+        reactor.apply_scenario(ScenarioKind::Servo);
+        for _ in 0..600 {
+            reactor.step();
+        }
+        let t_servo = reactor.real_temperature_k();
+        let xa_servo = (1.0 - reactor.ca_concentration() / reactor.inputs().ca0) * 100.0;
+        let valve_servo = reactor.valve_opening_percent();
+        assert!(
+            (338.5..=341.5).contains(&t_servo),
+            "CSTR Servo debe estabilizar cerca de 340 K, obtenido {t_servo:.2} K"
+        );
+        assert!(
+            (55.0..=65.0).contains(&xa_servo),
+            "CSTR Servo conversion esperada [55%, 65%], obtenida {xa_servo:.2}%"
+        );
+        assert!(
+            (15.0..=75.0).contains(&valve_servo),
+            "CSTR Servo valvula esperada [15%, 75%], obtenida {valve_servo:.2}%"
+        );
+
+        // Tramo 3: Control Regulatorio SP = 350 K
+        reactor.apply_scenario(ScenarioKind::Regulatory);
+        for _ in 0..300 {
+            reactor.step();
+        }
+        let t_reg_pre = reactor.real_temperature_k();
+        let xa_reg_pre = (1.0 - reactor.ca_concentration() / reactor.inputs().ca0) * 100.0;
+        assert!(
+            (348.5..=351.5).contains(&t_reg_pre),
+            "CSTR Regulatorio pre-perturbacion debe estabilizar cerca de 350 K, obtenido {t_reg_pre:.2} K"
+        );
+        assert!(
+            (66.0..=74.0).contains(&xa_reg_pre),
+            "CSTR Regulatorio conversion esperada [66%, 74%], obtenida {xa_reg_pre:.2}%"
+        );
+
+        // Perturbaciones simultaneas: +10 K en T0 y +8 K en Tj0
+        reactor.apply_perturbation(&PerturbationKind::FeedTempStep { delta_t0_k: 10.0 });
+        reactor.apply_perturbation(&PerturbationKind::JacketTempStep { delta_tj0_k: 8.0 });
+
+        let mut max_t = t_reg_pre;
+        let mut max_valve = reactor.valve_opening_percent();
+        for _ in 0..900 {
+            reactor.step();
+            max_t = max_t.max(reactor.real_temperature_k());
+            max_valve = max_valve.max(reactor.valve_opening_percent());
+        }
+        let t_reg_post = reactor.real_temperature_k();
+
+        assert!(
+            max_t > 353.0 && max_t <= 365.0,
+            "Pico termico en Regulatorio fuera de rango (353..=365 K): {max_t:.2} K"
+        );
+        assert!(
+            max_valve > 75.0,
+            "Valvula debe abrir >75% para rechazar perturbacion, max obtenido {max_valve:.2}%"
+        );
+        assert!(
+            (348.5..=351.5).contains(&t_reg_post),
+            "CSTR Regulatorio debe retornar a 350 ± 1.5 K tras perturbaciones, obtenido {t_reg_post:.2} K"
+        );
+    }
+
+    #[test]
+    fn test_batch_demo_initial_conversion_and_reaction() {
+        let mut reactor = RoomReactor::new(ReactorType::Batch, 42);
+        assert_eq!(reactor.current_batch_phase(), Some(BatchPhase::Idle));
+        assert_eq!(reactor.ca_concentration(), 2000.0);
+        assert_eq!(reactor.inputs().ca0, 2000.0);
+
+        // Idle -> Charging
+        let phase = reactor.apply_batch_op(BatchOp::Charge).unwrap();
+        assert_eq!(phase, BatchPhase::Charging);
+        for _ in 0..50 {
+            reactor.step();
+        }
+        let xa_charging = (1.0 - reactor.ca_concentration() / reactor.inputs().ca0) * 100.0;
+        assert!(
+            xa_charging.abs() < 1e-6,
+            "Durante Charging conversion debe ser 0.0%, obtenida {xa_charging:.2}%"
+        );
+
+        // PID Auto SP = 345 K y StartReaction
+        reactor.set_pid_auto(true, 345.0);
+        let phase = reactor.apply_batch_op(BatchOp::StartReaction).unwrap();
+        assert_eq!(phase, BatchPhase::Reacting);
+        for _ in 0..1500 {
+            reactor.step();
+        }
+        let xa_reacting = (1.0 - reactor.ca_concentration() / reactor.inputs().ca0) * 100.0;
+        assert!(
+            xa_reacting > 80.0,
+            "Batch tras 150 s debe superar 80% de conversion, obtenida {xa_reacting:.2}% (T={:.2} K)",
+            reactor.real_temperature_k()
+        );
+    }
+
+    #[test]
+    fn test_pfr_demo_axial_hotspot_and_asymmetric_streams() {
+        let mut reactor = RoomReactor::new(ReactorType::Pfr, 42);
+
+        // Tramo 1: Servo SP = 340 K
+        reactor.apply_scenario(ScenarioKind::Servo);
+        for _ in 0..400 {
+            reactor.step();
+        }
+        let t_out_servo = reactor.real_temperature_k();
+        assert!(
+            (335.0..=345.0).contains(&t_out_servo),
+            "PFR Servo salida esperada en [335, 345] K, obtenida {t_out_servo:.2} K"
+        );
+
+        // Tramo 2: Reducir caudal total a 5.0 L/s (0.005 m3/s) y +10 K en T0 -> T0 = 318 K
+        let t0_servo = reactor.inputs().t0;
+        reactor.set_feed(0.005, 2000.0, 2000.0, t0_servo);
+        reactor.apply_perturbation(&PerturbationKind::FeedTempStep { delta_t0_k: 10.0 });
+        for _ in 0..1200 {
+            reactor.step();
+        }
+
+        let (_, axial_t_opt) = reactor.axial_profiles();
+        let axial_t = axial_t_opt.expect("PFR debe exponer perfil axial de temperatura");
+        let t_max = axial_t.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let t0_now = reactor.inputs().t0;
+        let xa_pfr = (1.0 - reactor.ca_concentration() / reactor.inputs().ca0) * 100.0;
+
+        assert!(
+            t_max - t0_now > 8.0 && t_max > 348.0,
+            "PFR debe formar Hot-Spot axial (T_max - T0 > 8 K y T_max > 348 K): T_max={t_max:.2} K, T0={t0_now:.2} K"
+        );
+        assert!(
+            xa_pfr > 80.0,
+            "PFR conversion de salida con caudal reducido esperada >80%, obtenida {xa_pfr:.2}%"
+        );
+
+        // Tramo 3: Alimentacion asimetrica F = 0.01 m3/s, CA0 = 3000, CB0 = 1000, T0 = t0_now (318 K)
+        reactor.set_feed(0.01, 3000.0, 1000.0, t0_now);
+        for _ in 0..1500 {
+            reactor.step();
+        }
+        let ca_out = reactor.ca_concentration();
+        let cb_out = reactor.cb_concentration();
+        assert!(
+            ca_out > 1800.0 && cb_out < 250.0,
+            "PFR asimetrico debe agotar B (<250) y dejar exceso A (>1800): CA_out={ca_out:.1}, CB_out={cb_out:.1}"
         );
     }
 }

@@ -930,7 +930,7 @@ pub fn app() -> Html {
             let fb_clamped = fb.max(0.0);
             feed_flows.set((fa_clamped, fb_clamped));
             let f_total = fa_clamped + fb_clamped;
-            let (ca0, cb0) = diluted_concentrations(fa_clamped, fb_clamped, 2000.0, 2000.0);
+            let (ca0, cb0) = diluted_concentrations(fa_clamped, fb_clamped, 4000.0, 4000.0);
             let t0 = latest_snapshot.as_ref().map_or(300.0, |sn| sn.t0);
             let cmd = CommandPayload::SetFeed {
                 f: f_total,

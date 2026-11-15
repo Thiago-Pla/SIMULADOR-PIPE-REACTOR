@@ -35,8 +35,15 @@ pub fn get_y_temp(temp: f64) -> f64 {
 /// Mapea linealmente una concentración molar en mol/L al eje Y del SVG.
 #[inline]
 pub fn get_y_conc(c: f64) -> f64 {
-    let clamped = c.clamp(MIN_CONC, MAX_CONC);
-    PADDING_TOP + PLOT_H - ((clamped - MIN_CONC) / (MAX_CONC - MIN_CONC)) * PLOT_H
+    get_y_conc_with_max(c, MAX_CONC)
+}
+
+/// Mapea linealmente una concentración molar en mol/L al eje Y del SVG con límite superior dinámico.
+#[inline]
+pub fn get_y_conc_with_max(c: f64, max_conc: f64) -> f64 {
+    let top = max_conc.max(MIN_CONC + 0.1);
+    let clamped = c.clamp(MIN_CONC, top);
+    PADDING_TOP + PLOT_H - ((clamped - MIN_CONC) / (top - MIN_CONC)) * PLOT_H
 }
 
 /// Mapea linealmente la apertura de válvula en porcentaje (0..100%) al eje Y del SVG.
@@ -122,11 +129,16 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
     });
     let path_treal = generate_svg_path(window_samples, min_t, time_span, |s| get_y_temp(s.t_real));
 
+    let dynamic_max_conc = window_samples.iter().fold(2.2_f64, |acc, s| {
+        acc.max(normalize_conc(s.ca) * 1.1)
+            .max(normalize_conc(s.cb) * 1.1)
+    });
+
     let path_ca = generate_svg_path(window_samples, min_t, time_span, |s| {
-        get_y_conc(normalize_conc(s.ca))
+        get_y_conc_with_max(normalize_conc(s.ca), dynamic_max_conc)
     });
     let path_cb = generate_svg_path(window_samples, min_t, time_span, |s| {
-        get_y_conc(normalize_conc(s.cb))
+        get_y_conc_with_max(normalize_conc(s.cb), dynamic_max_conc)
     });
 
     let path_valve = generate_svg_path(window_samples, min_t, time_span, |s| {
@@ -147,8 +159,8 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
         get_x(last_sample.sim_time_s, min_t, time_span)
     };
     let last_y_treal = get_y_temp(last_sample.t_real);
-    let last_y_ca = get_y_conc(normalize_conc(last_sample.ca));
-    let last_y_cb = get_y_conc(normalize_conc(last_sample.cb));
+    let last_y_ca = get_y_conc_with_max(normalize_conc(last_sample.ca), dynamic_max_conc);
+    let last_y_cb = get_y_conc_with_max(normalize_conc(last_sample.cb), dynamic_max_conc);
     let last_y_valve = get_y_valve(last_sample.valve_cmd_pct);
     let baseline_y = PADDING_TOP + PLOT_H;
     let path_valve_area =
@@ -235,8 +247,11 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
 
                     <div class="my-0.5 sm:my-1">
                         <svg viewBox={format!("0 0 {WIDTH} {HEIGHT}")} class="w-full h-14 sm:h-16 xl:h-20 overflow-visible">
-                            <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(0.5).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(0.5).to_string()} stroke="#1c3038" stroke-dasharray="3 3" />
-                            <line x1={PADDING_LEFT.to_string()} y1={get_y_conc(1.0).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc(1.0).to_string()} stroke="#1c3038" stroke-dasharray="3 3" />
+                            <line x1={PADDING_LEFT.to_string()} y1={get_y_conc_with_max(dynamic_max_conc * 0.5, dynamic_max_conc).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc_with_max(dynamic_max_conc * 0.5, dynamic_max_conc).to_string()} stroke="#1c3038" stroke-dasharray="3 3" />
+                            <line x1={PADDING_LEFT.to_string()} y1={get_y_conc_with_max(dynamic_max_conc, dynamic_max_conc).to_string()} x2={(WIDTH - PADDING_RIGHT).to_string()} y2={get_y_conc_with_max(dynamic_max_conc, dynamic_max_conc).to_string()} stroke="#1c3038" stroke-dasharray="3 3" />
+                            <text x={(PADDING_LEFT - 5.0).to_string()} y={(PADDING_TOP + 6.0).to_string()} text-anchor="end" fill="#8ab0b3" font-size="11.5" font-weight="600">{ format!("{dynamic_max_conc:.1}") }</text>
+                            <text x={(PADDING_LEFT - 5.0).to_string()} y={(get_y_conc_with_max(dynamic_max_conc * 0.5, dynamic_max_conc) + 4.0).to_string()} text-anchor="end" fill="#8ab0b3" font-size="11.5" font-weight="600">{ format!("{:.1}", dynamic_max_conc * 0.5) }</text>
+                            <text x={(PADDING_LEFT - 5.0).to_string()} y={(PADDING_TOP + PLOT_H).to_string()} text-anchor="end" fill="#8ab0b3" font-size="11.5" font-weight="600">{ "0.0" }</text>
 
                             <path d={path_ca} fill="none" stroke="#2dd4bf" stroke-width="2.4" />
                             <path d={path_cb} fill="none" stroke="#60a5fa" stroke-width="2.0" stroke-dasharray="4 2" />

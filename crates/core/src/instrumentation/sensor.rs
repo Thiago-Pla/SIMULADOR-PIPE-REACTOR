@@ -43,6 +43,14 @@ impl<N: NoiseSource> Sensor<N> {
     pub fn noise_source_mut(&mut self) -> &mut N {
         &mut self.noise_source
     }
+
+    /// Sincroniza el filtro lag, la línea de retardo y la última medición con `truth`
+    /// sin reiniciar el generador de ruido.
+    pub fn reset_to(&mut self, truth: f64) {
+        self.lag.reset(truth);
+        self.delay.reset(truth);
+        self.last_value = truth;
+    }
 }
 
 impl<N: NoiseSource> SensorTrait for Sensor<N> {

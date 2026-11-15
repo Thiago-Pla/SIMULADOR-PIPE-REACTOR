@@ -36,6 +36,12 @@ impl DelayLine {
         // 4. Retornamos el valor antiguo
         output
     }
+
+    /// Reinicia todo el buffer circular con `initial_value`.
+    pub fn reset(&mut self, initial_value: f64) {
+        self.buffer.fill(initial_value);
+        self.index = 0;
+    }
 }
 
 #[cfg(test)]

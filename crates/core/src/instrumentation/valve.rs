@@ -39,6 +39,16 @@ impl Valve {
     pub fn flow(&self) -> f64 {
         self.fj_min + (self.fj_max - self.fj_min) * (self.position_pct() / 100.0)
     }
+
+    /// Retorna el caudal máximo con 100 % de apertura [m^3 / s].
+    pub fn max_flow(&self) -> f64 {
+        self.fj_max
+    }
+
+    /// Fuerza la posición interna de apertura en porcentaje [0.0, 100.0] %.
+    pub fn reset_pct(&mut self, pos_pct: f64) {
+        self.dynamics.reset(Self::clamp_cmd(pos_pct));
+    }
 }
 
 use crate::traits::Actuator;

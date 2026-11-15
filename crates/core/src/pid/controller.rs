@@ -140,6 +140,31 @@ impl PidController {
         self.last_output = clamped;
     }
 
+    /// Inicializa el estado del controlador para corresponder suavemente a `pv`, `sp` y `output_pct`
+    /// sin saltos derivativos ni integrales tras un cambio de punto de operación.
+    pub fn reset_at(&mut self, pv: f64, sp: f64, output_pct: f64) {
+        let clamped = output_pct.clamp(self.config.out_min, self.config.out_max);
+        let sign = if self.config.reverse_acting {
+            -1.0
+        } else {
+            1.0
+        };
+        let error = sign * (sp - pv);
+        let p = self.config.kp * error;
+        self.manual_output = clamped;
+        self.integral_state = (clamped - p).clamp(self.config.out_min, self.config.out_max);
+        self.derivative_state = 0.0;
+        self.prev_pv = Some(pv);
+        self.prev_error = Some(error);
+        self.just_switched_to_auto = false;
+        self.last_error = error;
+        self.last_p = p;
+        self.last_i = self.integral_state;
+        self.last_d = 0.0;
+        self.last_output = clamped;
+        self.last_saturated = false;
+    }
+
     /// Reinicia todos los estados internos.
     pub fn reset(&mut self) {
         self.integral_state = 0.0;

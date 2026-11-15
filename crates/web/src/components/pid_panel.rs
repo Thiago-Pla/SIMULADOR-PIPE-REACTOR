@@ -51,9 +51,9 @@ pub struct PidPanelProps {
     pub flow_a: f64,
     #[prop_or(0.005)]
     pub flow_b: f64,
-    #[prop_or(2000.0)]
+    #[prop_or(4000.0)]
     pub ca_tank: f64,
-    #[prop_or(2000.0)]
+    #[prop_or(4000.0)]
     pub cb_tank: f64,
 
     #[prop_or_default]
@@ -456,9 +456,12 @@ mod tests {
 
     #[test]
     fn test_diluted_concentrations_equal_flows() {
-        let (ca0, cb0) = diluted_concentrations(0.005, 0.005, 2000.0, 2000.0);
-        assert!((ca0 - 1000.0).abs() < 1e-9);
-        assert!((cb0 - 1000.0).abs() < 1e-9);
+        let (ca0, cb0) = diluted_concentrations(0.005, 0.005, 4000.0, 4000.0);
+        assert!((ca0 - 2000.0).abs() < 1e-9);
+        assert!((cb0 - 2000.0).abs() < 1e-9);
+        let (ca0_low, cb0_low) = diluted_concentrations(0.005, 0.005, 2000.0, 2000.0);
+        assert!((ca0_low - 1000.0).abs() < 1e-9);
+        assert!((cb0_low - 1000.0).abs() < 1e-9);
     }
 
     #[test]

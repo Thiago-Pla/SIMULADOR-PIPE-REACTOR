@@ -270,8 +270,24 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     }
 
     pub fn set_state(&mut self, new_state: S) {
+        let t_now = (self.temp_of)(&new_state);
         self.state = new_state;
-        self.last_pv = (self.temp_of)(&self.state);
+        self.sensor.reset_to(t_now);
+        self.last_pv = t_now;
+    }
+
+    /// Reemplaza el estado físico y sincroniza sensor, válvula y controlador PID
+    /// para evitar saltos derivativos o retardos residuales tras aplicar un escenario.
+    pub fn set_state_and_sync(&mut self, new_state: S, valve_pct: f64) {
+        let t_now = (self.temp_of)(&new_state);
+        self.state = new_state;
+        self.sensor.reset_to(t_now);
+        self.last_pv = t_now;
+        let clamped_v = valve_pct.clamp(0.0, 100.0);
+        self.valve.reset_pct(clamped_v);
+        self.last_cmd = clamped_v;
+        self.inputs.fj = self.valve.flow();
+        self.pid.reset_at(t_now, self.pid_sp, clamped_v);
     }
 
     #[allow(clippy::too_many_arguments)]
