@@ -170,27 +170,27 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
     html! {
         <div class="w-full p-1.5 sm:p-2 select-none text-xs">
             <div class="flex overflow-x-auto snap-x snap-mandatory gap-2 no-scrollbar sm:grid sm:grid-cols-3 sm:gap-2 lg:gap-3 sm:overflow-visible">
-                <div class="jf-card p-2.5 sm:p-3 flex flex-col justify-between min-w-[82vw] sm:min-w-0 snap-center">
-                    <div class="jf-ct !mb-1.5">
+                <div class="jf-card p-2 sm:p-2.5 xl:p-3 flex flex-col justify-between min-w-[82vw] sm:min-w-0 snap-center">
+                    <div class="jf-ct !mb-1.5 !text-[10px] xl:!text-xs gap-1">
                         <span class="truncate">{ "THERMAL TRACE" }</span>
-                        <div class="flex items-center gap-1.5">
-                            <span class="jf-tag tabular-nums whitespace-nowrap">{ format!("SP: {:.1} K", sp_val) }</span>
+                        <div class="flex items-center gap-1 flex-shrink-0">
+                            <span class="jf-tag !text-[9px] xl:!text-[9.5px] !px-1 xl:!px-1.5 tabular-nums whitespace-nowrap">{ format!("SP: {:.1} K", sp_val) }</span>
                             <small>{ "08" }</small>
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-2 sm:gap-3 my-0.5 sm:my-1">
+                    <div class="flex items-center gap-1.5 sm:gap-2 xl:gap-3 my-0.5 sm:my-1">
                         <div class={classes!(
-                            "relative", "w-12", "h-12", "lg:w-16", "lg:h-16", "xl:w-20", "xl:h-20",
+                            "relative", "w-11", "h-11", "xl:w-16", "xl:h-16",
                             "rounded-full", "border-2", ring_border_cls,
                             "flex", "flex-col", "items-center", "justify-center",
                             "bg-[#091018]/90", "shadow-xs", "flex-shrink-0"
                         )}>
-                            <span class="font-display text-xs lg:text-base xl:text-lg font-bold text-[var(--ink)] tabular-nums leading-none tracking-tight">
+                            <span class="font-display text-[11px] xl:text-base font-bold text-[var(--ink)] tabular-nums leading-none tracking-tight">
                                 { format!("{:.1}", t_real_val) }
                             </span>
                             <span class="font-mono text-[8px] xl:text-[9px] text-[var(--teal)] font-semibold tracking-wider mt-0.5">{ "K" }</span>
-                            <span class="hidden lg:block font-mono text-[8.5px] xl:text-[9.5px] text-[var(--mid)] font-medium tabular-nums">{ format!("{:.1} °C", t_c_val) }</span>
+                            <span class="hidden xl:block font-mono text-[9px] text-[var(--mid)] font-medium tabular-nums">{ format!("{:.1} °C", t_c_val) }</span>
                         </div>
 
                         <div class="flex-1 min-w-0 overflow-hidden">
@@ -222,11 +222,11 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                     </div>
                 </div>
 
-                <div class="jf-card p-2.5 sm:p-3 flex flex-col justify-between min-w-[82vw] sm:min-w-0 snap-center">
-                    <div class="jf-ct !mb-1.5">
+                <div class="jf-card p-2 sm:p-2.5 xl:p-3 flex flex-col justify-between min-w-[82vw] sm:min-w-0 snap-center">
+                    <div class="jf-ct !mb-1.5 !text-[10px] xl:!text-xs gap-1">
                         <span class="truncate">{ "SPECIES CONCENTRATION" }</span>
-                        <div class="flex items-center gap-1.5">
-                            <span class="jf-tag hot tabular-nums whitespace-nowrap">
+                        <div class="flex items-center gap-1 flex-shrink-0">
+                            <span class="jf-tag hot !text-[9px] xl:!text-[9.5px] !px-1 xl:!px-1.5 tabular-nums whitespace-nowrap">
                                 { format!("CA: {:.2} M", ca_val) }
                             </span>
                             <small>{ "09" }</small>
@@ -259,24 +259,24 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                     </div>
                 </div>
 
-                <div class="jf-card p-2.5 sm:p-3 flex flex-col justify-between min-w-[82vw] sm:min-w-0 snap-center">
-                    <div class="jf-ct !mb-1.5">
+                <div class="jf-card p-2 sm:p-2.5 xl:p-3 flex flex-col justify-between min-w-[82vw] sm:min-w-0 snap-center">
+                    <div class="jf-ct !mb-1.5 !text-[10px] xl:!text-xs gap-1">
                         <span class="truncate">{ "VALVE ACTUATION" }</span>
-                        <div class="flex items-center gap-1.5">
+                        <div class="flex items-center gap-1 flex-shrink-0">
                             <span class="jf-dot" />
                             <small>{ "10" }</small>
                         </div>
                     </div>
 
-                    <div class="flex items-center gap-2 sm:gap-4 my-0.5 sm:my-1">
+                    <div class="flex items-center gap-1.5 sm:gap-2.5 xl:gap-4 my-0.5 sm:my-1">
                         <div class="flex flex-col justify-center flex-shrink-0">
-                            <span class="font-display text-xl sm:text-2xl xl:text-3xl font-bold text-[var(--ink)] tabular-nums leading-none tracking-tight">
+                            <span class="font-display text-lg sm:text-xl xl:text-3xl font-bold text-[var(--ink)] tabular-nums leading-none tracking-tight">
                                 { format!("{:.0}%", valve_val) }
                             </span>
-                            <span class="jf-tiny !text-[var(--teal)] mt-0.5 sm:mt-1 font-semibold">
+                            <span class="jf-tiny !text-[8.5px] xl:!text-[9.5px] !text-[var(--teal)] mt-0.5 sm:mt-1 font-semibold">
                                 { "APERTURA" }
                             </span>
-                            <span class="hidden lg:inline jf-tiny mt-0.5">
+                            <span class="hidden xl:inline jf-tiny mt-0.5">
                                 { "LAZO EN VIVO" }
                             </span>
                         </div>

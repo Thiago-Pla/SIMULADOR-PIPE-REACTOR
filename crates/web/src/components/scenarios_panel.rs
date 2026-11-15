@@ -18,6 +18,8 @@ pub struct ScenariosPanelProps {
     pub on_go_to_lobby: Callback<()>,
     #[prop_or_default]
     pub is_lobby: bool,
+    #[prop_or_default]
+    pub on_close_drawer: Option<Callback<()>>,
 }
 
 #[function_component(ScenariosPanel)]
@@ -41,6 +43,25 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
 
     html! {
         <aside class="w-full h-full flex flex-col gap-2.5 p-2.5 sm:p-3 bg-[#080d14]/70 backdrop-blur-md text-xs text-[var(--ink)] select-none overflow-y-auto">
+            {
+                if let Some(on_close) = &props.on_close_drawer {
+                    let on_close = on_close.clone();
+                    html! {
+                        <div class="lg:hidden flex items-center justify-between pb-1.5 border-b border-[var(--line)]">
+                            <span class="jf-tiny font-semibold text-[var(--coral)]">{ "MENÚ & ESCENARIOS" }</span>
+                            <button
+                                type="button"
+                                onclick={move |_| on_close.emit(())}
+                                class="jf-btn !px-2 !py-1 !text-[10px]"
+                            >
+                                { "✕ Cerrar" }
+                            </button>
+                        </div>
+                    }
+                } else {
+                    html! {}
+                }
+            }
             // Cabecera institucional FIUBA
             <div class="jf-card p-2.5 flex items-center gap-2.5">
                 <FiubaMedallion size={32} />

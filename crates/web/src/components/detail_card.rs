@@ -65,6 +65,8 @@ pub struct DetailCardProps {
     pub on_toggle_cutaway: Callback<()>,
     #[prop_or_default]
     pub on_batch_op: Callback<BatchOpDto>,
+    #[prop_or_default]
+    pub on_close_drawer: Option<Callback<()>>,
 }
 
 pub fn reactor_name(reactor: ReactorType) -> &'static str {
@@ -135,6 +137,25 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
             aria-live="polite"
             class="h-full flex flex-col gap-2.5 bg-[#080d14]/70 backdrop-blur-md p-2.5 sm:p-3 overflow-y-auto text-xs select-none text-[var(--ink)]"
         >
+            {
+                if let Some(on_close) = &props.on_close_drawer {
+                    let on_close = on_close.clone();
+                    html! {
+                        <div class="lg:hidden flex items-center justify-between pb-1.5 border-b border-[var(--line)]">
+                            <span class="jf-tiny font-semibold text-[var(--coral)]">{ "CONTROL & TELEMETRÍA" }</span>
+                            <button
+                                type="button"
+                                onclick={move |_| on_close.emit(())}
+                                class="jf-btn !px-2 !py-1 !text-[10px]"
+                            >
+                                { "✕ Cerrar" }
+                            </button>
+                        </div>
+                    }
+                } else {
+                    html! {}
+                }
+            }
             // 04: THERMAL LOAD & KPIS
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">

@@ -131,6 +131,8 @@ export class ReactorScene {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     const initW = container.clientWidth || window.innerWidth || 800;
     const initH = container.clientHeight || window.innerHeight || 600;
+    this.viewportW = initW;
+    this.viewportH = initH;
     this.aspect = initW / Math.max(initH, 1);
     renderer.setSize(initW, initH, false);
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -546,13 +548,33 @@ export class ReactorScene {
       vesselPart.add(b);
     }
 
-    // Patas de soporte
+    // Patas de soporte unidas físicamente al cabezal inferior toriesférico con collarines de anclaje
+    const legU = 0.78;
+    const legR = R * legU;
+    const cosA = Math.sqrt(1.0 - legU * legU);
+    const yDome = hb * (1.0 - cosA);
+    const dyDr = (hb / R) * (legU / cosA);
+    const legYBot = -0.90;
+    const legYTop = 0.168;
+    const legH = legYTop - legYBot;
+    const legYCenter = 0.5 * (legYTop + legYBot);
+    const padGeom = new THREE.CylinderGeometry(0.092, 0.098, 0.055, 16);
+
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
-      const lx = R * 0.82 * Math.cos(a);
-      const lz = R * 0.82 * Math.sin(a);
-      this._cyl(vesselPart, 0.055, 0.9, M.steel, lx, -0.45, lz, 12);
-      this._cyl(vesselPart, 0.11, 0.04, M.darkSteel, lx, -0.90, lz, 12);
+      const cosAng = Math.cos(a);
+      const sinAng = Math.sin(a);
+      const lx = legR * cosAng;
+      const lz = legR * sinAng;
+
+      this._cyl(vesselPart, 0.055, legH, M.steel, lx, legYCenter, lz, 12);
+      this._cyl(vesselPart, 0.11, 0.04, M.darkSteel, lx, legYBot, lz, 12);
+
+      const pad = new THREE.Mesh(padGeom, M.darkSteel);
+      pad.position.set(lx, yDome, lz);
+      const padNormal = V3(-dyDr * cosAng, 1.0, -dyDr * sinAng).normalize();
+      pad.quaternion.setFromUnitVectors(AXIS_Y, padNormal);
+      vesselPart.add(pad);
     }
 
     // Halo envolvente para alerta de Runaway
@@ -1237,6 +1259,8 @@ export class ReactorScene {
     const w = this.container.clientWidth || window.innerWidth || 800;
     const h = this.container.clientHeight || window.innerHeight || 600;
     if (w <= 0 || h <= 0) return;
+    this.viewportW = w;
+    this.viewportH = h;
     this.aspect = w / h;
     this.camera.aspect = this.aspect;
     this.camera.updateProjectionMatrix();
@@ -1302,15 +1326,18 @@ export class ReactorScene {
     const idleHover = Math.sin(now * 0.0015) * 0.025 * motionScale;
 
     const aspect = this.aspect || 1.6;
+    const vh = this.viewportH || 600;
     const isPortrait = aspect < 0.85;
 
     // 3. Posicionamiento según modo Galería vs Operando
     if (this.mode === 'gallery') {
-      const targetCamZ =
-        aspect < 1.35
-          ? 8.8 * Math.max(1.0, Math.min(1.85, 1.22 / Math.max(aspect, 0.45)))
-          : 8.8;
-      const targetCamY = isPortrait ? -0.18 : 0.05;
+      const narrowGalleryScale =
+        aspect < 1.35 ? Math.max(1.0, Math.min(1.62, 1.12 / Math.max(aspect, 0.48))) : 1.0;
+      const lowHeightGalleryScale =
+        vh < 560 ? Math.min(1.38, 560 / Math.max(vh, 340)) : 1.0;
+      const targetCamZ = 8.8 * Math.max(1.0, narrowGalleryScale, lowHeightGalleryScale);
+      const targetCamY = isPortrait ? 0.0 : 0.05;
+      const galleryY = isPortrait ? 0.20 : -0.05;
       this.camera.position.z += (targetCamZ - this.camera.position.z) * 0.12;
       this.camera.position.y += (targetCamY - this.camera.position.y) * 0.12;
 
@@ -1346,7 +1373,7 @@ export class ReactorScene {
         const tz = (Math.cos(ang) - 1.0) * radiusZ;
         const isSel = this.carouselBraked && this.selectedReactor === grp.name;
         const sc = isSel ? 0.85 : 0.65;
-        this._tmpVec.set(tx, -0.05 + idleHover, tz);
+        this._tmpVec.set(tx, galleryY + idleHover, tz);
         this._tmpScale.set(sc, sc, sc);
         grp.position.lerp(this._tmpVec, 0.12);
         grp.scale.lerp(this._tmpScale, 0.12);
@@ -1354,10 +1381,13 @@ export class ReactorScene {
       }
       if (this.groundShadow) this.groundShadow.visible = false;
     } else {
-      const targetCamZ =
-        aspect < 1.0
-          ? 8.8 * Math.max(1.0, Math.min(1.85, 0.95 / Math.max(aspect, 0.45)))
-          : 8.8;
+      const narrowOpScale =
+        aspect < 1.0 ? Math.min(1.85, 0.98 / Math.max(aspect, 0.45)) : 1.0;
+      const lowHeightOpScale =
+        vh < 540 ? Math.min(1.45, 540 / Math.max(vh, 320)) : 1.0;
+      const wideOpScale =
+        aspect > 2.1 ? Math.min(1.35, aspect / 2.1) : 1.0;
+      const targetCamZ = 8.8 * Math.max(1.0, narrowOpScale, lowHeightOpScale, wideOpScale);
       const targetCamY = 0.05;
       this.camera.position.z += (targetCamZ - this.camera.position.z) * 0.12;
       this.camera.position.y += (targetCamY - this.camera.position.y) * 0.12;

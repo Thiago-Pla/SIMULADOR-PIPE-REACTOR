@@ -387,7 +387,7 @@ fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<Mous
     html! {
         <div
             onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}
-            class="absolute bottom-14 sm:bottom-16 left-2 right-2 sm:left-4 sm:right-auto sm:w-84 md:w-92 max-h-[60%] overflow-y-auto z-30 jf-card !bg-[#0c141d]/95 border-l-[3px] !border-l-[var(--coral)] p-3 sm:p-3.5 shadow-lg text-xs text-[var(--ink)]"
+            class="absolute bottom-14 sm:bottom-16 left-2 right-2 sm:left-4 sm:right-auto sm:w-[21rem] md:w-[24rem] max-h-[60%] overflow-y-auto z-30 jf-card !bg-[#0c141d]/95 border-l-[3px] !border-l-[var(--coral)] p-3 sm:p-3.5 shadow-lg text-xs text-[var(--ink)]"
         >
             <span class="pointer-events-none select-none font-mono text-[10px] text-[var(--coral)] opacity-45 absolute top-1 right-1.5 leading-none">{ "+" }</span>
             <span class="pointer-events-none select-none font-mono text-[10px] text-[var(--coral)] opacity-45 absolute bottom-1 right-1.5 leading-none">{ "+" }</span>
@@ -737,7 +737,7 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         <button
                             onclick={select_part_btn(reaction_part_key)}
                             class={classes!(
-                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2", "!py-1", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "flex-col", "items-start", "gap-0.5", "sm:flex-row", "sm:items-center", "sm:justify-between", "sm:gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some(reaction_part_key) {
                                     "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
@@ -746,17 +746,17 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                             )}
                             title="Clic para inspeccionar cámara de reacción y cinética en 3D"
                         >
-                            <span class="flex items-center gap-1.5 min-w-0">
+                            <span class="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
                                 <b />
-                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "CONVERSIÓN" }</span>
+                                <span class="truncate text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "CONVERSIÓN" }</span>
                             </span>
-                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("{:.1}% · r {:.1}", frame.conversion * 100.0, frame.reaction_rate) }</span>
+                            <span class="font-mono font-semibold text-[var(--ink)] truncate w-full sm:w-auto text-left sm:text-right">{ format!("{:.1}% · r {:.1}", frame.conversion * 100.0, frame.reaction_rate) }</span>
                         </button>
 
                         <button
                             onclick={select_part_btn("jacket")}
                             class={classes!(
-                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2", "!py-1", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "flex-col", "items-start", "gap-0.5", "sm:flex-row", "sm:items-center", "sm:justify-between", "sm:gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some("jacket") {
                                     "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
@@ -765,11 +765,11 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                             )}
                             title="Clic para inspeccionar camisa de refrigeración y balance térmico"
                         >
-                            <span class="flex items-center gap-1.5 min-w-0">
+                            <span class="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
                                 <b />
-                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ format!("CAMISA {:.1} K", frame.tj_k) }</span>
+                                <span class="truncate text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ format!("CAMISA {:.1} K", frame.tj_k) }</span>
                             </span>
-                            <span class="font-mono font-semibold text-[var(--ink)] truncate">
+                            <span class="font-mono font-semibold text-[var(--ink)] truncate w-full sm:w-auto text-left sm:text-right">
                                 <span class="hidden sm:inline">{ "Gen/Rem " }</span>
                                 { format!("{:.0}/{:.0} kW", frame.q_gen_kw, frame.q_rem_kw) }
                             </span>
@@ -778,7 +778,7 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                         <button
                             onclick={select_part_btn("valve")}
                             class={classes!(
-                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2", "!py-1", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "flex-col", "items-start", "gap-0.5", "sm:flex-row", "sm:items-center", "sm:justify-between", "sm:gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some("valve") {
                                     "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
@@ -787,17 +787,17 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                             )}
                             title="Clic para inspeccionar válvula de control PID en 3D"
                         >
-                            <span class="flex items-center gap-1.5 min-w-0">
+                            <span class="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
                                 <b />
-                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "VÁLVULA PID" }</span>
+                                <span class="truncate text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "VÁLVULA PID" }</span>
                             </span>
-                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("{:.0}% · T {:.1} K", frame.valve_pct, frame.t_real_k) }</span>
+                            <span class="font-mono font-semibold text-[var(--ink)] truncate w-full sm:w-auto text-left sm:text-right">{ format!("{:.0}% · T {:.1} K", frame.valve_pct, frame.t_real_k) }</span>
                         </button>
 
                         <button
                             onclick={select_part_btn("feed")}
                             class={classes!(
-                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2.5", "!py-1.5", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "items-center", "justify-between", "gap-1.5", "min-w-0",
+                                "pointer-events-auto", "jf-card", "jf-callout-tag", "!px-2", "!py-1", "sm:!px-3", "sm:!py-2", "text-[10px]", "sm:text-xs", "transition-all", "cursor-pointer", "flex", "flex-col", "items-start", "gap-0.5", "sm:flex-row", "sm:items-center", "sm:justify-between", "sm:gap-1.5", "min-w-0",
                                 if inspected_part.as_deref() == Some("feed") {
                                     "!border-[var(--coral)] !bg-[#12202f]/95 shadow-md ring-1 ring-[var(--coral)]/35"
                                 } else {
@@ -810,21 +810,21 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                                 if props.selected_reactor == ReactorType::Batch {
                                     html! {
                                         <>
-                                            <span class="flex items-center gap-1.5 min-w-0">
+                                            <span class="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
                                                 <b />
-                                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "FASE LOTE" }</span>
+                                                <span class="truncate text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ "FASE LOTE" }</span>
                                             </span>
-                                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("{} ({:.0}%)", phase_label(frame.phase), frame.fill_target * 100.0) }</span>
+                                            <span class="font-mono font-semibold text-[var(--ink)] truncate w-full sm:w-auto text-left sm:text-right">{ format!("{} ({:.0}%)", phase_label(frame.phase), frame.fill_target * 100.0) }</span>
                                         </>
                                     }
                                 } else {
                                     html! {
                                         <>
-                                            <span class="flex items-center gap-1.5 min-w-0">
+                                            <span class="flex items-center gap-1.5 min-w-0 w-full sm:w-auto">
                                                 <b />
-                                                <span class="truncate text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ format!("RESIDENCIA {:.0} s", frame.residence_s) }</span>
+                                                <span class="truncate text-[9.5px] sm:text-[10px] font-mono uppercase tracking-wider text-[var(--mid)] font-semibold">{ format!("RESIDENCIA {:.0} s", frame.residence_s) }</span>
                                             </span>
-                                            <span class="font-mono font-semibold text-[var(--ink)] truncate">{ format!("F {:.1} L/s", frame.f_m3_s * 1000.0) }</span>
+                                            <span class="font-mono font-semibold text-[var(--ink)] truncate w-full sm:w-auto text-left sm:text-right">{ format!("F {:.1} L/s", frame.f_m3_s * 1000.0) }</span>
                                         </>
                                     }
                                 }
@@ -916,21 +916,21 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
                     <div class="absolute bottom-2 left-2 sm:bottom-4 sm:left-4 z-20 jf-card !p-1 sm:!p-1.5 flex items-center gap-0.5 sm:gap-1">
                         <button
                             onclick={turn_minus_90}
-                            class="jf-btn !px-2 !py-1 !text-[10.5px]"
+                            class="jf-btn !px-1.5 sm:!px-2 !py-0.5 sm:!py-1 !text-[9.5px] sm:!text-[10.5px]"
                             title="Girar -90 grados"
                         >
                             { "-90°" }
                         </button>
                         <button
                             onclick={turn_360}
-                            class="jf-btn on !px-2.5 !py-1 !text-[10.5px]"
+                            class="jf-btn on !px-1.5 sm:!px-2.5 !py-0.5 sm:!py-1 !text-[9.5px] sm:!text-[10.5px]"
                             title="Giro orbital completo 360 grados"
                         >
                             { "360°" }
                         </button>
                         <button
                             onclick={turn_plus_90}
-                            class="jf-btn !px-2 !py-1 !text-[10.5px]"
+                            class="jf-btn !px-1.5 sm:!px-2 !py-0.5 sm:!py-1 !text-[9.5px] sm:!text-[10.5px]"
                             title="Girar +90 grados"
                         >
                             { "+90°" }
@@ -940,14 +940,14 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
 
                         <button
                             onclick={on_zoom_in}
-                            class="jf-btn !w-6 !h-6 sm:!w-7 sm:!h-7 !p-0 flex items-center justify-center !text-xs sm:!text-sm"
+                            class="jf-btn !w-5 !h-5 sm:!w-7 sm:!h-7 !p-0 flex items-center justify-center !text-[11px] sm:!text-sm"
                             title="Acercar (Zoom In)"
                         >
                             { "+" }
                         </button>
                         <button
                             onclick={on_zoom_out}
-                            class="jf-btn !w-6 !h-6 sm:!w-7 sm:!h-7 !p-0 flex items-center justify-center !text-xs sm:!text-sm"
+                            class="jf-btn !w-5 !h-5 sm:!w-7 sm:!h-7 !p-0 flex items-center justify-center !text-[11px] sm:!text-sm"
                             title="Alejar (Zoom Out)"
                         >
                             { "−" }

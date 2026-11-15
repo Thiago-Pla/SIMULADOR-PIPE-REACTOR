@@ -203,6 +203,7 @@ pub fn app() -> Html {
     let is_compact_viewport = use_state(|| initial_compact);
     let show_left_panel = use_state(|| !initial_compact);
     let show_right_panel = use_state(|| !initial_compact);
+    let show_charts = use_state(|| true);
     let last_compact_ref = use_mut_ref(|| initial_compact);
     let show_van_heerden = use_state(|| false);
     let show_activity_panel = use_state(|| false);
@@ -714,10 +715,15 @@ pub fn app() -> Html {
         let manual_valve = manual_valve.clone();
         let feed_flows = feed_flows.clone();
         let recent_events = recent_events.clone();
+        let show_left_panel = show_left_panel.clone();
+        let compact = *is_compact_viewport;
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |scenario: ScenarioKind| {
+            if compact {
+                show_left_panel.set(false);
+            }
             let cmd = CommandPayload::ApplyScenario {
                 scenario,
                 client_seq: 1,
@@ -751,10 +757,15 @@ pub fn app() -> Html {
         let latest_snapshot = latest_snapshot.clone();
         let feed_flows = feed_flows.clone();
         let recent_events = recent_events.clone();
+        let show_left_panel = show_left_panel.clone();
+        let compact = *is_compact_viewport;
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |perturbation: PerturbationKind| {
+            if compact {
+                show_left_panel.set(false);
+            }
             let cmd = CommandPayload::InjectPerturbation {
                 kind: perturbation,
                 client_seq: 1,
@@ -1130,7 +1141,12 @@ pub fn app() -> Html {
 
     let on_open_van_heerden = {
         let show_van_heerden = show_van_heerden.clone();
+        let show_left_panel = show_left_panel.clone();
+        let compact = *is_compact_viewport;
         Callback::from(move |()| {
+            if compact {
+                show_left_panel.set(false);
+            }
             show_van_heerden.set(true);
         })
     };
@@ -1253,6 +1269,7 @@ pub fn app() -> Html {
                                     }
                                     {
                                         if !*focus_mode && *show_left_panel {
+                                            let show_left_close = show_left_panel.clone();
                                             html! {
                                                 <div class="absolute top-1.5 bottom-1.5 left-1.5 w-[268px] max-w-[85vw] lg:static lg:w-[245px] xl:w-[270px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 jf-card overflow-hidden">
                                                     <ScenariosPanel
@@ -1263,6 +1280,7 @@ pub fn app() -> Html {
                                                         on_open_van_heerden={on_open_van_heerden.clone()}
                                                         on_go_to_lobby={on_go_to_lobby.clone()}
                                                         is_lobby={false}
+                                                        on_close_drawer={Some(Callback::from(move |()| show_left_close.set(false)))}
                                                     />
                                                 </div>
                                             }
@@ -1298,23 +1316,53 @@ pub fn app() -> Html {
                                         </div>
                                         {
                                             if !*focus_mode {
+                                                let toggle_charts = {
+                                                    let show_charts = show_charts.clone();
+                                                    Callback::from(move |_| show_charts.set(!*show_charts))
+                                                };
+                                                let t_disp = latest_sample.as_ref().map_or(310.0, |s| s.t_real);
+                                                let ca_disp = latest_sample.as_ref().map_or(1.0, |s| if s.ca > 10.0 { s.ca / 1000.0 } else { s.ca });
+                                                let v_disp = latest_sample.as_ref().map_or(50.0, |s| s.valve_cmd_pct);
                                                 html! {
-                                                    <div class="flex-shrink-0 border-t border-[var(--line)] bg-[#080d14]/85 backdrop-blur-md overflow-hidden">
-                                                        <TelemetryCharts
-                                                            history={(*history_state).clone()}
-                                                            current={(*latest_sample).clone()}
-                                                        />
-                                                        {
-                                                            if *selected_reactor == ReactorType::Pfr {
-                                                                html! {
-                                                                    <PfrAxialChart
-                                                                        axial_ca={pfr_axial_ca}
-                                                                        axial_t={pfr_axial_t}
-                                                                    />
+                                                    <div class="flex-shrink-0 border-t border-[var(--line)] bg-[#080d14]/85 backdrop-blur-md flex flex-col overflow-hidden">
+                                                        <div class="flex items-center justify-between px-2.5 py-1 border-b border-[var(--line)]/70 bg-[#091018]/90 text-[10px] font-mono">
+                                                            <div class="flex items-center gap-2 min-w-0">
+                                                                <span class="jf-tiny !text-[9.5px] font-semibold !text-[var(--ink)]">{ "TELEMETRÍA EN VIVO" }</span>
+                                                                if !*show_charts {
+                                                                    <span class="text-[var(--teal)] truncate tabular-nums">
+                                                                        { format!("T: {:.1} K · CA: {:.2} M · V: {:.0}%", t_disp, ca_disp, v_disp) }
+                                                                    </span>
                                                                 }
-                                                            } else {
-                                                                html! {}
-                                                            }
+                                                            </div>
+                                                            <button
+                                                                type="button"
+                                                                onclick={toggle_charts}
+                                                                class="jf-btn !px-2 !py-0.5 !text-[9.5px] flex items-center gap-1 flex-shrink-0"
+                                                                title={if *show_charts { "Colapsar gráficos inferiores" } else { "Expandir gráficos inferiores" }}
+                                                            >
+                                                                <span>{ "Gráficos" }</span>
+                                                                <span>{ if *show_charts { "▼" } else { "▲" } }</span>
+                                                            </button>
+                                                        </div>
+                                                        if *show_charts {
+                                                            <div class="max-h-[34dvh] sm:max-h-[38dvh] lg:max-h-[42dvh] overflow-y-auto">
+                                                                <TelemetryCharts
+                                                                    history={(*history_state).clone()}
+                                                                    current={(*latest_sample).clone()}
+                                                                />
+                                                                {
+                                                                    if *selected_reactor == ReactorType::Pfr {
+                                                                        html! {
+                                                                            <PfrAxialChart
+                                                                                axial_ca={pfr_axial_ca}
+                                                                                axial_t={pfr_axial_t}
+                                                                            />
+                                                                        }
+                                                                    } else {
+                                                                        html! {}
+                                                                    }
+                                                                }
+                                                            </div>
                                                         }
                                                     </div>
                                                 }
@@ -1325,6 +1373,7 @@ pub fn app() -> Html {
                                     </div>
                                     {
                                         if !*focus_mode && *show_right_panel {
+                                            let show_right_close = show_right_panel.clone();
                                             html! {
                                                 <div class="absolute top-1.5 bottom-1.5 right-1.5 w-[315px] max-w-[90vw] lg:static lg:w-[305px] xl:w-[340px] lg:max-w-none h-[calc(100%-0.75rem)] lg:h-full flex-shrink-0 z-40 lg:z-20 jf-card overflow-hidden">
                                                     <DetailCard
@@ -1353,6 +1402,7 @@ pub fn app() -> Html {
                                                         on_toggle_closeup={on_toggle_closeup}
                                                         on_toggle_cutaway={on_toggle_cutaway}
                                                         on_batch_op={on_batch_op}
+                                                        on_close_drawer={Some(Callback::from(move |()| show_right_close.set(false)))}
                                                     />
                                                 </div>
                                             }

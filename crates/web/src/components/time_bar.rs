@@ -279,10 +279,10 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
         <>
             <header class="jf-card !rounded-none !border-x-0 !border-t-0 !border-b-[var(--line)] min-h-12 xl:h-14 py-1.5 xl:py-0 px-2 sm:px-3.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs select-none z-30 flex-shrink-0 text-[var(--ink)]">
                 // Izquierda: Lobby + Toggle Panel Izquierdo + Badge Unidad Activa
-                <div class="order-1 flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+                <div class="order-1 flex items-center gap-1 sm:gap-2 flex-shrink-0">
                     <button
                         onclick={let cb = props.on_go_to_lobby.clone(); move |_| cb.emit(())}
-                        class="jf-btn on flex items-center gap-1 sm:gap-1.5 !px-2.5 sm:!px-3 !py-1.5 !text-[10.5px] sm:!text-[11px]"
+                        class="jf-btn on flex items-center gap-1 sm:gap-1.5 !px-2 sm:!px-3 !py-1 sm:!py-1.5 !text-[10px] sm:!text-[11px]"
                         title="Salir al Menú Principal / Galería 3D"
                     >
                         <span>{ "← LOBBY" }</span>
@@ -291,7 +291,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     <button
                         onclick={let cb = props.on_toggle_left_panel.clone(); move |_| cb.emit(())}
                         class={classes!(
-                            "jf-btn", "flex", "items-center", "gap-1", "!px-2", "!py-1.5",
+                            "jf-btn", "flex", "items-center", "gap-1", "!px-1.5", "sm:!px-2", "!py-1", "sm:!py-1.5",
                             if props.show_left_panel { Some("teal-on") } else { None }
                         )}
                         title={if props.show_left_panel { "Ocultar Panel Izquierdo" } else { "Mostrar Panel Izquierdo" }}
@@ -313,23 +313,23 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                 </div>
 
                 // Centro: Play/Pausa circular coral + Aceleración + Riel Rewind
-                <div class="order-3 xl:order-2 w-full xl:w-auto flex flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2">
-                    <div class="flex items-center gap-1 bg-[#091018]/80 px-1.5 py-1 border border-[var(--line)]">
+                <div class="order-3 xl:order-2 w-full xl:w-auto flex flex-nowrap sm:flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2">
+                    <div class="flex items-center gap-0.5 sm:gap-1 bg-[#091018]/80 px-1 sm:px-1.5 py-0.5 sm:py-1 border border-[var(--line)] flex-shrink-0">
                         <button
                             onclick={on_toggle_play_pause}
-                            class="w-9 h-9 rounded-full bg-[#0284c7] hover:bg-[#0ea5e9] border border-[var(--coral)] text-white flex items-center justify-center shadow-sm cursor-pointer transition-transform active:scale-95 flex-shrink-0"
+                            class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0284c7] hover:bg-[#0ea5e9] border border-[var(--coral)] text-white flex items-center justify-center shadow-sm cursor-pointer transition-transform active:scale-95 flex-shrink-0"
                             title={if is_paused { "Reanudar simulación (Play)" } else { "Pausar simulación" }}
                         >
                             {
                                 if is_paused {
                                     html! {
-                                        <svg class="w-3.5 h-3.5 ml-0.5" viewBox="0 0 24 24" fill="currentColor">
+                                        <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5 ml-0.5" viewBox="0 0 24 24" fill="currentColor">
                                             <polygon points="6 4 20 12 6 20 6 4" />
                                         </svg>
                                     }
                                 } else {
                                     html! {
-                                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor">
+                                        <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="currentColor">
                                             <rect x="6" y="4" width="4" height="16" rx="1" />
                                             <rect x="14" y="4" width="4" height="16" rx="1" />
                                         </svg>
@@ -347,7 +347,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                         key={text}
                                         onclick={move |_| cb.emit(spd)}
                                         class={classes!(
-                                            "jf-btn", "!px-2", "!py-1", "!text-[10.5px]",
+                                            "jf-btn", "!px-1.5", "sm:!px-2", "!py-0.5", "sm:!py-1", "!text-[10px]", "sm:!text-[10.5px]",
                                             if is_active { Some("on") } else { None }
                                         )}
                                     >
@@ -358,9 +358,10 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }
                     </div>
 
-                    <div class="flex items-center gap-2.5 bg-[#091018]/80 px-2.5 py-1.5 border border-[var(--line)] flex-1 min-w-[160px] sm:flex-initial sm:w-52 xl:w-64">
-                        <span class="text-[10.5px] text-[var(--ink)] font-semibold tracking-[0.08em] whitespace-nowrap tabular-nums">
-                            { format!("RUNTIME // {:.1} S", props.sim_time) }
+                    <div class="flex items-center gap-1.5 sm:gap-2.5 bg-[#091018]/80 px-2 sm:px-2.5 py-1 sm:py-1.5 border border-[var(--line)] flex-1 min-w-[105px] sm:flex-initial sm:w-52 xl:w-64">
+                        <span class="text-[10px] sm:text-[10.5px] text-[var(--ink)] font-semibold tracking-[0.06em] sm:tracking-[0.08em] whitespace-nowrap tabular-nums">
+                            <span class="sm:hidden">{ format!("{:.1}s", props.sim_time) }</span>
+                            <span class="hidden sm:inline">{ format!("RUNTIME // {:.1} S", props.sim_time) }</span>
                         </span>
                         <input
                             type="range"
@@ -385,7 +386,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                 </div>
 
                 // Derecha: Metadatos con divisores verticales + Utilidades
-                <div class="order-2 xl:order-3 flex items-center gap-1.5 sm:gap-2 flex-shrink-0">
+                <div class="order-2 xl:order-3 flex items-center gap-1 sm:gap-2 flex-shrink-0">
                     // TRANSPORT + ROOM ID
                     <div class="hidden md:flex items-center gap-2 pl-2 border-l border-[var(--line)]">
                         <div class="flex flex-col leading-tight">
@@ -409,8 +410,8 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         </div>
                     </div>
 
-                    // Compacto en mobile para room/transport
-                    <div class="flex md:hidden items-center gap-1">
+                    // Compacto en tablet chica para room/transport (oculto en <640px, ya visible en el visor 3D)
+                    <div class="hidden sm:flex md:hidden items-center gap-1">
                         <span class={if is_online { "jf-tag" } else { "jf-tag idle" }}>
                             { transport_label }
                         </span>
@@ -423,11 +424,11 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     {
                         if is_online {
                             html! {
-                                <div class="pl-1.5 border-l border-[var(--line)]">
+                                <div class="pl-1 sm:pl-1.5 border-l border-[var(--line)]">
                                     <button
                                         onclick={on_copy_link}
                                         class={classes!(
-                                            "jf-btn", "flex", "items-center", "gap-1.5", "!px-2", "!py-1.5", "!text-[10px]",
+                                            "jf-btn", "flex", "items-center", "gap-1.5", "!px-1.5", "sm:!px-2", "!py-1", "sm:!py-1.5", "!text-[10px]",
                                             if *copied { Some("teal-on") } else { None }
                                         )}
                                         title="Copiar enlace de invitación a la sala"
@@ -469,7 +470,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 <button
                                     onclick={let cb = props.on_toggle_activity.clone(); move |_| cb.emit(())}
                                     class={classes!(
-                                        "jf-btn", "flex", "items-center", "gap-1.5", "!px-2", "!py-1.5", "!text-[10px]",
+                                        "jf-btn", "flex", "items-center", "gap-1.5", "!px-1.5", "sm:!px-2", "!py-1", "sm:!py-1.5", "!text-[10px]",
                                         if props.activity_open { Some("on") } else { None }
                                     )}
                                     title={if props.activity_open { "Ocultar panel de actividad" } else { "Mostrar actividad y usuarios de la sala" }}
@@ -488,13 +489,13 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }
                     }
 
-                    <div class="pl-1.5 border-l border-[var(--line)] flex items-center gap-1">
+                    <div class="pl-1 sm:pl-1.5 border-l border-[var(--line)] flex items-center gap-1">
                         {
                             if props.children.is_empty() {
                                 html! {
                                     <button
                                         onclick={let cb = props.on_export_csv.clone(); move |_| cb.emit(())}
-                                        class="jf-btn flex items-center gap-1.5 !px-2 !py-1.5 !text-[10px]"
+                                        class="jf-btn flex items-center gap-1.5 !px-1.5 sm:!px-2 !py-1 sm:!py-1.5 !text-[10px]"
                                         title="Descargar registro de telemetría en CSV"
                                     >
                                         <svg class="w-3.5 h-3.5 text-[var(--teal)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -513,7 +514,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         <button
                             onclick={let cb = props.on_toggle_focus.clone(); move |_| cb.emit(())}
                             class={classes!(
-                                "jf-btn", "!p-1.5",
+                                "jf-btn", "!p-1", "sm:!p-1.5",
                                 if props.focus_mode { Some("on") } else { None }
                             )}
                             title="Modo Focus (pantalla 3D completa)"
@@ -526,7 +527,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         <button
                             onclick={let cb = props.on_toggle_right_panel.clone(); move |_| cb.emit(())}
                             class={classes!(
-                                "jf-btn", "flex", "items-center", "gap-1", "!p-1.5",
+                                "jf-btn", "flex", "items-center", "gap-1", "!px-1.5", "sm:!p-1.5", "!py-1", "sm:!py-1.5",
                                 if props.show_right_panel { Some("teal-on") } else { None }
                             )}
                             title={if props.show_right_panel { "Ocultar Panel Derecho" } else { "Mostrar Panel Derecho" }}

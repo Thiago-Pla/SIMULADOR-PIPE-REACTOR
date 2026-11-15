@@ -325,8 +325,14 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
     }
 
     html! {
-        <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-4 select-none">
-            <div class="jf-card !bg-[#0c141d]/95 border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-5 sm:p-6 text-xs text-[var(--ink)] max-h-[95vh] overflow-y-auto">
+        <div
+            onclick={on_close_click.clone()}
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-2 sm:p-4 select-none"
+        >
+            <div
+                onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}
+                class="jf-card !bg-[#0c141d]/95 border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-3 sm:p-6 text-xs text-[var(--ink)] max-h-[92dvh] overflow-y-auto"
+            >
                 <div class="jf-ct !mb-2">
                     <span>{ "VAN HEERDEN STABILITY DIAGRAM" }</span>
                     <small>{ "THERMAL ANALYSIS" }</small>
@@ -400,7 +406,7 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         >
                             { "i" }
                         </button>
-                        <div class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-7 w-72 sm:w-80 p-3 jf-card !bg-[#0c141d]/98 border border-[var(--line)] shadow-xl text-[11px] text-[var(--ink)] leading-relaxed z-30 space-y-1.5">
+                        <div class="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute right-0 top-7 w-[min(20rem,calc(100vw-3rem))] p-3 jf-card !bg-[#0c141d]/98 border border-[var(--line)] shadow-xl text-[11px] text-[var(--ink)] leading-relaxed z-30 space-y-1.5">
                             <p class="font-semibold text-[var(--ink)]">
                                 { "Operación actual (marcador claro/azul)" }
                             </p>

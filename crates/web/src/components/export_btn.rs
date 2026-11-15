@@ -93,9 +93,9 @@ pub fn export_btn(props: &ExportBtnProps) -> Html {
     });
 
     let button_class = if is_disabled {
-        "jf-btn flex items-center gap-1.5 !px-2.5 !py-1.5 !text-[10.5px] opacity-45 cursor-not-allowed"
+        "jf-btn flex items-center gap-1.5 !px-1.5 sm:!px-2.5 !py-1 sm:!py-1.5 !text-[10.5px] opacity-45 cursor-not-allowed"
     } else {
-        "jf-btn flex items-center gap-1.5 !px-2.5 !py-1.5 !text-[10.5px]"
+        "jf-btn flex items-center gap-1.5 !px-1.5 sm:!px-2.5 !py-1 sm:!py-1.5 !text-[10.5px]"
     };
 
     html! {
