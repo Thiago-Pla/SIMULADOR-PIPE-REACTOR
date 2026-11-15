@@ -20,6 +20,10 @@
   <img src="docs/screenshots/lobby.gif" alt="Lobby interactivo 3D del simulador mostrando los reactores CSTR, Batch y PFR" width="100%" />
 </p>
 
+<p align="center">
+  <img src="docs/screenshots/cstr-room.jpg" alt="Sala de simulación de Reactor CSTR con visor 3D interactivo, telemetría en vivo, lazo PID y corrientes de entrada" width="100%" />
+</p>
+
 ---
 
 
