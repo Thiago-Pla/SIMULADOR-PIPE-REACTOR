@@ -191,7 +191,7 @@ pub fn github_team_modal() -> Html {
     };
 
     html! {
-        <div class="fixed top-2.5 right-2.5 sm:top-4 sm:right-4 md:top-5 md:right-6 z-50 select-none">
+        <div class="fixed top-2.5 left-2.5 sm:top-4 sm:left-4 md:top-5 md:left-6 z-50 select-none">
             <button
                 onclick={on_toggle.clone()}
                 class={classes!(
@@ -209,7 +209,7 @@ pub fn github_team_modal() -> Html {
                 </svg>
                 <span class="hidden min-[400px]:inline text-[10px] sm:text-xs font-semibold tracking-wider">{ "Integrantes" }</span>
                 <span class={if *is_open {
-                    "px-1.5 py-0.5 bg-black/25 text-[9.5px] sm:text-[10px] font-mono font-bold text-white rounded-sm"
+                    "px-1.5 py-0.5 bg-black/25 text-[9.5px] sm:text-[10px] font-mono font-bold text-white rounded-md"
                 } else {
                     "jf-tag !text-[9px] sm:!text-[9.5px]"
                 }}>
@@ -220,7 +220,7 @@ pub fn github_team_modal() -> Html {
             {
                 if *is_open {
                     html! {
-                        <div class="jf-card !bg-[#0c141d]/95 backdrop-blur-md border border-[var(--line)] absolute top-10 sm:top-12 right-0 w-[min(22rem,calc(100vw-1.25rem))] max-h-[calc(100dvh-4.5rem)] overflow-y-auto p-3.5 sm:p-4 shadow-xl flex flex-col gap-3 text-left text-[var(--ink)]">
+                        <div class="jf-card !bg-[#0c141d]/95 backdrop-blur-md border border-[var(--line)] absolute top-10 sm:top-12 left-0 w-[min(22rem,calc(100vw-1.25rem))] max-h-[calc(100dvh-4.5rem)] overflow-y-auto p-3.5 sm:p-4 shadow-xl flex flex-col gap-3 text-left text-[var(--ink)]">
                             <div class="flex items-center justify-between pb-2.5 border-b border-[var(--line)]">
                                 <div>
                                     <div class="jf-ct">
@@ -245,7 +245,7 @@ pub fn github_team_modal() -> Html {
                                 href="https://github.com/Thiago-Pla/SIMULADOR-PIPE-REACTOR"
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                class="p-2.5 bg-[#091018]/85 border border-[var(--teal)]/45 hover:border-[var(--coral)] transition-all flex items-center justify-between group"
+                                class="p-2.5 rounded-xl bg-[#091018]/85 border border-[var(--teal)]/45 hover:border-[var(--coral)] transition-all flex items-center justify-between group"
                             >
                                 <div class="flex items-center gap-2">
                                     <span class="jf-dot !mr-0" />
@@ -286,7 +286,7 @@ pub fn github_team_modal() -> Html {
                                         html! {
                                             <div
                                                 key={m.id.clone()}
-                                                class="p-2 bg-[#091018]/85 hover:bg-[#12202f] border border-[var(--line)] transition-all flex items-center justify-between"
+                                                class="p-2 rounded-xl bg-[#091018]/85 hover:bg-[#12202f] border border-[var(--line)] transition-all flex items-center justify-between"
                                             >
                                                 <div class="min-w-0 text-left">
                                                     <div class="text-xs font-bold text-[var(--ink)] truncate">
@@ -334,7 +334,7 @@ pub fn github_team_modal() -> Html {
                             {
                                 if *show_add_form {
                                     html! {
-                                        <div class="p-2.5 bg-[#091018]/90 border border-[var(--line)] flex flex-col gap-2 text-xs">
+                                        <div class="p-2.5 rounded-xl bg-[#091018]/90 border border-[var(--line)] flex flex-col gap-2 text-xs">
                                             <div class="jf-tiny font-bold text-[var(--coral)]">
                                                 { "Añadir Integrante" }
                                             </div>
@@ -343,21 +343,21 @@ pub fn github_team_modal() -> Html {
                                                 placeholder="Nombre completo"
                                                 value={(*new_name).clone()}
                                                 oninput={on_input_name}
-                                                class="bg-[#080d14] border border-[var(--line)] rounded-sm px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
+                                                class="bg-[#080d14] border border-[var(--line)] rounded-lg px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
                                             />
                                             <input
                                                 type="text"
                                                 placeholder="GitHub (ej: usuario o link)"
                                                 value={(*new_github).clone()}
                                                 oninput={on_input_github}
-                                                class="bg-[#080d14] border border-[var(--line)] rounded-sm px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
+                                                class="bg-[#080d14] border border-[var(--line)] rounded-lg px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
                                             />
                                             <input
                                                 type="text"
                                                 placeholder="Rol o módulo"
                                                 value={(*new_role).clone()}
                                                 oninput={on_input_role}
-                                                class="bg-[#080d14] border border-[var(--line)] rounded-sm px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
+                                                class="bg-[#080d14] border border-[var(--line)] rounded-lg px-2.5 py-1.5 text-[var(--ink)] text-xs focus:outline-none focus:border-[var(--coral)]"
                                             />
                                             <div class="flex items-center justify-end gap-2 pt-1">
                                                 <button

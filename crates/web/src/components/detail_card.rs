@@ -227,7 +227,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
 
                 // Grilla 2x2 de KPIs con tipografía .jf-big
                 <div class="grid grid-cols-2 gap-2">
-                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                    <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Real Reactor" }</span>
                         <div class="jf-big !text-2xl mt-1">
                             {
@@ -249,7 +249,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                         </span>
                     </div>
 
-                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                    <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Medida RTD" }</span>
                         <div class="jf-big !text-2xl mt-1">
                             {
@@ -265,7 +265,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                         </span>
                     </div>
 
-                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                    <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Conversión de A" }</span>
                         <div class="jf-big !text-2xl !text-[var(--teal)] mt-1">
                             { conversion.trim_end_matches('%') }
@@ -274,7 +274,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                         <span class="jf-tiny !text-[9px] mt-1">{ "Rendimiento" }</span>
                     </div>
 
-                    <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col justify-between">
+                    <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Camisa" }</span>
                         <div class="jf-big !text-2xl mt-1">
                             {
@@ -290,7 +290,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 </div>
 
                 // Medidor de carga térmica de 36 celdas (Evolución Térmica 280–370 K)
-                <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col gap-1.5">
+                <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
                     <div class="flex justify-between items-center">
                         <span class="jf-tiny !text-[9.5px] font-semibold !text-[var(--ink)]">
                             { "Evolución Térmica 280–370 K" }

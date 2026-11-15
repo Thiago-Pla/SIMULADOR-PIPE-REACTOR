@@ -252,7 +252,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                             type="text"
                             readonly=true
                             value={(*fallback_link).clone()}
-                            class="flex-1 px-3 py-1.5 bg-[#080d14] border border-[var(--line)] text-[var(--ink)] text-xs select-all focus:outline-none focus:border-[var(--coral)]"
+                            class="flex-1 px-3 py-1.5 rounded-lg bg-[#080d14] border border-[var(--line)] text-[var(--ink)] text-xs select-all focus:outline-none focus:border-[var(--coral)]"
                             onclick={|e: MouseEvent| {
                                 if let Some(Ok(input)) =
                                     e.target().map(|t| t.dyn_into::<HtmlInputElement>())
@@ -277,7 +277,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
 
     html! {
         <>
-            <header class="jf-card !rounded-none !border-x-0 !border-t-0 !border-b-[var(--line)] min-h-12 xl:h-14 py-1.5 xl:py-0 px-2 sm:px-3.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs select-none z-30 flex-shrink-0 text-[var(--ink)]">
+            <header class="jf-card mx-1.5 sm:mx-2.5 lg:mx-3 mt-1.5 sm:mt-2 min-h-12 xl:h-14 py-1.5 xl:py-0 px-2 sm:px-3.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs select-none z-30 flex-shrink-0 text-[var(--ink)]">
                 // Izquierda: Lobby + Toggle Panel Izquierdo + Badge Unidad Activa
                 <div class="order-1 flex items-center gap-1 sm:gap-2 flex-shrink-0">
                     <button
@@ -303,7 +303,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         <span class="text-[10px] font-semibold sm:hidden">{ "Menú" }</span>
                     </button>
 
-                    <div class="hidden sm:flex items-center px-2.5 py-1 bg-[#091018]/80 border border-[var(--line)] whitespace-nowrap">
+                    <div class="hidden sm:flex items-center px-2.5 py-1 rounded-xl bg-[#091018]/80 border border-[var(--line)] whitespace-nowrap">
                         <span class={if props.has_alarm { "jf-dot hot" } else { "jf-dot" }} />
                         <span class="text-[10.5px] font-semibold tracking-[0.12em] uppercase text-[var(--ink)]">
                             <span class="md:hidden">{ reactor_label }</span>
@@ -314,7 +314,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
 
                 // Centro: Play/Pausa circular coral + Aceleración + Riel Rewind
                 <div class="order-3 xl:order-2 w-full xl:w-auto flex flex-nowrap sm:flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2">
-                    <div class="flex items-center gap-0.5 sm:gap-1 bg-[#091018]/80 px-1 sm:px-1.5 py-0.5 sm:py-1 border border-[var(--line)] flex-shrink-0">
+                    <div class="flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#091018]/80 px-1 sm:px-1.5 py-0.5 sm:py-1 border border-[var(--line)] flex-shrink-0">
                         <button
                             onclick={on_toggle_play_pause}
                             class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0284c7] hover:bg-[#0ea5e9] border border-[var(--coral)] text-white flex items-center justify-center shadow-sm cursor-pointer transition-transform active:scale-95 flex-shrink-0"
@@ -358,7 +358,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }
                     </div>
 
-                    <div class="flex items-center gap-1.5 sm:gap-2.5 bg-[#091018]/80 px-2 sm:px-2.5 py-1 sm:py-1.5 border border-[var(--line)] flex-1 min-w-[105px] sm:flex-initial sm:w-52 xl:w-64">
+                    <div class="flex items-center gap-1.5 sm:gap-2.5 rounded-xl bg-[#091018]/80 px-2 sm:px-2.5 py-1 sm:py-1.5 border border-[var(--line)] flex-1 min-w-[105px] sm:flex-initial sm:w-52 xl:w-64">
                         <span class="text-[10px] sm:text-[10.5px] text-[var(--ink)] font-semibold tracking-[0.06em] sm:tracking-[0.08em] whitespace-nowrap tabular-nums">
                             <span class="sm:hidden">{ format!("{:.1}s", props.sim_time) }</span>
                             <span class="hidden sm:inline">{ format!("RUNTIME // {:.1} S", props.sim_time) }</span>

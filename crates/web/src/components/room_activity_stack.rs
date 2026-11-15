@@ -92,14 +92,14 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                             <span>{ format!("{} ACTIVOS", props.users.len()) }</span>
                         </div>
                         if props.users.is_empty() {
-                            <div class="text-[11px] text-[var(--mid)] italic py-1.5 px-2 bg-[#091018]/80 border border-[var(--line)]">
+                            <div class="text-[11px] text-[var(--mid)] italic py-1.5 px-2 rounded-lg bg-[#091018]/80 border border-[var(--line)]">
                                 { "No hay otros usuarios en la sala" }
                             </div>
                         } else {
                             <div class="flex flex-col gap-1.5">
                                 { for props.users.iter().map(|user| {
                                     html! {
-                                        <div class="flex items-center justify-between p-1.5 bg-[#091018]/80 border border-[var(--line)]">
+                                        <div class="flex items-center justify-between p-1.5 rounded-lg bg-[#091018]/80 border border-[var(--line)]">
                                             <div class="flex items-center gap-1.5 min-w-0">
                                                 <span class="jf-dot !mr-0 !w-1.5 !h-1.5 flex-shrink-0"></span>
                                                 <span class="font-semibold text-[var(--ink)] truncate max-w-[110px]" title={user.user_name.clone()}>
@@ -126,7 +126,7 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                             <span class="text-[9px] text-[var(--teal)] font-semibold">{ format!("{} EVTS", props.events.len()) }</span>
                         </div>
                         if props.events.is_empty() {
-                            <div class="text-[11px] text-[var(--mid)] italic py-2 px-2 text-center bg-[#091018]/80 border border-[var(--line)]">
+                            <div class="text-[11px] text-[var(--mid)] italic py-2 px-2 rounded-lg text-center bg-[#091018]/80 border border-[var(--line)]">
                                 { "Esperando actividad en la sala..." }
                             </div>
                         } else {
@@ -134,7 +134,7 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                                 // `Sala` ya entrega `recent_events` en orden LIFO (push_front), por lo que iteramos directo sin `.rev()`.
                                 { for props.events.iter().map(|evt| {
                                     html! {
-                                        <div class="flex flex-col gap-0.5 p-1.5 bg-[#091018]/80 border border-[var(--line)] text-[10.5px]">
+                                        <div class="flex flex-col gap-0.5 p-1.5 rounded-lg bg-[#091018]/80 border border-[var(--line)] text-[10.5px]">
                                             <div class="flex items-center justify-between text-[9.5px] text-[var(--mid)]">
                                                 <span class="font-semibold text-[var(--coral)]">
                                                     { format!("[T={:.1}S]", evt.sim_time_s) }

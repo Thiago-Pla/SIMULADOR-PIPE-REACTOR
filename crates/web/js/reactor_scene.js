@@ -334,7 +334,7 @@ export class ReactorScene {
     const shadowGeo = new THREE.PlaneGeometry(4.2, 4.2);
     this.groundShadow = new THREE.Mesh(shadowGeo, shadowMat);
     this.groundShadow.rotation.x = -Math.PI / 2;
-    this.groundShadow.position.set(0, -1.64, 0);
+    this.groundShadow.position.set(0, -2.08, 0);
     this.groundShadow.userData.noPick = true;
     this.groundShadow.visible = false;
     this.scene.add(this.groundShadow);
@@ -1124,6 +1124,16 @@ export class ReactorScene {
     } else {
       if (wasGallery || reactorChanged) {
         this._snapNextFrame = true;
+        this.spinQuat.copy(this.homeQuat);
+        this.targetSpinQuat.copy(this.homeQuat);
+        this.turnQueue = 0;
+        const activeGrp =
+          selectedReactor === 'cstr'
+            ? this.cstrGroup
+            : selectedReactor === 'batch'
+            ? this.batchGroup
+            : this.pfrGroup;
+        if (activeGrp) activeGrp.position.set(0, 0, 0);
       }
       this.setCutaway(this.cutawayActive);
     }
@@ -1388,9 +1398,8 @@ export class ReactorScene {
       const wideOpScale =
         aspect > 2.1 ? Math.min(1.35, aspect / 2.1) : 1.0;
       const targetCamZ = 8.8 * Math.max(1.0, narrowOpScale, lowHeightOpScale, wideOpScale);
-      const targetCamY = 0.05;
-      this.camera.position.z += (targetCamZ - this.camera.position.z) * 0.12;
-      this.camera.position.y += (targetCamY - this.camera.position.y) * 0.12;
+      this.camera.position.z = targetCamZ;
+      this.camera.position.y = 0.0;
 
       const activeGrp =
         this.selectedReactor === 'cstr'
@@ -1399,8 +1408,7 @@ export class ReactorScene {
           ? this.batchGroup
           : this.pfrGroup;
       activeGrp.visible = true;
-      this._tmpVec.set(0, -0.05 + idleHover, 0);
-      activeGrp.position.lerp(this._tmpVec, 0.15);
+      activeGrp.position.set(0, 0, 0);
       activeGrp.quaternion.copy(this.spinQuat);
       const sc = Math.max(0.55, Math.min(3.4, this.zoomState));
       activeGrp.scale.set(sc, sc, sc);

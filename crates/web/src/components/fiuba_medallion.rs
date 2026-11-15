@@ -25,7 +25,7 @@ pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
                 "inline-flex",
                 "items-center",
                 "justify-center",
-                "rounded-sm",
+                "rounded-xl",
                 "p-[2px]",
                 "bg-[#0c141d]/90",
                 "border",
@@ -41,7 +41,7 @@ pub fn fiuba_medallion(props: &FiubaMedallionProps) -> Html {
             style={style}
             title="Facultad de Ingeniería · Universidad de Buenos Aires"
         >
-            <div class="w-full h-full bg-[#080d14] flex items-center justify-center overflow-hidden p-1.5">
+            <div class="w-full h-full rounded-[10px] bg-[#080d14] flex items-center justify-center overflow-hidden p-1.5">
                 <img
                     src="/assets/logo.png"
                     alt="FIUBA"

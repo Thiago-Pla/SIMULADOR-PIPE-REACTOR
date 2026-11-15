@@ -7,8 +7,8 @@
   --panel-elevated: rgba(16, 27, 39, 0.95);
   --line: #182b3c;
   --line-strong: #25445e;
-  --ink: #e8f4f3;
-  --mid: #8ab0b3;
+  --ink: #f8fafc;
+  --mid: #9cb8be;
   --faint: #4e7376;
   --coral: #38bdf8;
   --teal: #0ea5e9;
@@ -32,8 +32,9 @@
   --accent-sky: #60a5fa;
   --shadow: 0, 0, 0;
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --font-display: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Helvetica Neue', system-ui, sans-serif;
+  --font-display: var(--font-apple);
+  --font-mono: var(--font-apple);
 }
 
 [data-light="day"],
@@ -46,8 +47,8 @@
   --panel-elevated: rgba(16, 27, 39, 0.95);
   --line: #182b3c;
   --line-strong: #25445e;
-  --ink: #e8f4f3;
-  --mid: #8ab0b3;
+  --ink: #f8fafc;
+  --mid: #9cb8be;
   --faint: #4e7376;
   --coral: #38bdf8;
   --teal: #0ea5e9;
@@ -71,8 +72,9 @@ pre,
 svg text,
 .font-mono,
 .font-mono-custom {
-  font-family: var(--font-mono);
+  font-family: var(--font-apple);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -80,8 +82,9 @@ svg text,
 
 .font-display,
 .jf-big {
-  font-family: var(--font-display);
+  font-family: var(--font-apple);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
 }
 
 body {
@@ -161,7 +164,7 @@ input[type="number"] {
 .scada-kv-pill {
   background-color: rgba(12, 20, 29, 0.85);
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: 8px;
   padding: 0.22rem 0.55rem;
   font-weight: 600;
   color: var(--ink);
@@ -176,7 +179,7 @@ input[type="number"] {
   height: 2.1rem;
   background-color: rgba(12, 20, 29, 0.85);
   border: 1px solid var(--line);
-  border-radius: 2px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   padding: 0 0.5rem;
@@ -195,7 +198,7 @@ input[type="number"] {
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid var(--card-border);
   box-shadow: var(--card-shadow);
-  border-radius: 2px;
+  border-radius: 14px;
 }
 
 /* Reglas estrictas para el lienzo 3D de Three.js — Previene distorsión de relación de aspecto o colapso vertical */
@@ -224,7 +227,7 @@ input[type="number"] {
 }
 ::-webkit-scrollbar-thumb {
   background: rgba(138, 176, 179, 0.25);
-  border-radius: 2px;
+  border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(56, 189, 248, 0.55);

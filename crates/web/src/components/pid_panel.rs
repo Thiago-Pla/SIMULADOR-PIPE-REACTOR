@@ -137,7 +137,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                 </div>
 
                 // Temperatura SP
-                <div class="bg-[#091018]/80 p-2 border border-[var(--line)] flex flex-col gap-1.5">
+                <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
                     <div class="flex justify-between items-center text-[11px]">
                         <span class="jf-tiny !text-[9.5px]">{ "Temperatura SP" }</span>
                         <span class="font-bold text-[12px] text-[var(--ink)] tabular-nums">
@@ -166,7 +166,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
                 // Apertura Válvula (pista estilo .armrow + slider)
                 <div class={classes!(
-                    "p-2", "border", "flex", "flex-col", "gap-1.5", "transition-all",
+                    "p-2", "rounded-xl", "border", "flex", "flex-col", "gap-1.5", "transition-all",
                     if is_auto {
                         "bg-[#091018]/80 border-[var(--line)]"
                     } else {
@@ -231,7 +231,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         { "Sintonía PID (Kp · Ti · Td)" }
                     </span>
                     <div class="grid grid-cols-3 gap-1.5">
-                        <div class="bg-[#091018]/85 p-1.5 border border-[var(--line)] flex flex-col">
+                        <div class="bg-[#091018]/85 p-1.5 rounded-lg border border-[var(--line)] flex flex-col">
                             <span class="jf-tiny !text-[8.5px]">{ "Kp" }</span>
                             <input
                                 type="number"
@@ -256,7 +256,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                             />
                         </div>
 
-                        <div class="bg-[#091018]/85 p-1.5 border border-[var(--line)] flex flex-col">
+                        <div class="bg-[#091018]/85 p-1.5 rounded-lg border border-[var(--line)] flex flex-col">
                             <span class="jf-tiny !text-[8.5px]">{ "Ti (s)" }</span>
                             <input
                                 type="number"
@@ -281,7 +281,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                             />
                         </div>
 
-                        <div class="bg-[#091018]/85 p-1.5 border border-[var(--line)] flex flex-col">
+                        <div class="bg-[#091018]/85 p-1.5 rounded-lg border border-[var(--line)] flex flex-col">
                             <span class="jf-tiny !text-[8.5px]">{ "Td (s)" }</span>
                             <input
                                 type="number"

@@ -12,7 +12,7 @@
     content="Simulador de Reactores Químicos 3D Interactivo Open Source, desarrollado por alumnos de la Universidad de Buenos Aires (FIUBA)." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script type="importmap">
     {
       "imports": {
@@ -32,8 +32,9 @@
             '18': '4.5rem',
           },
           fontFamily: {
-            display: ['Inter', 'system-ui', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'monospace'],
+            sans: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"SF Pro Text"', 'Inter', '"Helvetica Neue"', 'system-ui', 'sans-serif'],
+            display: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"SF Pro Text"', 'Inter', '"Helvetica Neue"', 'system-ui', 'sans-serif'],
+            mono: ['-apple-system', 'BlinkMacSystemFont', '"SF Pro Display"', '"SF Pro Text"', 'Inter', '"Helvetica Neue"', 'system-ui', 'sans-serif'],
           },
           colors: {
             coral: 'var(--coral)',
@@ -57,8 +58,8 @@
     :root {
       --bg: #080d14;
       --bg2: #04070b;
-      --ink: #e8f4f3;
-      --mid: #8ab0b3;
+      --ink: #f8fafc;
+      --mid: #9cb8be;
       --faint: #4e7376;
       --line: #182b3c;
       --coral: #38bdf8;
@@ -68,14 +69,18 @@
       --card-strong: rgba(15, 25, 36, 0.94);
       --card-border: rgba(56, 189, 248, 0.20);
       --card-shadow: 0 0.5rem 2.2rem rgba(0, 0, 0, 0.55);
+      --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Helvetica Neue', system-ui, sans-serif;
     }
 
     html, body {
       height: 100%;
       background: var(--bg);
       color: var(--ink);
-      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-family: var(--font-apple);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: -0.011em;
       -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
       user-select: none;
     }
 
@@ -92,7 +97,7 @@
       -webkit-backdrop-filter: blur(10px);
       border: 1px solid var(--card-border);
       box-shadow: var(--card-shadow);
-      border-radius: 2px;
+      border-radius: 14px;
     }
 
     /* Cabecera numerada de sección: barra izquierda coral + índice derecha */
@@ -100,9 +105,10 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
-      font-size: 0.76rem;
+      font-family: var(--font-apple);
+      font-size: 0.78rem;
       font-weight: 600;
-      letter-spacing: 0.14em;
+      letter-spacing: 0.03em;
       text-transform: uppercase;
       color: var(--ink);
     }
@@ -111,46 +117,51 @@
       padding-left: 0.55rem;
     }
     .jf-ct small {
-      font-size: 0.64rem;
+      font-size: 0.68rem;
       color: var(--faint);
-      font-weight: 400;
+      font-weight: 500;
     }
 
     /* Tipografía de números grandes */
     .jf-big {
-      font: 700 2.05rem/1 'Inter', sans-serif;
+      font: 700 2.05rem/1 var(--font-apple);
+      font-variant-numeric: tabular-nums;
       color: var(--ink);
-      letter-spacing: -0.02em;
+      letter-spacing: -0.025em;
     }
     .jf-big small {
-      font: 500 0.88rem 'Inter', sans-serif;
+      font: 500 0.88rem var(--font-apple);
       color: var(--mid);
       margin-left: 0.22rem;
     }
 
-    /* Tipografía display Inter */
+    /* Tipografía display Apple */
     .font-display {
-      font-family: 'Inter', system-ui, sans-serif;
+      font-family: var(--font-apple);
+      letter-spacing: -0.02em;
     }
 
     /* Etiquetas técnicas diminutas */
     .jf-tiny {
-      font-size: 0.64rem;
-      letter-spacing: 0.14em;
+      font-family: var(--font-apple);
+      font-size: 0.66rem;
+      font-weight: 500;
+      letter-spacing: 0.035em;
       text-transform: uppercase;
       color: var(--mid);
     }
 
-    /* Botones técnicos cuadrados */
+    /* Botones técnicos */
     .jf-btn {
-      font: 500 0.72rem 'JetBrains Mono', monospace;
-      letter-spacing: 0.1em;
+      font: 600 0.74rem var(--font-apple);
+      font-variant-numeric: tabular-nums;
+      letter-spacing: 0.02em;
       text-transform: uppercase;
       color: var(--ink);
       background: rgba(16, 27, 38, 0.85);
       border: 1px solid var(--line);
       padding: 0.4rem 0.68rem;
-      border-radius: 2px;
+      border-radius: 9px;
       cursor: pointer;
       transition: background 0.15s, color 0.15s, border-color 0.15s, transform 0.1s;
     }
@@ -176,14 +187,15 @@
 
     /* Píldoras de estado (ctag) */
     .jf-tag {
-      font-size: 0.6rem;
-      letter-spacing: 0.12em;
+      font-family: var(--font-apple);
+      font-size: 0.62rem;
+      letter-spacing: 0.035em;
       padding: 0.18rem 0.48rem;
       background: #0369a1;
       color: #fff;
       font-weight: 600;
       text-transform: uppercase;
-      border-radius: 1px;
+      border-radius: 6px;
     }
     .jf-tag.hot {
       background: #0284c7;
@@ -220,6 +232,7 @@
     .jf-cellbar i {
       flex: 1;
       background: var(--line);
+      border-radius: 3px;
       transition: background 0.15s;
     }
 
@@ -228,8 +241,9 @@
       display: flex;
       align-items: center;
       gap: 0.55rem;
-      font-size: 0.68rem;
-      letter-spacing: 0.08em;
+      font-family: var(--font-apple);
+      font-size: 0.7rem;
+      letter-spacing: 0.02em;
       color: var(--ink);
     }
     .jf-armbar {
@@ -237,12 +251,13 @@
       flex: 1;
       height: 0.42rem;
       background: var(--line);
-      border-radius: 1px;
+      border-radius: 9999px;
       overflow: hidden;
     }
     .jf-armfill {
       height: 100%;
       background: var(--coral);
+      border-radius: 9999px;
       transition: width 0.15s ease;
     }
     .jf-armfill.teal {
@@ -267,11 +282,14 @@
       align-items: center;
       justify-content: space-between;
       padding: 0.36rem 0.5rem;
+      border: 1px solid var(--line);
       border-left: 3px solid var(--line);
+      border-radius: 8px;
+      margin-bottom: 0.25rem;
       background: rgba(10, 17, 25, 0.65);
-      border-bottom: 1px solid var(--line);
-      font-size: 0.68rem;
-      letter-spacing: 0.08em;
+      font-family: var(--font-apple);
+      font-size: 0.7rem;
+      letter-spacing: 0.02em;
       color: var(--mid);
     }
     .jf-sub.active {
@@ -288,6 +306,7 @@
       width: 100%;
       height: 3px;
       background: var(--line);
+      border-radius: 9999px;
       outline: none;
       cursor: pointer;
     }
@@ -316,9 +335,10 @@
 
     /* Etiquetas de callout 3D */
     .jf-callout-tag {
-      font-size: 0.72rem;
+      font-family: var(--font-apple);
+      font-size: 0.74rem;
       font-weight: 600;
-      letter-spacing: 0.12em;
+      letter-spacing: 0.025em;
       color: var(--ink);
       text-transform: uppercase;
       display: inline-flex;
@@ -362,7 +382,7 @@
         font-size: 1.55rem;
       }
       .jf-ct {
-        letter-spacing: 0.08em;
+        letter-spacing: 0.02em;
       }
     }
   </style>
