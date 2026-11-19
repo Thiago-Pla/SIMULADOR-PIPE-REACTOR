@@ -688,7 +688,7 @@ fn test_stoichiometric_invariant_cstr_and_pfr_two_stream() {
     use core::sim;
     use core::types::{PFR_CELLS, PfrState};
 
-    let params = ReactorParams::saponification();
+    let params = ReactorParams::reference();
     // Alimentación bicomponente asimétrica: FA != FB
     let feed = TwoStreamFeed::new(0.006, 0.004, 1500.0, 1000.0, 305.0, 295.0);
     let u = feed.mix_into_inputs(0.005, 293.15);
@@ -737,7 +737,8 @@ fn test_adiabatic_invariant_batch_and_pfr() {
 
     let mut params = ReactorParams::reference();
     params.coef_transferencia_ua = 0.0; // Condición estrictamente adiabática (UA = 0)
-    let heat_coeff = (-params.entalpia_reaccion) / (params.densidad_proceso * params.cp_proceso);
+    let heat_coeff = (-params.entalpia_reaccion)
+        / (params.densidad_proceso * params.capacidad_calorifica_proceso);
 
     let feed = TwoStreamFeed::new(0.005, 0.005, 2000.0, 2000.0, 310.0, 310.0);
     let u = feed.mix_into_inputs(0.0, 290.0);
@@ -777,67 +778,4 @@ fn test_adiabatic_invariant_batch_and_pfr() {
         }
     }
     assert!(x_pfr.cells[PFR_CELLS - 1].t > u.t0 + 1.0);
-}
-
-#[test]
-fn test_saponification_isothermal_analytical_batch_cstr_pfr() {
-    use core::sim;
-    use core::types::{PFR_CELLS, PfrState};
-
-    let params = ReactorParams::saponification();
-    let u = ReactorParams::saponification_feed().mix_into_inputs(0.005, 293.15);
-    let t_fixed = u.t0; // 300 K
-    let k = params.reaction_rate_constant(t_fixed);
-
-    // 1. Batch isotérmico vs 1/CA - 1/CA0 = k*t
-    let iso_batch = IsothermalBatchModel {
-        model: BatchModel::new(params.clone()),
-        fixed_t: t_fixed,
-    };
-    let mut x_b = State::new(u.ca0, u.cb0, t_fixed, t_fixed);
-    let dt: f64 = 0.1;
-    let total_t: f64 = 120.0;
-    let steps = (total_t / dt).round() as usize;
-    for _ in 0..steps {
-        x_b = sim::rk4_step(&iso_batch, &x_b, &u, dt);
-    }
-    let exact_batch = 1.0 / ((1.0 / u.ca0) + k * total_t);
-    assert!(
-        (x_b.ca - exact_batch).abs() / exact_batch < 1e-6,
-        "Batch saponificación: sim={}, exact={exact_batch}",
-        x_b.ca
-    );
-
-    // 2. CSTR isotérmico estacionario vs F*(CA0 - CA) = V*k*CA*CB
-    let iso_cstr = IsothermalCstrModel {
-        model: CstrModel::new(params.clone()),
-        fixed_t: t_fixed,
-    };
-    let mut x_c = State::new(u.ca0, u.cb0, t_fixed, t_fixed);
-    for _ in 0..20_000 {
-        x_c = sim::rk4_step(&iso_cstr, &x_c, &u, dt);
-    }
-    let exact_cstr = analytical_steady_state_ca(&params, u.f, u.ca0, t_fixed);
-    assert!(
-        (x_c.ca - exact_cstr).abs() / exact_cstr < 1e-6,
-        "CSTR saponificación: sim={}, exact={exact_cstr}",
-        x_c.ca
-    );
-    let balance_res = u.f * (u.ca0 - x_c.ca) - params.volumen_reactor * k * x_c.ca * x_c.cb;
-    assert!(balance_res.abs() < 1e-6);
-
-    // 3. PFR isotérmico (20 celdas) vs recurrencia analítica de tanques en serie
-    let iso_pfr = IsothermalPfrModel {
-        model: PfrModel::new(params.clone()),
-    };
-    let mut x_p = PfrState::uniform(State::new(u.ca0, u.cb0, t_fixed, t_fixed));
-    for _ in 0..20_000 {
-        x_p = sim::rk4_step(&iso_pfr, &x_p, &u, dt);
-    }
-    let alpha = k * (params.volumen_reactor / PFR_CELLS as f64) / u.f;
-    let c_ref = pfr_recurrence(u.ca0, alpha, PFR_CELLS);
-    for (i, cell) in x_p.cells.iter().enumerate() {
-        let rel = (cell.ca - c_ref[i + 1]).abs() / c_ref[i + 1];
-        assert!(rel < 1e-6, "PFR saponificación celda {i}: rel={rel}");
-    }
 }

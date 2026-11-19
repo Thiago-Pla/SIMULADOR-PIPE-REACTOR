@@ -203,7 +203,10 @@ impl SceneFrame {
         };
         let q_rem_w = finite_or(
             params.coef_transferencia_ua * (t_for_jacket - tj).max(0.0)
-                + f_in * params.densidad_proceso * params.cp_proceso * (t_real - t0_ref).max(0.0),
+                + f_in
+                    * params.densidad_proceso
+                    * params.capacidad_calorifica_proceso
+                    * (t_real - t0_ref).max(0.0),
             1.0,
         )
         .max(1.0);
