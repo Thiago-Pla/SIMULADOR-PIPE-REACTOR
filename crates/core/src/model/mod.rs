@@ -246,7 +246,7 @@ impl CellGeometry {
     }
 }
 
-/// Calcula la temperatura estacionaria de la chaqueta para una temperatura de reactor dada.
+// Calcula la temperatura estacionaria de la chaqueta para una temperatura de reactor dada.
 #[inline]
 #[must_use]
 pub fn steady_jacket_temperature(
@@ -269,7 +269,7 @@ pub fn steady_jacket_temperature(
     }
 }
 
-/// Derivadas temporales de una celda de mezcla perfecta acoplada a camisa de refrigeración.
+// Derivadas temporales de una celda de mezcla perfecta acoplada a camisa de refrigeración.
 #[must_use]
 pub fn single_cell_derivatives(
     params: &ReactorParams,
@@ -296,7 +296,6 @@ pub fn single_cell_derivatives(
     let d_ca_dt = space_velocity_per_s * (feed.ca0 - concentration_a) - reaction_rate;
     let d_cb_dt = space_velocity_per_s * (feed.cb0 - concentration_b) - reaction_rate;
 
-    // Reaction enthalpy is negative for exothermic reactions; negating it makes heat generation positive.
     let heat_generation_rate_k_per_s = (-params.entalpia_reaccion
         / (params.densidad_proceso * params.capacidad_calorifica_proceso))
         * reaction_rate;
@@ -341,7 +340,7 @@ pub fn single_cell_derivatives(
     }
 }
 
-/// Modelo físico y cinético del reactor CSTR continuo.
+// Modelo físico y cinético del reactor CSTR continuo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CstrModel {
     pub params: ReactorParams,
@@ -383,7 +382,6 @@ impl CstrModel {
         let feed_ca0 = clean_non_negative(inputs.ca0);
         let feed_cb0 = clean_non_negative(inputs.cb0);
         if !inputs.f.is_finite() || inputs.f <= ZERO_FLOW_THRESHOLD_M3_PER_S {
-            // At zero flow, limiting reactant is asymptotically depleted.
             return (
                 (feed_ca0 - feed_cb0).max(0.0),
                 (feed_cb0 - feed_ca0).max(0.0),
@@ -402,7 +400,6 @@ impl CstrModel {
         } else {
             let linear_term: f64 = 1.0 + damkohler_term * (feed_cb0 - feed_ca0);
             let discriminant = (linear_term * linear_term + 4.0 * damkohler_term * feed_ca0).sqrt();
-            // Rationalized quadratic form avoids catastrophic floating-point cancellation.
             if linear_term >= 0.0 {
                 (2.0 * feed_ca0) / (linear_term + discriminant)
             } else {
@@ -478,7 +475,7 @@ impl Dynamics for CstrModel {
     }
 }
 
-/// Modelo físico y cinético del reactor Batch (discontinuo por lotes).
+// Modelo físico y cinético del reactor Batch (discontinuo por lotes).
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchModel {
     pub params: ReactorParams,
@@ -589,7 +586,7 @@ impl Dynamics for BatchModel {
     }
 }
 
-/// Modelo del reactor tubular de flujo pistón (PFR) discretizado en $N = 20$ celdas axiales.
+// Modelo del reactor tubular de flujo pistón (PFR) discretizado en $N = 20$ celdas axiales.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PfrModel {
     pub params: ReactorParams,
@@ -651,7 +648,7 @@ impl Dynamics<PfrState> for PfrModel {
     }
 }
 
-/// Concentración analítica de estado estacionario para el reactivo limitante a temperatura fija.
+// Concentración analítica de estado estacionario para el reactivo limitante a temperatura fija.
 #[must_use]
 pub fn analytical_steady_state_ca(
     params: &ReactorParams,
@@ -697,7 +694,7 @@ fn bisection_van_heerden_root(
     0.5 * (bracket_lower_temp_k + bracket_upper_temp_k)
 }
 
-/// Encuentra todos los estados estacionarios $(C_A, C_B, T, T_j)$ mediante el balance térmico de Van Heerden.
+// Encuentra todos los estados estacionarios $(C_A, C_B, T, T_j)$ mediante el balance térmico de Van Heerden.
 #[must_use]
 pub fn find_steady_states(model: &CstrModel, inputs: &Inputs) -> Vec<State> {
     if !inputs.f.is_finite() || inputs.f <= ZERO_FLOW_THRESHOLD_M3_PER_S {
@@ -774,7 +771,7 @@ pub fn find_steady_states(model: &CstrModel, inputs: &Inputs) -> Vec<State> {
     steady_states
 }
 
-/// Evalúa los residuos dimensionales de conservación de materia y energía.
+// Evalúa los residuos dimensionales de conservación de materia y energía.
 #[must_use]
 pub fn conservation_residuals(
     model: &CstrModel,
