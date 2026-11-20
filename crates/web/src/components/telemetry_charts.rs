@@ -129,10 +129,14 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
     });
     let path_treal = generate_svg_path(window_samples, min_t, time_span, |s| get_y_temp(s.t_real));
 
-    let dynamic_max_conc = window_samples.iter().fold(2.2_f64, |acc, s| {
-        acc.max(normalize_conc(s.ca) * 1.1)
-            .max(normalize_conc(s.cb) * 1.1)
+    let raw_max = window_samples.iter().fold(2.5_f64, |acc, s| {
+        acc.max(normalize_conc(s.ca)).max(normalize_conc(s.cb))
     });
+    let dynamic_max_conc = if raw_max <= 2.5 {
+        2.5
+    } else {
+        (raw_max * 1.1 * 2.0).ceil() / 2.0
+    };
 
     let path_ca = generate_svg_path(window_samples, min_t, time_span, |s| {
         get_y_conc_with_max(normalize_conc(s.ca), dynamic_max_conc)

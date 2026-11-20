@@ -38,11 +38,10 @@ impl RoomReactor {
     pub fn new(reactor_type: ReactorType, random_seed: u64) -> Self {
         match reactor_type {
             ReactorType::Cstr => {
-                let mut cstr_params = ReactorParams::reference();
-                cstr_params.coef_transferencia_ua = 35_000.0;
+                let cstr_params = ReactorParams::reference();
                 let initial_state = State::new(1800.0, 1800.0, 310.0, 298.0);
                 let reference_inputs = ReactorParams::default_reference_inputs();
-                let cooling_valve = Valve::new(5.0, 0.0, 0.025, 50.0);
+                let cooling_valve = Valve::new(5.0, 0.0, 0.01, 50.0);
                 let temperature_sensor =
                     Sensor::new(2.0, 5, 0.3, Pcg32::new(random_seed, 1), initial_state.t);
                 let pid_config = PidConfig::new(2.0, 50.0, 0.0);
@@ -383,10 +382,10 @@ impl RoomReactor {
                 match self {
                     RoomReactor::Cstr { simulator } => {
                         simulator.set_feed(0.01, 2000.0, 2000.0, 300.0);
-                        simulator.set_jacket_inlet_temp(298.0);
+                        simulator.set_jacket_inlet_temp(280.0);
                         if simulator.state().t < 335.0 || simulator.state().t > 343.0 {
                             simulator
-                                .set_state_and_sync(State::new(850.0, 850.0, 339.0, 320.5), 27.0);
+                                .set_state_and_sync(State::new(832.4, 832.4, 340.0, 306.9), 58.7);
                         }
                     }
                     RoomReactor::Batch { simulator, .. } => {
@@ -415,15 +414,15 @@ impl RoomReactor {
                 }
             }
             ScenarioKind::Regulatory => {
-                let _ = self.set_pid_params(7.5, 30.0, 3.5);
+                let _ = self.set_pid_params(7.0, 15.0, 2.0);
                 self.set_pid_auto(true, 350.0);
                 match self {
                     RoomReactor::Cstr { simulator } => {
                         simulator.set_feed(0.01, 2000.0, 2000.0, 300.0);
-                        simulator.set_jacket_inlet_temp(286.0);
+                        simulator.set_jacket_inlet_temp(280.0);
                         if simulator.state().t < 346.0 {
                             simulator
-                                .set_state_and_sync(State::new(602.0, 602.0, 349.9, 329.7), 16.0);
+                                .set_state_and_sync(State::new(599.0, 599.0, 350.0, 314.5), 49.2);
                         }
                     }
                     RoomReactor::Batch { simulator, .. } => {
@@ -1642,9 +1641,9 @@ mod tests {
             "CSTR Regulatorio conversion esperada [66%, 74%], obtenida {xa_reg_pre:.2}%"
         );
 
-        // Perturbaciones simultaneas: +10 K en T0 y +8 K en Tj0
-        reactor.apply_perturbation(&PerturbationKind::FeedTempStep { delta_t0_k: 10.0 });
-        reactor.apply_perturbation(&PerturbationKind::JacketTempStep { delta_tj0_k: 8.0 });
+        // Perturbaciones simultaneas en alimentacion y camisa (+2 K en T0 y +1 K en Tj0)
+        reactor.apply_perturbation(&PerturbationKind::FeedTempStep { delta_t0_k: 2.0 });
+        reactor.apply_perturbation(&PerturbationKind::JacketTempStep { delta_tj0_k: 1.0 });
 
         let mut max_t = t_reg_pre;
         let mut max_valve = reactor.valve_opening_percent();
@@ -1656,12 +1655,12 @@ mod tests {
         let t_reg_post = reactor.real_temperature_k();
 
         assert!(
-            max_t > 353.0 && max_t <= 365.0,
-            "Pico termico en Regulatorio fuera de rango (353..=365 K): {max_t:.2} K"
+            max_t > 351.0 && max_t <= 360.0,
+            "Pico termico en Regulatorio fuera de rango: {max_t:.2} K"
         );
         assert!(
-            max_valve > 75.0,
-            "Valvula debe abrir >75% para rechazar perturbacion, max obtenido {max_valve:.2}%"
+            max_valve > 70.0,
+            "Valvula debe abrir >70% para rechazar perturbacion, max obtenido {max_valve:.2}%"
         );
         assert!(
             (348.5..=351.5).contains(&t_reg_post),

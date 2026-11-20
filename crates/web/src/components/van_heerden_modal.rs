@@ -120,20 +120,22 @@ pub fn compute_van_heerden_diagram(props: &VanHeerdenModalProps) -> VanHeerdenDi
         })
         .collect();
 
-    let mut min_t = 285.0_f64.min(inputs.t0 - 10.0).min(current_temp_k - 10.0);
-    let mut max_t = 395.0_f64.max(current_temp_k + 15.0);
+    // Los ejes X e Y quedan fijos por los parámetros estacionarios del sistema (T0, Tj0, equilibrios y SP),
+    // sin recalcularse con el estado transitorio (current_temp_k, current_q_gen_kw) para evitar vibración visual.
+    let mut min_t = 280.0_f64.min(inputs.t0 - 15.0).min(inputs.tj0 - 15.0);
+    let mut max_t = 400.0_f64.max(inputs.t0 + 20.0);
     for eq in &equilibria {
-        min_t = min_t.min(eq.temp_k - 14.0);
-        max_t = max_t.max(eq.temp_k + 16.0);
+        min_t = min_t.min(eq.temp_k - 15.0);
+        max_t = max_t.max(eq.temp_k + 20.0);
     }
     if let Some(sp) = props.pid_sp
         && sp.is_finite()
     {
-        min_t = min_t.min(sp - 10.0);
-        max_t = max_t.max(sp + 10.0);
+        min_t = min_t.min(sp - 15.0);
+        max_t = max_t.max(sp + 15.0);
     }
-    min_t = min_t.clamp(220.0, 550.0).floor();
-    max_t = max_t.clamp(min_t + 30.0, 1200.0).ceil();
+    min_t = ((min_t / 10.0).floor() * 10.0).clamp(180.0, 600.0);
+    max_t = ((max_t / 10.0).ceil() * 10.0).clamp(min_t + 40.0, 1200.0);
 
     let n_steps = ((max_t - min_t).round() as usize).max(30);
     let mut temps = Vec::with_capacity(n_steps + 1);
@@ -173,9 +175,6 @@ pub fn compute_van_heerden_diagram(props: &VanHeerdenModalProps) -> VanHeerdenDi
         + model.params.coef_transferencia_ua * (current_temp_k - coolant_temp_k))
         / 1000.0;
 
-    if current_q_gen_kw.is_finite() && current_q_gen_kw > max_q_kw {
-        max_q_kw = current_q_gen_kw;
-    }
     max_q_kw *= 1.12;
 
     VanHeerdenDiagramData {
@@ -284,13 +283,14 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
     let (max_q, y_ticks_vals) = nice_y_scale(diagram.max_q_kw);
 
     let get_x = move |t: f64| -> f64 { pad_left + ((t - min_t) / (max_t - min_t)) * plot_w };
+    let get_x_clamped = move |t: f64| -> f64 { get_x(t.clamp(min_t, max_t)) };
     let get_y = move |q: f64| -> f64 { pad_top + plot_h - (q / max_q) * plot_h };
     let get_y_clamped = move |q: f64| -> f64 { get_y(q.clamp(0.0, max_q)) };
 
     let path_qg = build_clipped_svg_path(&diagram.qg_vals_kw, &diagram.temps, &get_x, &get_y);
     let path_qr = build_clipped_svg_path(&diagram.qr_vals_kw, &diagram.temps, &get_x, &get_y);
 
-    let cur_x = get_x(diagram.current_temp_k);
+    let cur_x = get_x_clamped(diagram.current_temp_k);
     let cur_y = get_y_clamped(diagram.current_q_gen_kw);
     let delta_q_kw = diagram.current_q_gen_kw - diagram.current_q_rem_kw;
     let (net_label, net_color_class) = if delta_q_kw > 25.0 {
@@ -827,7 +827,7 @@ mod tests {
             on_close: Callback::noop(),
             volume: 1.0,
             feed_flow: 0.01,
-            fj: 0.0125, // 50% de válvula con F_j,max = 0.025 m³/s
+            fj: 0.005, // 50% de válvula nominal de referencia (F_j = 0.005 m³/s)
             ca0: 2000.0,
             cb0: 2000.0,
             t0: 300.0,
@@ -836,7 +836,7 @@ mod tests {
             k0: 1.0e8,
             ea_over_r: 10_000.0,
             rho_cp: 4_184_000.0,
-            ua: 35_000.0, // UA calibrado en Sala CSTR
+            ua: 20_000.0, // Parámetro físico de referencia del CSTR
             ca_live: Some(1800.0),
             cb_live: Some(1800.0),
             pid_sp: Some(310.0),
@@ -847,9 +847,59 @@ mod tests {
         assert!(diagram.has_flow);
         assert!(diagram.current_q_gen_kw.is_finite() && diagram.current_q_gen_kw > 0.0);
         assert!(diagram.current_q_rem_kw.is_finite() && diagram.current_q_rem_kw > 0.0);
-        // Con UA=35kW/K y Fj=12.5 L/s, existe un régimen estable frío cercano a 300-305 K
-        assert!(!diagram.equilibria.is_empty());
+        // Con UA=20 kW/K y Fj=5 L/s, existe la multiplicidad térmica clásica de van Heerden (3 equilibrios)
+        assert_eq!(diagram.equilibria.len(), 3);
         assert!(diagram.equilibria[0].is_stable);
-        assert!(diagram.equilibria[0].temp_k >= 295.0 && diagram.equilibria[0].temp_k <= 315.0);
+        assert!((diagram.equilibria[0].temp_k - 305.9).abs() < 1.0);
+        assert!(!diagram.equilibria[1].is_stable); // Estado intermedio inestable (saddle point)
+        assert!((diagram.equilibria[1].temp_k - 322.7).abs() < 1.0);
+        assert!(diagram.equilibria[2].is_stable); // Rama caliente estable
+        assert!((diagram.equilibria[2].temp_k - 356.2).abs() < 1.0);
+    }
+
+    #[test]
+    fn test_diagram_axes_remain_fixed_during_transients() {
+        let base_props = VanHeerdenModalProps {
+            current_temp: 300.0,
+            coolant_temp: 290.0,
+            on_close: Callback::noop(),
+            volume: 1.0,
+            feed_flow: 0.01,
+            fj: 0.005,
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            delta_h: -200_000.0,
+            k0: 1.0e8,
+            ea_over_r: 10_000.0,
+            rho_cp: 4_184_000.0,
+            ua: 20_000.0,
+            ca_live: Some(2000.0),
+            cb_live: Some(2000.0),
+            pid_sp: Some(330.0),
+            is_batch: false,
+        };
+
+        let mut evolving_props = base_props.clone();
+        evolving_props.current_temp = 365.0; // Reactor en plena ignición térmica
+        evolving_props.ca_live = Some(400.0); // Alta conversión
+        evolving_props.cb_live = Some(400.0);
+
+        let d1 = compute_van_heerden_diagram(&base_props);
+        let d2 = compute_van_heerden_diagram(&evolving_props);
+
+        // Los ejes X (temperatura) e Y (calor) no deben alterarse durante el transitorio
+        assert_eq!(d1.min_t, d2.min_t);
+        assert_eq!(d1.max_t, d2.max_t);
+        assert_eq!(d1.max_q_kw, d2.max_q_kw);
+        // Las curvas estacionarias de fondo deben ser idénticas
+        assert_eq!(d1.temps, d2.temps);
+        assert_eq!(d1.qg_vals_kw, d2.qg_vals_kw);
+        assert_eq!(d1.qr_vals_kw, d2.qr_vals_kw);
+
+        // Solo cambian las variables de estado puntuales instantáneas (el punto móvil)
+        assert_ne!(d1.current_temp_k, d2.current_temp_k);
+        assert_ne!(d1.current_q_gen_kw, d2.current_q_gen_kw);
     }
 }
