@@ -3,14 +3,10 @@ use common::protocol::dto::{
     JoinRoomResponse, ReactorType, RoomEvent, RoomSnapshot, SimSpeed, TelemetryResponse,
     TelemetrySample,
 };
-use room::Sala;
 
 pub const MAX_HISTORY_SAMPLES: usize = 3000;
 
-pub enum Transport {
-    Local(Box<Sala>),
-    Http { base_url: String, room_id: String },
-}
+pub struct Transport;
 
 impl Transport {
     pub async fn fetch_telemetry_http(

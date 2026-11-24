@@ -57,12 +57,6 @@ impl PidController {
         }
     }
 
-    /// Crea un nuevo controlador validando previamente la configuración.
-    pub fn try_new(config: PidConfig) -> Result<Self, PidError> {
-        config.validate()?;
-        Ok(Self::new(config))
-    }
-
     /// Actualiza Kp, Ti, Td preservando el estado interno.
     pub fn set_parameters(&mut self, kp: f64, ti: f64, td: f64) -> Result<(), PidError> {
         let mut new_cfg = self.config;
@@ -77,13 +71,6 @@ impl PidController {
     /// Referencia a la configuración actual.
     pub fn config(&self) -> &PidConfig {
         &self.config
-    }
-
-    /// Reemplaza la configuración completa tras validarla.
-    pub fn set_config(&mut self, config: PidConfig) -> Result<(), PidError> {
-        config.validate()?;
-        self.config = config;
-        Ok(())
     }
 
     /// Modo de control actual (Auto o Manual).

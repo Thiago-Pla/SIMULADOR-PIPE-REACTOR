@@ -178,26 +178,6 @@ impl ZieglerNichols {
 
         Err(PidError::NoOscillationsDetected)
     }
-
-    /// Alternativa por búsqueda de oscilaciones (delega al método del relé).
-    pub fn find_ku_pu_oscillation_search<P: LoopProcess>(
-        plant: &mut P,
-        sp: f64,
-        u_bias: f64,
-        k_low: f64,
-        k_high: f64,
-        dt: f64,
-        test_duration: f64,
-    ) -> Result<CriticalParameters, PidError> {
-        if k_low >= k_high || k_low <= 0.0 {
-            return Err(PidError::InvalidLimits {
-                min: k_low,
-                max: k_high,
-            });
-        }
-
-        Self::find_ku_pu_relay(plant, sp, u_bias, 5.0, dt, test_duration)
-    }
 }
 
 #[cfg(test)]

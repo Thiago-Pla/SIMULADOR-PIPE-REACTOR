@@ -9,36 +9,6 @@ pub trait LoopProcess {
     fn reset(&mut self);
 }
 
-/// Implementación de LoopProcess basada en funciones/clausuras
-pub struct ClosureProcess<F, R> {
-    step_fn: F,
-    reset_fn: R,
-}
-
-impl<F, R> ClosureProcess<F, R>
-where
-    F: FnMut(f64, f64) -> f64,
-    R: FnMut(),
-{
-    pub fn new(step_fn: F, reset_fn: R) -> Self {
-        Self { step_fn, reset_fn }
-    }
-}
-
-impl<F, R> LoopProcess for ClosureProcess<F, R>
-where
-    F: FnMut(f64, f64) -> f64,
-    R: FnMut(),
-{
-    fn step(&mut self, u: f64, dt: f64) -> f64 {
-        (self.step_fn)(u, dt)
-    }
-
-    fn reset(&mut self) {
-        (self.reset_fn)();
-    }
-}
-
 /// Planta FOPDT (First Order Plus Dead Time).
 ///
 /// ```text

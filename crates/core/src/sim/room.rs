@@ -190,9 +190,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         });
     }
 
-    pub fn kind(&self) -> ReactorKind {
-        self.kind
-    }
     pub fn state(&self) -> &S {
         &self.state
     }

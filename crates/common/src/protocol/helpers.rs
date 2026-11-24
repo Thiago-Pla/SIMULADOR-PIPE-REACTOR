@@ -3,7 +3,6 @@ use crate::json::{Fields, Json};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProtocolError {
     InvalidJson(String),
-    MissingType,
     UnknownType(String),
     MissingField(String),
     InvalidFieldType(String),
@@ -81,19 +80,6 @@ pub fn get_opt_str(obj: &Fields, key: &str) -> Result<Option<String>, ProtocolEr
         None | Some(Json::Null) => Ok(None),
         Some(Json::Str(s)) => Ok(Some(s.clone())),
         Some(_) => Err(bad_type(key, "un string o null")),
-    }
-}
-
-pub fn get_f64_vec(obj: &Fields, key: &str) -> Result<Vec<f64>, ProtocolError> {
-    match field(obj, key)? {
-        Json::Arr(items) => items
-            .iter()
-            .map(|it| match it {
-                Json::Number(n) => n.parse::<f64>().map_err(|_| bad_type(key, "un número")),
-                _ => Err(bad_type(key, "un número")),
-            })
-            .collect(),
-        _ => Err(bad_type(key, "un arreglo de números")),
     }
 }
 
