@@ -1,7 +1,7 @@
 pub mod adaptive;
 pub mod room;
 
-pub use adaptive::{MAX_SUBSTEPS, rk4_adaptive, rk4_step_doubling};
+pub use adaptive::{MAX_SUBSTEPS, rk4_adaptive};
 pub use room::{RoomSimulator, SimulationCheckpoint};
 
 use crate::traits::{Actuator, Dynamics, Sensor, StateVector};
@@ -9,10 +9,6 @@ use crate::types::{Inputs, State};
 
 pub fn rk4_step<S: StateVector, D: Dynamics<S>>(system: &D, x: &S, u: &Inputs, dt: f64) -> S {
     rk4_core(system, x, u, dt, false)
-}
-
-pub fn rk4_step_safe<S: StateVector, D: Dynamics<S>>(system: &D, x: &S, u: &Inputs, dt: f64) -> S {
-    rk4_core(system, x, u, dt, true)
 }
 
 fn rk4_core<S: StateVector, D: Dynamics<S>>(

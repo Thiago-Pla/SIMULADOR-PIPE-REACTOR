@@ -1,4 +1,3 @@
-use crate::sim::rk4_step_safe;
 use crate::traits::{Dynamics, StateVector};
 use crate::types::{Inputs, PfrState, State, StepResult};
 
@@ -435,23 +434,6 @@ pub fn dopri5_adaptive<S: StateVector, D: Dynamics<S>>(
     }
 }
 
-pub fn rk4_step_doubling<S: StateVector, D: Dynamics<S>>(
-    system: &D,
-    x: &S,
-    u: &Inputs,
-    dt: f64,
-) -> (S, f64) {
-    let x1 = rk4_step_safe(system, x, u, dt);
-    let half = rk4_step_safe(system, x, u, 0.5 * dt);
-    let x2 = rk4_step_safe(system, &half, u, 0.5 * dt);
-
-    let mut err = x2.norm_inf_diff(&x1) / 15.0;
-    if !err.is_finite() {
-        err = f64::INFINITY;
-    }
-    (x2, err)
-}
-
 /// Mantiene compatibilidad hacia atrás delegando en el integrador Dormand-Prince dopri5_adaptive.
 pub fn rk4_adaptive<S: StateVector, D: Dynamics<S>>(
     system: &D,
@@ -468,7 +450,7 @@ pub fn rk4_adaptive<S: StateVector, D: Dynamics<S>>(
 mod tests {
     use super::*;
     use crate::model::{CstrModel, ReactorParams};
-    use crate::sim::{rk4_step, rk4_step_safe};
+    use crate::sim::rk4_step;
     use crate::traits::Dynamics;
     use crate::types::{Inputs, PfrState, State, T_MIN_K};
 
@@ -522,16 +504,6 @@ mod tests {
         }
     }
 
-    /// El error local estimado cae ~2^5 = 32 al dividir dt a la mitad
-    #[test]
-    fn local_error_order_is_five() {
-        let u = dummy_inputs();
-        let (_, e1) = rk4_step_doubling(&Decay, &x0(), &u, 0.5);
-        let (_, e2) = rk4_step_doubling(&Decay, &x0(), &u, 0.25);
-        let ratio = e1 / e2;
-        assert!(ratio > 28.0 && ratio < 36.0, "ratio = {ratio}");
-    }
-
     #[test]
     fn adaptive_does_not_subdivide_when_error_is_small() {
         let r = rk4_adaptive(&Decay, &x0(), &dummy_inputs(), 0.1, 1e-6);
@@ -582,7 +554,7 @@ mod tests {
             let steps = (60.0 / dt).round() as usize;
             let mut x = start;
             for _ in 0..steps {
-                x = rk4_step_safe(&model, &x, &u, dt);
+                x = rk4_step(&model, &x, &u, dt);
             }
             x
         };
