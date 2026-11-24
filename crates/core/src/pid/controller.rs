@@ -2,19 +2,6 @@ use crate::pid::config::{AntiWindupMode, ControlMode, DerivativeMode, PidConfig}
 use crate::pid::error::PidError;
 use crate::traits::Controller;
 
-/// Telemetría interna del controlador PID.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PidState {
-    pub mode: ControlMode,
-    pub error: f64,
-    pub p_term: f64,
-    pub i_term: f64,
-    pub d_term: f64,
-    pub output: f64,
-    pub manual_output: f64,
-    pub is_saturated: bool,
-}
-
 /// Controlador PID industrial discreto con anti-windup,
 /// derivada filtrada y transferencia manual/automática sin salto.
 #[derive(Debug, Clone, PartialEq)]
@@ -28,11 +15,7 @@ pub struct PidController {
     prev_error: Option<f64>,
     just_switched_to_auto: bool,
     last_error: f64,
-    last_p: f64,
-    last_i: f64,
-    last_d: f64,
     last_output: f64,
-    last_saturated: bool,
 }
 
 impl PidController {
@@ -49,11 +32,7 @@ impl PidController {
             prev_error: None,
             just_switched_to_auto: false,
             last_error: 0.0,
-            last_p: 0.0,
-            last_i: 0.0,
-            last_d: 0.0,
             last_output: initial_out,
-            last_saturated: false,
         }
     }
 
@@ -114,11 +93,6 @@ impl PidController {
         }
     }
 
-    /// Valor actual de la salida manual.
-    pub fn manual_output(&self) -> f64 {
-        self.manual_output
-    }
-
     /// Inicializa la salida base (bias) del controlador y su integrador en [out_min, out_max].
     pub fn set_output_bias(&mut self, bias: f64) {
         let clamped = bias.clamp(self.config.out_min, self.config.out_max);
@@ -145,11 +119,7 @@ impl PidController {
         self.prev_error = Some(error);
         self.just_switched_to_auto = false;
         self.last_error = error;
-        self.last_p = p;
-        self.last_i = self.integral_state;
-        self.last_d = 0.0;
         self.last_output = clamped;
-        self.last_saturated = false;
     }
 
     /// Reinicia todos los estados internos.
@@ -160,25 +130,7 @@ impl PidController {
         self.prev_error = None;
         self.just_switched_to_auto = false;
         self.last_error = 0.0;
-        self.last_p = 0.0;
-        self.last_i = 0.0;
-        self.last_d = 0.0;
         self.last_output = self.config.out_min;
-        self.last_saturated = false;
-    }
-
-    /// Snapshot del estado actual para telemetría.
-    pub fn state(&self) -> PidState {
-        PidState {
-            mode: self.mode,
-            error: self.last_error,
-            p_term: self.last_p,
-            i_term: self.last_i,
-            d_term: self.last_d,
-            output: self.last_output,
-            manual_output: self.manual_output,
-            is_saturated: self.last_saturated,
-        }
     }
 
     /// Ejecuta un paso de control discreto (PV, SP, dt) y retorna la salida u.
@@ -206,11 +158,7 @@ impl PidController {
             self.prev_pv = Some(pv);
             self.prev_error = Some(error);
 
-            self.last_p = p;
-            self.last_i = self.integral_state;
-            self.last_d = 0.0;
             self.last_output = u_man;
-            self.last_saturated = false;
             return u_man;
         }
 
@@ -313,11 +261,7 @@ impl PidController {
         let u_unsat = p + self.integral_state + d;
         let u_sat = u_unsat.clamp(self.config.out_min, self.config.out_max);
 
-        self.last_p = p;
-        self.last_i = self.integral_state;
-        self.last_d = d;
         self.last_output = u_sat;
-        self.last_saturated = (u_unsat - u_sat).abs() > 1e-9;
 
         u_sat
     }
@@ -336,9 +280,12 @@ mod tests {
 
     #[test]
     fn test_step_response_synthetic() {
-        let config = PidConfig::new(2.0, 10.0, 1.0)
-            .with_limits(0.0, 100.0)
-            .with_dt_nominal(1.0);
+        let config = PidConfig {
+            out_min: 0.0,
+            out_max: 100.0,
+            dt_nominal: 1.0,
+            ..PidConfig::new(2.0, 10.0, 1.0)
+        };
         let mut pid = PidController::new(config);
 
         let dt = 1.0;
@@ -355,7 +302,11 @@ mod tests {
 
     #[test]
     fn test_anti_windup_clamping_prevents_windup_delay() {
-        let config = PidConfig::new(5.0, 5.0, 0.0).with_limits(0.0, 100.0);
+        let config = PidConfig {
+            out_min: 0.0,
+            out_max: 100.0,
+            ..PidConfig::new(5.0, 5.0, 0.0)
+        };
         let mut pid_clamped = PidController::new(config);
 
         let dt = 1.0;
@@ -364,11 +315,10 @@ mod tests {
             assert_eq!(u, 100.0);
         }
 
-        let state = pid_clamped.state();
         assert!(
-            state.i_term <= 100.0,
+            pid_clamped.integral_state <= 100.0,
             "Integrador acumuló windup excesivo: {}",
-            state.i_term
+            pid_clamped.integral_state
         );
 
         let u_recovered = pid_clamped.step(10.0, 0.0, dt);
@@ -380,9 +330,12 @@ mod tests {
 
     #[test]
     fn test_filtered_derivative_suppresses_high_frequency_noise() {
-        let config = PidConfig::new(1.0, f64::INFINITY, 5.0)
-            .with_filter_n(10.0)
-            .with_limits(-1000.0, 1000.0);
+        let config = PidConfig {
+            n_filter: 10.0,
+            out_min: -1000.0,
+            out_max: 1000.0,
+            ..PidConfig::new(1.0, f64::INFINITY, 5.0)
+        };
         let mut pid = PidController::new(config);
 
         let dt = 1.0;
@@ -392,7 +345,7 @@ mod tests {
         for k in 0..20 {
             let noise = if k % 2 == 0 { 1.0 } else { -1.0 };
             pid.step(noise, sp, dt);
-            d_values.push(pid.state().d_term.abs());
+            d_values.push(pid.derivative_state.abs());
         }
 
         let max_d = d_values.iter().cloned().fold(0.0, f64::max);
@@ -404,26 +357,31 @@ mod tests {
 
     #[test]
     fn test_derivative_kick_avoidance_on_setpoint_step() {
-        let config =
-            PidConfig::new(2.0, 10.0, 5.0).with_derivative_mode(DerivativeMode::OnMeasurement);
+        let config = PidConfig {
+            derivative_mode: DerivativeMode::OnMeasurement,
+            ..PidConfig::new(2.0, 10.0, 5.0)
+        };
         let mut pid = PidController::new(config);
 
         let dt = 1.0;
         pid.step(25.0, 25.0, dt);
-        assert_eq!(pid.state().d_term, 0.0);
+        assert_eq!(pid.derivative_state, 0.0);
 
         pid.step(25.0, 100.0, dt);
 
         assert_eq!(
-            pid.state().d_term,
-            0.0,
+            pid.derivative_state, 0.0,
             "Se detectó derivative kick en salto de SP con PV constante"
         );
     }
 
     #[test]
     fn test_bumpless_transfer_manual_to_auto() {
-        let config = PidConfig::new(2.0, 10.0, 1.0).with_limits(0.0, 100.0);
+        let config = PidConfig {
+            out_min: 0.0,
+            out_max: 100.0,
+            ..PidConfig::new(2.0, 10.0, 1.0)
+        };
         let mut pid = PidController::new(config);
 
         pid.set_mode(ControlMode::Manual);
@@ -444,7 +402,11 @@ mod tests {
 
     #[test]
     fn test_bumpless_transfer_auto_to_manual() {
-        let config = PidConfig::new(1.5, 8.0, 0.5).with_limits(0.0, 100.0);
+        let config = PidConfig {
+            out_min: 0.0,
+            out_max: 100.0,
+            ..PidConfig::new(1.5, 8.0, 0.5)
+        };
         let mut pid = PidController::new(config);
 
         let dt = 1.0;
@@ -452,8 +414,7 @@ mod tests {
 
         pid.set_mode(ControlMode::Manual);
         assert_eq!(
-            pid.manual_output(),
-            u_auto,
+            pid.manual_output, u_auto,
             "Salida manual no se sincronizó con la última salida automática"
         );
 
@@ -463,9 +424,12 @@ mod tests {
 
     #[test]
     fn test_back_calculation_anti_windup() {
-        let config = PidConfig::new(2.0, 4.0, 0.0)
-            .with_limits(0.0, 50.0)
-            .with_anti_windup(AntiWindupMode::BackCalculation { tracking_time: 4.0 });
+        let config = PidConfig {
+            out_min: 0.0,
+            out_max: 50.0,
+            anti_windup: AntiWindupMode::BackCalculation { tracking_time: 4.0 },
+            ..PidConfig::new(2.0, 4.0, 0.0)
+        };
         let mut pid = PidController::new(config);
 
         let dt = 1.0;
@@ -473,6 +437,6 @@ mod tests {
             pid.step(0.0, 100.0, dt);
         }
 
-        assert!(pid.state().i_term <= 50.0);
+        assert!(pid.integral_state <= 50.0);
     }
 }

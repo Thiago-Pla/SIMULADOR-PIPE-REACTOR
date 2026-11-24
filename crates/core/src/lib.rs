@@ -8,7 +8,7 @@ pub mod traits;
 pub mod types;
 
 pub use model::{BatchModel, CstrModel, PfrModel, ReactorParams};
-pub use pid::{PidConfig, PidController, PidError, PidState, ZieglerNichols};
+pub use pid::{PidConfig, PidController, PidError, ZieglerNichols};
 pub use scenarios::{Escenario, Perturbacion, TipoEscenario};
 pub use sim::{
     MAX_SUBSTEPS, Plant, RoomSimulator, SimulationCheckpoint, rk4_adaptive, rk4_step,

@@ -4,7 +4,7 @@ use crate::instrumentation::{Pcg32, Sensor, Valve};
 use crate::pid::{ControlMode, PidConfig, PidController};
 use crate::sim::rk4_adaptive;
 use crate::traits::{Actuator as _, Dynamics, Sensor as _, StateVector};
-use crate::types::{Inputs, ReactorKind, StepResult};
+use crate::types::{Inputs, StepResult};
 
 pub const CHECKPOINT_INTERVAL_S: f64 = 1.0;
 pub const MAX_CHECKPOINTS: usize = 600;
@@ -25,7 +25,6 @@ pub struct SimulationCheckpoint<S: StateVector> {
 
 /// Simulador de sala: reactor + válvula + sensor + PID + ruido + checkpoints
 pub struct RoomSimulator<S: StateVector, D: Dynamics<S>> {
-    kind: ReactorKind,
     model: D,
     state: S,
     inputs: Inputs,
@@ -43,16 +42,11 @@ pub struct RoomSimulator<S: StateVector, D: Dynamics<S>> {
     last_cmd: f64,
     stiffness_warning: bool,
     checkpoints: VecDeque<SimulationCheckpoint<S>>,
-    /// Rango de ticks re-simulados en la última invocación exitosa a `rewind_to`:
-    /// `Some((from_ticks, to_ticks))` donde `from_ticks` es el tick del checkpoint base restaurado
-    /// y `to_ticks` es el tick alcanzado tras el fast-forward exacto.
-    last_rewind_range: Option<(u64, u64)>,
 }
 
 impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
-        kind: ReactorKind,
         model: D,
         initial_state: S,
         inputs: Inputs,
@@ -69,7 +63,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         pid.set_output_bias(initial_cmd);
 
         let mut sim = Self {
-            kind,
             model,
             state: initial_state,
             inputs,
@@ -87,7 +80,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
             last_cmd: initial_cmd,
             stiffness_warning: false,
             checkpoints: VecDeque::with_capacity(MAX_CHECKPOINTS),
-            last_rewind_range: None,
         };
         sim.push_checkpoint(); // checkpoint en t = 0
         sim
@@ -127,10 +119,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     ///   se avanza mediante `self.step()` hasta que `self.ticks == target_ticks` exactamente.
     /// - **Eliminación del futuro**: Se descartan los checkpoints posteriores al checkpoint base restaurado
     ///   para garantizar que la historia alternativa futura no quede viva.
-    ///
-    /// # Sincronización con el Módulo C (`crates/room/src/sala.rs`)
-    /// Al completar el salto, almacena `(from_ticks, target_ticks)` en `last_rewind_range()`.
-    /// `Sala` puede consultar este método para sincronizar estados discretos como `batch_phase`.
     pub fn rewind_to(&mut self, target_time_s: f64) -> (u64, f64) {
         let target_ticks = if target_time_s <= 0.0 || !target_time_s.is_finite() {
             0
@@ -150,7 +138,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
 
         self.checkpoints.truncate(idx + 1);
         let cp = self.checkpoints[idx].clone();
-        let from_ticks = cp.ticks;
 
         self.ticks = cp.ticks;
         self.state = cp.state;
@@ -167,7 +154,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
             self.step();
         }
 
-        self.last_rewind_range = Some((from_ticks, self.ticks));
         self.epoch += 1;
         (self.epoch, self.sim_time_s())
     }
@@ -222,9 +208,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
     }
     pub fn pid_setpoint(&self) -> f64 {
         self.pid_sp
-    }
-    pub fn checkpoint_count(&self) -> usize {
-        self.checkpoints.len()
     }
 
     pub fn set_pid_params(
@@ -313,20 +296,8 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         self.last_cmd = self.pid.step(self.last_pv, self.pid_sp, self.dt);
         self.stiffness_warning = false;
         self.epoch += 1;
-        self.last_rewind_range = None;
         self.checkpoints.clear();
         self.push_checkpoint();
-    }
-
-    /// Retorna el rango de ticks re-simulados en la última invocación exitosa a `rewind_to`:
-    /// `Some((from_ticks, to_ticks))` donde `from_ticks` es el tick del checkpoint base restaurado
-    /// y `to_ticks` es el tick alcanzado tras el fast-forward exacto.
-    ///
-    /// Este hook/dato es utilizado por el Módulo C (`crates/room/src/sala.rs`) para sincronizar
-    /// la máquina de estados discreta de `batch_phase` en reactores Batch.
-    #[must_use]
-    pub fn last_rewind_range(&self) -> Option<(u64, u64)> {
-        self.last_rewind_range
     }
 }
 
@@ -336,13 +307,12 @@ mod tests {
     use crate::instrumentation::{Pcg32, Sensor, Valve};
     use crate::model::{CstrModel, ReactorParams};
     use crate::pid::PidConfig;
-    use crate::types::{ReactorKind, State};
+    use crate::types::State;
 
     fn make_sim(seed: u64) -> RoomSimulator<State, CstrModel> {
         let initial = State::new(1000.0, 1000.0, 310.0, 300.0);
         let u = ReactorParams::default_reference_inputs();
         RoomSimulator::new(
-            ReactorKind::Cstr,
             CstrModel::with_reference_params(),
             initial,
             u,
@@ -370,12 +340,12 @@ mod tests {
     #[test]
     fn checkpoints_are_saved_every_one_second() {
         let mut sim = make_sim(1);
-        assert_eq!(sim.checkpoint_count(), 1); // t = 0
+        assert_eq!(sim.checkpoints.len(), 1); // t = 0
         for _ in 0..200 {
             sim.step(); // 20 s con dt = 0.1
         }
         // Con CHECKPOINT_INTERVAL_S = 1.0, se guardan snapshots en t = 0, 1, 2, ..., 20 s (21 en total)
-        assert_eq!(sim.checkpoint_count(), 21);
+        assert_eq!(sim.checkpoints.len(), 21);
     }
 
     #[test]
@@ -412,14 +382,12 @@ mod tests {
         assert_eq!(epoch1, 1);
         assert!((restored1 - 23.4).abs() < 1e-12);
         assert_eq!(sim.ticks(), 234);
-        assert_eq!(sim.last_rewind_range(), Some((230, 234)));
 
         // Rebobinar a 11.7 s fraccionario
         let (epoch2, restored2) = sim.rewind_to(11.7);
         assert_eq!(epoch2, 2);
         assert!((restored2 - 11.7).abs() < 1e-12);
         assert_eq!(sim.ticks(), 117);
-        assert_eq!(sim.last_rewind_range(), Some((110, 117)));
     }
 
     #[test]
@@ -539,7 +507,6 @@ mod tests {
         let initial = State::new(1000.0, 1000.0, 310.0, 300.0);
         let u = ReactorParams::default_reference_inputs();
         let mut sim = RoomSimulator::new(
-            ReactorKind::Cstr,
             CstrModel::with_reference_params(),
             initial,
             u,
@@ -556,7 +523,7 @@ mod tests {
         for _ in 0..650 {
             sim.step();
         }
-        assert_eq!(sim.checkpoint_count(), MAX_CHECKPOINTS);
+        assert_eq!(sim.checkpoints.len(), MAX_CHECKPOINTS);
 
         // Pedimos t = 5.0 s, el cual ya fue purgado del buffer circular
         let (epoch, restored) = sim.rewind_to(5.0);
@@ -571,7 +538,6 @@ mod tests {
         // Caso 1: T_med > SP -> el PID de enfriamiento debe abrir más la válvula (> 50%)
         let hot_initial = State::new(1000.0, 1000.0, 325.0, 300.0);
         let mut sim_hot = RoomSimulator::new(
-            ReactorKind::Cstr,
             CstrModel::with_reference_params(),
             hot_initial,
             ReactorParams::default_reference_inputs(),
@@ -600,7 +566,6 @@ mod tests {
         // Caso 2: T_med < SP -> el PID debe cerrar la válvula (< 50%)
         let cold_initial = State::new(1000.0, 1000.0, 300.0, 295.0);
         let mut sim_cold = RoomSimulator::new(
-            ReactorKind::Cstr,
             CstrModel::with_reference_params(),
             cold_initial,
             ReactorParams::default_reference_inputs(),

@@ -167,7 +167,7 @@ fn handle_create_room(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
     guard.insert(room_id.clone(), sala);
 
     let resp = CreateRoomResponse { room_id };
-    HttpResponse::ok_json(resp.to_json().to_string())
+    HttpResponse::created_json(resp.to_json().to_string())
 }
 
 fn handle_join_room(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
@@ -344,7 +344,8 @@ mod tests {
             create_body
         ));
         let create_resp = route_request(&create_req, &rooms);
-        assert_eq!(create_resp.status_code, 200);
+        assert_eq!(create_resp.status_code, 201);
+        assert_eq!(create_resp.reason_phrase, "Created");
         let created_json = Json::parse(&create_resp.body).expect("JSON válido");
         let created = CreateRoomResponse::from_json(&created_json).expect("CreateRoomResponse");
         assert!(created.room_id.starts_with("RX-"));

@@ -119,37 +119,6 @@ impl PidConfig {
         Ok(())
     }
 
-    /// Configura los límites de saturación.
-    pub fn with_limits(mut self, min: f64, max: f64) -> Self {
-        self.out_min = min;
-        self.out_max = max;
-        self
-    }
-
-    /// Configura la estrategia de anti-windup.
-    pub fn with_anti_windup(mut self, mode: AntiWindupMode) -> Self {
-        self.anti_windup = mode;
-        self
-    }
-
-    /// Configura el factor de filtrado N.
-    pub fn with_filter_n(mut self, n: f64) -> Self {
-        self.n_filter = n;
-        self
-    }
-
-    /// Configura el período de muestreo nominal.
-    pub fn with_dt_nominal(mut self, dt: f64) -> Self {
-        self.dt_nominal = dt;
-        self
-    }
-
-    /// Configura el modo de cálculo de la derivada.
-    pub fn with_derivative_mode(mut self, mode: DerivativeMode) -> Self {
-        self.derivative_mode = mode;
-        self
-    }
-
     /// Configura la acción inversa (`PV - SP`) para controladores de enfriamiento.
     pub fn with_reverse_action(mut self, reverse: bool) -> Self {
         self.reverse_acting = reverse;

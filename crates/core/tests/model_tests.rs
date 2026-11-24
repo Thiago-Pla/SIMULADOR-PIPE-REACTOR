@@ -113,47 +113,6 @@ fn test_analytical_steady_state_convergence() {
     );
 }
 
-/// Tarea A: Test de balances de materia y energía en régimen estacionario.
-#[test]
-fn test_conservation_laws_at_steady_state() {
-    let model = CstrModel::with_reference_params();
-    let u = ReactorParams::default_reference_inputs();
-
-    let steady_states = find_steady_states(&model, &u);
-    assert!(
-        !steady_states.is_empty(),
-        "Debe haber al menos un estado estacionario"
-    );
-
-    for ss in &steady_states {
-        let (res_a, res_b, res_reac, res_jkt) = conservation_residuals(&model, ss, &u);
-
-        // Residuos molares en régimen permanente
-        assert!(
-            res_a.abs() < 1.0e-6,
-            "Residuo de masa A ({}) debe ser < 10^-6",
-            res_a
-        );
-        assert!(
-            res_b.abs() < 1.0e-6,
-            "Residuo de masa B ({}) debe ser < 10^-6",
-            res_b
-        );
-
-        // Residuos térmicos en régimen permanente (potencia en W)
-        assert!(
-            res_reac.abs() < 1.0e-3,
-            "Residuo térmico en reactor ({}) debe ser < 10^-3 W",
-            res_reac
-        );
-        assert!(
-            res_jkt.abs() < 1.0e-3,
-            "Residuo térmico en chaqueta ({}) debe ser < 10^-3 W",
-            res_jkt
-        );
-    }
-}
-
 /// Tarea A: Encontrar los puntos estacionarios múltiples para que B sepa qué barrer.
 /// Valida que existan 3 estados estacionarios para Fj = 0.005 m³/s (5 L/s).
 #[test]

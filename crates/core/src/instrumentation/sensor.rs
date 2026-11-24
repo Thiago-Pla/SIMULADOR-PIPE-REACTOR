@@ -39,11 +39,6 @@ impl<N: NoiseSource> Sensor<N> {
         self.last_value
     }
 
-    /// Acceso mutable a la fuente de ruido (útil para pruebas y reinicio).
-    pub fn noise_source_mut(&mut self) -> &mut N {
-        &mut self.noise_source
-    }
-
     /// Sincroniza el filtro lag, la línea de retardo y la última medición con `truth`
     /// sin reiniciar el generador de ruido.
     pub fn reset_to(&mut self, truth: f64) {
@@ -170,7 +165,7 @@ mod tests {
         }
 
         // Si no consumió el generador, el generador interno debe seguir en el mismo estado inicial
-        assert_eq!(sensor.noise_source_mut().next_u32(), rng_copy.next_u32());
+        assert_eq!(sensor.noise_source.next_u32(), rng_copy.next_u32());
     }
 
     #[test]

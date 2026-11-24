@@ -542,31 +542,6 @@ impl BatchModel {
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn charge_two_streams(
-        &mut self,
-        volume_a_m3: f64,
-        volume_b_m3: f64,
-        tank_concentration_a_mol_per_m3: f64,
-        tank_concentration_b_mol_per_m3: f64,
-        inlet_temp_a_k: f64,
-        inlet_temp_b_k: f64,
-        initial_jacket_temp_k: f64,
-    ) -> Result<State, InvalidBatchTransition> {
-        if self.phase != BatchPhase::Charging {
-            self.apply_op(BatchOp::Charge)?;
-        }
-        Ok(Self::mixed_initial_state(
-            volume_a_m3,
-            volume_b_m3,
-            tank_concentration_a_mol_per_m3,
-            tank_concentration_b_mol_per_m3,
-            inlet_temp_a_k,
-            inlet_temp_b_k,
-            initial_jacket_temp_k,
-        ))
-    }
-
     #[inline]
     #[must_use]
     pub fn reaction_rate_constant(&self, temperature_k: f64) -> f64 {
@@ -771,34 +746,6 @@ pub fn find_steady_states(model: &CstrModel, inputs: &Inputs) -> Vec<State> {
     steady_states
 }
 
-// Evalúa los residuos dimensionales de conservación de materia y energía.
-#[must_use]
-pub fn conservation_residuals(
-    model: &CstrModel,
-    state: &State,
-    inputs: &Inputs,
-) -> (f64, f64, f64, f64) {
-    let derivatives = model.deriv(state, inputs);
-
-    let mass_residual_a = model.params.volumen_reactor * derivatives.ca;
-    let mass_residual_b = model.params.volumen_reactor * derivatives.cb;
-    let energy_residual_reactor = model.params.densidad_proceso
-        * model.params.capacidad_calorifica_proceso
-        * model.params.volumen_reactor
-        * derivatives.t;
-    let energy_residual_jacket = model.params.densidad_refrigerante
-        * model.params.capacidad_calorifica_refrigerante
-        * model.params.volumen_refrigerante
-        * derivatives.tj;
-
-    (
-        mass_residual_a,
-        mass_residual_b,
-        energy_residual_reactor,
-        energy_residual_jacket,
-    )
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -822,27 +769,6 @@ mod tests {
         let u_zero = zero.mix_into_inputs(0.005, 290.0);
         assert_eq!(u_zero.f, 0.0);
         assert!(u_zero.ca0.is_finite() && u_zero.cb0.is_finite() && u_zero.t0.is_finite());
-    }
-
-    #[test]
-    fn batch_model_charges_initial_state_from_two_volumes() {
-        let mut batch = BatchModel::new(ReactorParams::reference());
-        let state = batch
-            .charge_two_streams(0.6, 0.4, 2000.0, 1500.0, 310.0, 290.0, 295.0)
-            .expect("carga inicial válida desde Idle");
-        assert_eq!(batch.phase, BatchPhase::Charging);
-        assert!((state.ca - 1200.0).abs() < 1e-12);
-        assert!((state.cb - 600.0).abs() < 1e-12);
-        assert!((state.t - 302.0).abs() < 1e-12);
-        assert_eq!(state.tj, 295.0);
-
-        // Durante Reacting no se puede recargar
-        batch.apply_op(BatchOp::StartReaction).unwrap();
-        assert!(
-            batch
-                .charge_two_streams(0.5, 0.5, 2000.0, 2000.0, 300.0, 300.0, 295.0)
-                .is_err()
-        );
     }
 
     #[test]

@@ -1,10 +1,8 @@
 pub mod adaptive;
 pub mod room;
-pub mod sala;
 
 pub use adaptive::{MAX_SUBSTEPS, rk4_adaptive, rk4_step_doubling};
 pub use room::{RoomSimulator, SimulationCheckpoint};
-pub use sala::{Lectura, SalaSim};
 
 use crate::traits::{Actuator, Dynamics, Sensor, StateVector};
 use crate::types::{Inputs, State};

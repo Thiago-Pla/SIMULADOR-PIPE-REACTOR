@@ -358,29 +358,6 @@ impl SceneFrame {
         }
     }
 
-    /// Activa o desactiva el salto visual instantáneo sin interpolación (`snap_immediate`).
-    #[must_use]
-    pub const fn with_snap_immediate(mut self, snap_immediate: bool) -> Self {
-        self.snap_immediate = snap_immediate;
-        self
-    }
-
-    /// Construye un `SceneFrame` desde telemetría en vivo activando `snap_immediate`
-    /// automáticamente cuando cambia la época (`epoch`) tras un Rewind.
-    #[must_use]
-    pub fn from_live_with_prev_epoch(
-        reactor: ReactorType,
-        s: &TelemetrySample,
-        snap: Option<&RoomSnapshot>,
-        speed: SimSpeed,
-        params: &ReactorParams,
-        prev_epoch: Option<u64>,
-    ) -> Self {
-        let mut frame = Self::from_live(reactor, s, snap, speed, params);
-        frame.snap_immediate = prev_epoch.is_some_and(|e| e != s.epoch);
-        frame
-    }
-
     /// Serializa el cuadro a un objeto JavaScript para pasar a Three.js sin utilizar `serde`.
     #[must_use]
     pub fn to_js(&self) -> JsValue {
@@ -565,34 +542,16 @@ mod tests {
     }
 
     #[test]
-    fn epoch_change_triggers_snap_immediate_for_rewind() {
+    fn snap_immediate_defaults_for_demo_and_live_frames() {
+        let demo = SceneFrame::demo(ReactorType::Cstr);
+        assert!(demo.snap_immediate);
+
         let params = ReactorParams::reference();
         let mut s = sample_base();
         s.epoch = 2;
 
-        let same_epoch = SceneFrame::from_live_with_prev_epoch(
-            ReactorType::Cstr,
-            &s,
-            None,
-            SimSpeed::X1,
-            &params,
-            Some(2),
-        );
-        assert!(!same_epoch.snap_immediate);
-        assert_eq!(same_epoch.epoch, 2);
-
-        let rewound = SceneFrame::from_live_with_prev_epoch(
-            ReactorType::Cstr,
-            &s,
-            None,
-            SimSpeed::X1,
-            &params,
-            Some(1),
-        );
-        assert!(rewound.snap_immediate);
-        assert_eq!(rewound.epoch, 2);
-
-        let manual = same_epoch.with_snap_immediate(true);
-        assert!(manual.snap_immediate);
+        let live = SceneFrame::from_live(ReactorType::Cstr, &s, None, SimSpeed::X1, &params);
+        assert!(!live.snap_immediate);
+        assert_eq!(live.epoch, 2);
     }
 }
