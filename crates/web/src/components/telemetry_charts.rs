@@ -17,7 +17,6 @@ pub const MIN_TEMP: f64 = 280.0;
 pub const MAX_TEMP: f64 = 365.0;
 
 pub const MIN_CONC: f64 = 0.0;
-pub const MAX_CONC: f64 = 1.2;
 
 /// Mapea linealmente una coordenada temporal `t` al eje X del SVG.
 #[inline]
@@ -30,12 +29,6 @@ pub fn get_x(t: f64, min_t: f64, time_span: f64) -> f64 {
 pub fn get_y_temp(temp: f64) -> f64 {
     let clamped = temp.clamp(MIN_TEMP, MAX_TEMP);
     PADDING_TOP + PLOT_H - ((clamped - MIN_TEMP) / (MAX_TEMP - MIN_TEMP)) * PLOT_H
-}
-
-/// Mapea linealmente una concentración molar en mol/L al eje Y del SVG.
-#[inline]
-pub fn get_y_conc(c: f64) -> f64 {
-    get_y_conc_with_max(c, MAX_CONC)
 }
 
 /// Mapea linealmente una concentración molar en mol/L al eje Y del SVG con límite superior dinámico.

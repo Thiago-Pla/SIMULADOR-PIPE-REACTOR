@@ -216,13 +216,6 @@ impl StateVector for PfrState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ReactorKind {
-    Cstr,
-    Batch,
-    Pfr,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BatchPhase {
     Idle,
     Charging,

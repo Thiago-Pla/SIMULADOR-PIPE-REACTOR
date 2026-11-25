@@ -143,12 +143,6 @@ impl TelemetryLog {
         self.buffer.back()
     }
 
-    /// Retorna el `seq_id` más antiguo disponible en el buffer.
-    #[must_use]
-    pub fn oldest_seq_id(&self) -> Option<u64> {
-        self.buffer.front().map(|s| s.seq_id)
-    }
-
     #[must_use]
     pub fn current_epoch(&self) -> u64 {
         self.current_epoch
@@ -175,6 +169,10 @@ impl TelemetryLog {
 #[cfg(test)]
 mod test {
     use super::*;
+
+    fn oldest_seq_id(log: &TelemetryLog) -> Option<u64> {
+        log.buffer.front().map(|s| s.seq_id)
+    }
 
     fn sample_data(t_sim: f64) -> TelemetryData {
         TelemetryData {
@@ -213,7 +211,7 @@ mod test {
         assert_eq!(log.len(), 3);
 
         assert_eq!(log.latest().unwrap().seq_id, 3);
-        assert_eq!(log.oldest_seq_id(), Some(1));
+        assert_eq!(oldest_seq_id(&log), Some(1));
     }
 
     #[test]
@@ -224,18 +222,18 @@ mod test {
         log.push(sample_data(0.1)); // seq 2
         log.push(sample_data(0.2)); // seq 3
         assert_eq!(log.len(), 3);
-        assert_eq!(log.oldest_seq_id(), Some(1));
+        assert_eq!(oldest_seq_id(&log), Some(1));
 
         // Agregar la 4ta debe purgar la 1ra
         let s4 = log.push(sample_data(0.3)); // seq 4
         assert_eq!(s4.seq_id, 4);
         assert_eq!(log.len(), 3);
-        assert_eq!(log.oldest_seq_id(), Some(2));
+        assert_eq!(oldest_seq_id(&log), Some(2));
 
         // Agregar la 5ta debe purgar la 2da
         log.push(sample_data(0.4)); // seq 5
         assert_eq!(log.len(), 3);
-        assert_eq!(log.oldest_seq_id(), Some(3));
+        assert_eq!(oldest_seq_id(&log), Some(3));
     }
 
     #[test]
@@ -285,7 +283,7 @@ mod test {
             log.push(sample_data(i as f64 * 0.1));
         }
         // El buffer ahora solo contiene seq_id 3, 4, 5. Las muestras 1 y 2 fueron purgadas.
-        assert_eq!(log.oldest_seq_id(), Some(3));
+        assert_eq!(oldest_seq_id(&log), Some(3));
 
         // Cliente lento pide desde seq_id = 1 (que ya no existe)
         let result = log.get_since(1, 1);
@@ -394,7 +392,7 @@ mod test {
         assert_eq!(log.latest().unwrap().seq_id, total_inserts as u64);
         // La más antigua debe ser (1,000,000 - 10,000 + 1)
         assert_eq!(
-            log.oldest_seq_id(),
+            oldest_seq_id(&log),
             Some((total_inserts - capacity + 1) as u64)
         );
     }

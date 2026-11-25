@@ -75,7 +75,8 @@ fn build_cstr_model_and_inputs(props: &VanHeerdenModalProps) -> (CstrModel, Inpu
     let mut params = ReactorParams::reference();
     params.volumen_reactor = clean_finite(props.volume, 1.0).max(1e-6);
     params.densidad_proceso = 1000.0;
-    params.cp_proceso = (clean_finite(props.rho_cp, 4_184_000.0) / 1000.0).max(1.0);
+    params.capacidad_calorifica_proceso =
+        (clean_finite(props.rho_cp, 4_184_000.0) / 1000.0).max(1.0);
     params.coef_transferencia_ua = clean_finite(props.ua, 20_000.0).max(1.0);
     params.entalpia_reaccion = clean_finite(props.delta_h, -200_000.0);
     params.factor_preexponencial_k0 = clean_finite(props.k0, 1.0e8).max(1e-12);
@@ -170,7 +171,7 @@ pub fn compute_van_heerden_diagram(props: &VanHeerdenModalProps) -> VanHeerdenDi
         _ => model.van_heerden_heat_kw(&inputs, current_temp_k).0,
     };
 
-    let rho_cp = model.params.densidad_proceso * model.params.cp_proceso;
+    let rho_cp = model.params.densidad_proceso * model.params.capacidad_calorifica_proceso;
     let current_q_rem_kw = (inputs.f * rho_cp * (current_temp_k - inputs.t0)
         + model.params.coef_transferencia_ua * (current_temp_k - coolant_temp_k))
         / 1000.0;

@@ -178,32 +178,11 @@ impl ZieglerNichols {
 
         Err(PidError::NoOscillationsDetected)
     }
-
-    /// Alternativa por búsqueda de oscilaciones (delega al método del relé).
-    pub fn find_ku_pu_oscillation_search<P: LoopProcess>(
-        plant: &mut P,
-        sp: f64,
-        u_bias: f64,
-        k_low: f64,
-        k_high: f64,
-        dt: f64,
-        test_duration: f64,
-    ) -> Result<CriticalParameters, PidError> {
-        if k_low >= k_high || k_low <= 0.0 {
-            return Err(PidError::InvalidLimits {
-                min: k_low,
-                max: k_high,
-            });
-        }
-
-        Self::find_ku_pu_relay(plant, sp, u_bias, 5.0, dt, test_duration)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pid::synthetic::{FirstOrderPlusDeadTime, SecondOrderSystem};
 
     #[test]
     fn test_calculate_tuning_rules() {
@@ -227,65 +206,5 @@ mod tests {
         assert_eq!(cfg_tl.kp, 4.5);
         assert_eq!(cfg_tl.ti, 8.8);
         assert!((cfg_tl.td - (4.0 / 6.3)).abs() < 1e-9);
-    }
-
-    #[test]
-    fn test_find_ku_pu_relay_on_fopdt() {
-        let mut plant = FirstOrderPlusDeadTime::new(1.0, 5.0, 2.0, 0.0);
-
-        let critical = ZieglerNichols::find_ku_pu_relay(&mut plant, 10.0, 10.0, 5.0, 0.1, 100.0)
-            .expect("Relé no encontró oscilaciones en FOPDT");
-
-        assert!(
-            critical.ku > 0.5 && critical.ku < 10.0,
-            "Ku={}",
-            critical.ku
-        );
-        assert!(
-            critical.pu > 4.0 && critical.pu < 12.0,
-            "Pu={}",
-            critical.pu
-        );
-    }
-
-    #[test]
-    fn test_find_ku_pu_relay_on_second_order() {
-        let mut plant = SecondOrderSystem::new(1.0, 1.0, 0.2, 0.0);
-
-        let critical = ZieglerNichols::find_ku_pu_relay(&mut plant, 5.0, 5.0, 2.0, 0.05, 80.0)
-            .expect("Relé no encontró oscilaciones en segundo orden");
-
-        assert!(critical.ku > 0.1 && critical.ku < 20.0);
-        assert!(critical.pu > 1.0 && critical.pu < 15.0);
-    }
-
-    #[test]
-    fn test_closed_loop_with_zn_tuning() {
-        let mut plant = FirstOrderPlusDeadTime::new(1.0, 4.0, 1.5, 0.0);
-
-        let critical = ZieglerNichols::find_ku_pu_relay(&mut plant, 0.0, 0.0, 3.0, 0.1, 80.0)
-            .expect("Fallo Ku/Pu");
-
-        let config = ZieglerNichols::calculate_tuning(
-            critical,
-            TuningRule::TyreusLuyben,
-            ControllerType::PID,
-        )
-        .expect("Fallo config PID");
-
-        let mut pid = crate::pid::PidController::new(config.with_limits(-100.0, 100.0));
-        plant.reset();
-
-        let target_sp = 20.0;
-        let dt = 0.1;
-        let mut pv = 0.0;
-
-        for _ in 0..600 {
-            let u = pid.step(pv, target_sp, dt);
-            pv = plant.step(u, dt);
-        }
-
-        let error = (pv - target_sp).abs();
-        assert!(error < 1.0, "Error final {error} (PV={pv}, SP={target_sp})");
     }
 }

@@ -13,7 +13,7 @@ use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
 use simulator_core::pid::{ControlMode, PidConfig};
 use simulator_core::sim::RoomSimulator;
 use simulator_core::telemetry::{TelemetryData, TelemetryLog};
-use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, ReactorKind, State};
+use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, State};
 
 pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
 pub const MAX_ROOM_EVENTS: usize = 50;
@@ -50,7 +50,6 @@ impl RoomReactor {
                 let error_tolerance = 1e-4;
 
                 let simulator = RoomSimulator::new(
-                    ReactorKind::Cstr,
                     CstrModel::new(cstr_params),
                     initial_state,
                     reference_inputs,
@@ -79,7 +78,6 @@ impl RoomReactor {
                 let error_tolerance = 1e-4;
 
                 let simulator = RoomSimulator::new(
-                    ReactorKind::Batch,
                     BatchModel::with_reference_params(),
                     initial_state,
                     batch_inputs,
@@ -115,7 +113,6 @@ impl RoomReactor {
                 let error_tolerance = 1e-4;
 
                 let simulator = RoomSimulator::new(
-                    ReactorKind::Pfr,
                     PfrModel::with_reference_params(),
                     pfr_initial_state,
                     reference_inputs,

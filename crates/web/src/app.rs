@@ -1,13 +1,10 @@
 //! Layout maestro, sincronización cliente-servidor HTTP/1.1 y enrutamiento entre Galería y Operando.
 //! Dueño: D (P0 / P1)
 
-use common::json::Json;
 use common::protocol::dto::{
-    ActiveUserDto, BatchOpDto, BatchOpRequest, CommandPayload, CreateRoomRequest,
-    CreateRoomResponse, JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, Role,
-    RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed,
+    ActiveUserDto, BatchOpDto, BatchOpRequest, CommandPayload, CreateRoomRequest, JoinRoomRequest,
+    PerturbationKind, ReactorType, Role, RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed,
 };
-use common::protocol::{FromJson, ToJson};
 use room::Sala;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
@@ -25,7 +22,7 @@ use crate::components::scenarios_panel::ScenariosPanel;
 use crate::components::telemetry_charts::TelemetryCharts;
 use crate::components::time_bar::TimeBar;
 use crate::components::van_heerden_modal::VanHeerdenModal;
-use crate::state::Transporte;
+use crate::state::{ClientState, Transport};
 
 /// URL por defecto del servidor multijugador HTTP/1.1 (`crates/server`).
 const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
@@ -92,25 +89,11 @@ async fn create_room_on_server(
     base_url: &str,
     reactor_type: ReactorType,
 ) -> Result<String, String> {
-    let url = format!("{base_url}/api/rooms");
     let req = CreateRoomRequest {
         reactor_type,
         seed: 42,
     };
-    let resp = gloo_net::http::Request::post(&url)
-        .header("Content-Type", "application/json")
-        .body(req.to_json().to_string())
-        .map_err(|e| format!("Error armando POST /api/rooms: {e}"))?
-        .send()
-        .await
-        .map_err(|e| format!("Servidor HTTP no disponible: {e}"))?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    let json = Json::parse(&text)?;
-    let dto = CreateRoomResponse::from_json(&json).map_err(|e| format!("{e:?}"))?;
+    let dto = Transport::create_room_http(base_url, &req).await?;
     Ok(dto.room_id)
 }
 
@@ -120,25 +103,11 @@ async fn join_room_on_server(
     user_name: &str,
     role: Role,
 ) -> Result<RoomSnapshot, String> {
-    let url = format!("{base_url}/api/rooms/{room_id}/join");
     let req = JoinRoomRequest {
         user_name: user_name.to_string(),
         role,
     };
-    let resp = gloo_net::http::Request::post(&url)
-        .header("Content-Type", "application/json")
-        .body(req.to_json().to_string())
-        .map_err(|e| format!("Error armando POST /join: {e}"))?
-        .send()
-        .await
-        .map_err(|e| format!("Servidor HTTP no disponible: {e}"))?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    let text = resp.text().await.map_err(|e| e.to_string())?;
-    let json = Json::parse(&text)?;
-    let dto = JoinRoomResponse::from_json(&json).map_err(|e| format!("{e:?}"))?;
+    let dto = Transport::join_room_http(base_url, room_id, &req).await?;
     Ok(dto.snapshot)
 }
 
@@ -148,21 +117,7 @@ async fn send_command_with_user(
     user_name: &str,
     cmd: &CommandPayload,
 ) -> Result<(), String> {
-    let url = format!("{base_url}/api/rooms/{room_id}/command");
-    let response = gloo_net::http::Request::post(&url)
-        .header("Content-Type", "application/json")
-        .header("X-User-Name", user_name)
-        .body(cmd.to_json().to_string())
-        .map_err(|e| e.to_string())?
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if response.ok() {
-        Ok(())
-    } else {
-        Err(format!("HTTP {}", response.status()))
-    }
+    Transport::send_command_with_user_http(base_url, room_id, cmd, Some(user_name)).await
 }
 
 async fn send_batch_op_with_user(
@@ -171,22 +126,8 @@ async fn send_batch_op_with_user(
     user_name: &str,
     op: BatchOpDto,
 ) -> Result<(), String> {
-    let url = format!("{base_url}/api/rooms/{room_id}/batch_op");
     let req = BatchOpRequest { op, client_seq: 1 };
-    let response = gloo_net::http::Request::post(&url)
-        .header("Content-Type", "application/json")
-        .header("X-User-Name", user_name)
-        .body(req.to_json().to_string())
-        .map_err(|e| e.to_string())?
-        .send()
-        .await
-        .map_err(|e| e.to_string())?;
-
-    if response.ok() {
-        Ok(())
-    } else {
-        Err(format!("HTTP {}", response.status()))
-    }
+    Transport::send_batch_op_with_user_http(base_url, room_id, &req, Some(user_name)).await
 }
 
 #[function_component(App)]
@@ -221,8 +162,6 @@ pub fn app() -> Html {
     });
     let recent_events = use_state(Vec::<RoomEvent>::new);
     let feed_flows = use_state(|| (0.005_f64, 0.005_f64));
-    let tracking_seq_ref = use_mut_ref(|| 0u64);
-    let tracking_epoch_ref = use_mut_ref(|| 0u64);
 
     // Motor de sala de simulación física en memoria (WASM local)
     let sala = use_mut_ref(|| {
@@ -244,8 +183,13 @@ pub fn app() -> Html {
     let manual_valve = use_state(|| initial_sample.valve_cmd_pct);
     let pid_params = use_state(|| (initial_snap.kp, initial_snap.ti, initial_snap.td));
 
-    // Historial acumulado, snapshot actual y última muestra de telemetría reactiva
-    let history_ref = use_mut_ref(|| vec![initial_sample.clone()]);
+    // Estado unificado del cliente que encapsula historial, telemetría y rebobinado
+    let client_state_ref = use_mut_ref(|| {
+        let mut initial_state = ClientState::new("LOCAL".to_string(), ReactorType::Cstr);
+        initial_state.history.push(initial_sample.clone());
+        initial_state.snapshot = Some(initial_snap.clone());
+        initial_state
+    });
     let history_state = use_state(|| vec![initial_sample.clone()]);
     let latest_sample = use_state(|| Some(initial_sample));
     let latest_snapshot = use_state(|| Some(initial_snap));
@@ -301,7 +245,7 @@ pub fn app() -> Html {
     // Reinicializar sala cuando cambia el tipo de reactor seleccionado
     {
         let sala = sala.clone();
-        let history_ref = history_ref.clone();
+        let client_state_ref = client_state_ref.clone();
         let history_state = history_state.clone();
         let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
@@ -337,8 +281,15 @@ pub fn app() -> Html {
                 feed_flows.set((f_half, f_half));
                 recent_events.set(snap.recent_events.clone());
                 *sala.borrow_mut() = s;
-                history_ref.borrow_mut().clear();
-                history_ref.borrow_mut().push(initial.clone());
+                {
+                    let mut client = client_state_ref.borrow_mut();
+                    client.reactor = reactor_type;
+                    client.latest_seq_id = snap.latest_seq_id;
+                    client.epoch = snap.epoch;
+                    client.history.clear();
+                    client.history.push(initial.clone());
+                    client.snapshot = Some(snap.clone());
+                }
                 history_state.set(vec![initial.clone()]);
                 latest_sample.set(Some(initial));
                 latest_snapshot.set(Some(snap));
@@ -351,7 +302,7 @@ pub fn app() -> Html {
     // Bucle de simulación a 5 Hz (200 ms) en Modo Operando (Local o Polling HTTP)
     {
         let sala = sala.clone();
-        let history_ref = history_ref.clone();
+        let client_state_ref = client_state_ref.clone();
         let history_state = history_state.clone();
         let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
@@ -364,8 +315,6 @@ pub fn app() -> Html {
         let pid_sp_state = pid_sp.clone();
         let pid_params_state = pid_params.clone();
         let manual_valve_state = manual_valve.clone();
-        let tracking_seq_ref = tracking_seq_ref.clone();
-        let tracking_epoch_ref = tracking_epoch_ref.clone();
         let mode = *mode;
         let online = *is_online;
         let room_code = (*room_id_state).clone();
@@ -376,10 +325,12 @@ pub fn app() -> Html {
                 let r_id_owned = r_id.clone();
                 let interval = gloo_timers::callback::Interval::new(200, move || {
                     if is_http {
-                        let since = *tracking_seq_ref.borrow();
-                        let ep = *tracking_epoch_ref.borrow();
+                        let (since, ep) = {
+                            let client = client_state_ref.borrow();
+                            (client.latest_seq_id, client.epoch)
+                        };
                         let r_id_req = r_id_owned.clone();
-                        let history_ref = history_ref.clone();
+                        let client_state_ref = client_state_ref.clone();
                         let history_state = history_state.clone();
                         let latest_sample = latest_sample.clone();
                         let latest_snapshot = latest_snapshot.clone();
@@ -392,11 +343,9 @@ pub fn app() -> Html {
                         let pid_sp_state = pid_sp_state.clone();
                         let pid_params_state = pid_params_state.clone();
                         let manual_valve_state = manual_valve_state.clone();
-                        let tracking_seq_ref = tracking_seq_ref.clone();
-                        let tracking_epoch_ref = tracking_epoch_ref.clone();
 
                         spawn_local(async move {
-                            if let Ok(resp) = Transporte::fetch_telemetry_http(
+                            if let Ok(resp) = Transport::fetch_telemetry_http(
                                 DEFAULT_SERVER_URL,
                                 &r_id_req,
                                 since,
@@ -404,82 +353,57 @@ pub fn app() -> Html {
                             )
                             .await
                             {
-                                speed_state.set(resp.speed);
-                                active_users.set(resp.active_users);
-                                recent_events.set(resp.recent_events);
+                                let mut client = client_state_ref.borrow_mut();
+                                let had_snapshot = resp.snapshot.clone();
+                                client.apply_telemetry_response(resp);
 
-                                // Detectar Rewind (cambio de época)
-                                if resp.epoch != *tracking_epoch_ref.borrow() {
-                                    *tracking_epoch_ref.borrow_mut() = resp.epoch;
-                                    let mut h = history_ref.borrow_mut();
-                                    if let Some(target_t) = resp.rewound_to_sim_time_s {
-                                        h.retain(|s| s.sim_time_s <= target_t);
-                                        sim_time.set(target_t);
-                                    } else {
-                                        h.clear();
-                                    }
-                                    history_state.set(h.clone());
-                                }
+                                speed_state.set(client.speed);
+                                active_users.set(client.active_users.clone());
+                                recent_events.set(client.recent_events.clone());
 
-                                // Si el servidor envía snapshot completo (por resincronización o rewind)
-                                if let Some(snap) = resp.snapshot {
+                                if let Some(snap) = had_snapshot {
                                     pid_auto_state.set(snap.pid_auto);
                                     pid_sp_state.set(snap.pid_sp_k);
                                     pid_params_state.set((snap.kp, snap.ti, snap.td));
                                     manual_valve_state.set(snap.latest_sample.valve_cmd_pct);
                                     let f_half = (snap.f * 0.5).max(0.0);
                                     feed_flows.set((f_half, f_half));
-                                    if !snap.recent_events.is_empty() {
-                                        recent_events.set(snap.recent_events.clone());
-                                    }
                                     sim_time.set(snap.sim_time_s);
-                                    *tracking_seq_ref.borrow_mut() = snap.latest_seq_id;
                                     latest_sample.set(Some(snap.latest_sample.clone()));
                                     latest_snapshot.set(Some(snap));
+                                } else if let Some(last) = client.latest_sample().cloned() {
+                                    sim_time.set(last.sim_time_s);
+                                    if *pid_auto_state {
+                                        manual_valve_state.set(last.valve_cmd_pct);
+                                    }
+                                    latest_sample.set(Some(last));
                                 }
 
-                                if !resp.samples.is_empty() {
-                                    let mut h = history_ref.borrow_mut();
-                                    for s in resp.samples {
-                                        if s.seq_id > *tracking_seq_ref.borrow() {
-                                            *tracking_seq_ref.borrow_mut() = s.seq_id;
-                                            sim_time.set(s.sim_time_s);
-                                            if *pid_auto_state {
-                                                manual_valve_state.set(s.valve_cmd_pct);
-                                            }
-                                            latest_sample.set(Some(s.clone()));
-                                            h.push(s);
-                                        }
-                                    }
-                                    if h.len() > 3000 {
-                                        let extra = h.len() - 3000;
-                                        h.drain(..extra);
-                                    }
-                                    history_state.set(h.clone());
-                                }
+                                history_state.set(client.history.clone());
                             }
                         });
                     } else {
                         let mut s = sala.borrow_mut();
-                        let mut new_samples = s.tick();
-                        new_samples.extend(s.tick());
+                        let _ = s.tick();
+                        let _ = s.tick();
                         let t_now = s.reactor.simulation_time_seconds();
                         sim_time.set(t_now);
 
-                        if !new_samples.is_empty() {
-                            if let Some(last) = new_samples.last().cloned() {
+                        let (since, ep) = {
+                            let client = client_state_ref.borrow();
+                            (client.latest_seq_id, client.epoch)
+                        };
+                        let resp = s.telemetry_since(since, ep);
+                        if !resp.samples.is_empty() {
+                            if let Some(last) = resp.samples.last().cloned() {
                                 if *pid_auto_state {
                                     manual_valve_state.set(last.valve_cmd_pct);
                                 }
                                 latest_sample.set(Some(last));
                             }
-                            let mut h = history_ref.borrow_mut();
-                            h.extend(new_samples);
-                            if h.len() > 3000 {
-                                let sobrante = h.len() - 3000;
-                                h.drain(..sobrante);
-                            }
-                            history_state.set(h.clone());
+                            let mut client = client_state_ref.borrow_mut();
+                            client.apply_telemetry_response(resp);
+                            history_state.set(client.history.clone());
                             let snap = s.snapshot();
                             active_users.set(snap.active_users.clone());
                             recent_events.set(snap.recent_events.clone());
@@ -547,11 +471,9 @@ pub fn app() -> Html {
         let recent_events = recent_events.clone();
         let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
-        let history_ref = history_ref.clone();
+        let client_state_ref = client_state_ref.clone();
         let history_state = history_state.clone();
         let sim_time = sim_time.clone();
-        let tracking_seq_ref = tracking_seq_ref.clone();
-        let tracking_epoch_ref = tracking_epoch_ref.clone();
 
         Callback::from(move |req: LobbyEnterRequest| {
             let user_name = req.user_name.clone();
@@ -569,6 +491,18 @@ pub fn app() -> Html {
                         role: user_role,
                     });
                     let snap = s.snapshot();
+                    {
+                        let mut client = client_state_ref.borrow_mut();
+                        client.room_id = snap.room_id.clone();
+                        client.reactor = snap.reactor_type;
+                        client.latest_seq_id = snap.latest_seq_id;
+                        client.epoch = snap.epoch;
+                        client.history.clear();
+                        client.history.push(snap.latest_sample.clone());
+                        client.snapshot = Some(snap.clone());
+                    }
+                    history_state.set(vec![snap.latest_sample.clone()]);
+                    latest_sample.set(Some(snap.latest_sample.clone()));
                     active_users.set(snap.active_users.clone());
                     recent_events.set(snap.recent_events.clone());
                     latest_snapshot.set(Some(snap));
@@ -592,11 +526,9 @@ pub fn app() -> Html {
                     let recent_events = recent_events.clone();
                     let latest_sample = latest_sample.clone();
                     let latest_snapshot = latest_snapshot.clone();
-                    let history_ref = history_ref.clone();
+                    let client_state_ref = client_state_ref.clone();
                     let history_state = history_state.clone();
                     let sim_time = sim_time.clone();
-                    let tracking_seq_ref = tracking_seq_ref.clone();
-                    let tracking_epoch_ref = tracking_epoch_ref.clone();
 
                     spawn_local(async move {
                         let is_create_online = matches!(entry_mode, LobbyEntryMode::CreateOnline);
@@ -641,11 +573,17 @@ pub fn app() -> Html {
                             active_users.set(snap.active_users.clone());
                             recent_events.set(snap.recent_events.clone());
                             sim_time.set(snap.sim_time_s);
-                            *tracking_seq_ref.borrow_mut() = snap.latest_seq_id;
-                            *tracking_epoch_ref.borrow_mut() = snap.epoch;
                             let sample = snap.latest_sample.clone();
-                            history_ref.borrow_mut().clear();
-                            history_ref.borrow_mut().push(sample.clone());
+                            {
+                                let mut client = client_state_ref.borrow_mut();
+                                client.room_id = snap.room_id.clone();
+                                client.reactor = snap.reactor_type;
+                                client.latest_seq_id = snap.latest_seq_id;
+                                client.epoch = snap.epoch;
+                                client.history.clear();
+                                client.history.push(sample.clone());
+                                client.snapshot = Some(snap.clone());
+                            }
                             history_state.set(vec![sample.clone()]);
                             latest_sample.set(Some(sample));
                             latest_snapshot.set(Some(snap));
@@ -1014,7 +952,7 @@ pub fn app() -> Html {
     // Fix de Rewind: sincroniza historial + controles UI (pid_auto, pid_sp, pid_params, manual_valve)
     let on_rewind = {
         let sala = sala.clone();
-        let history_ref = history_ref.clone();
+        let client_state_ref = client_state_ref.clone();
         let history_state = history_state.clone();
         let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
@@ -1052,12 +990,14 @@ pub fn app() -> Html {
                 let restored = snap.sim_time_s;
                 sim_time.set(restored);
 
-                let mut h = history_ref.borrow_mut();
-                h.retain(|sample| sample.sim_time_s <= restored);
-                if h.is_empty() {
-                    h.push(snap.latest_sample.clone());
+                let mut client = client_state_ref.borrow_mut();
+                client
+                    .history
+                    .retain(|sample| sample.sim_time_s <= restored);
+                if client.history.is_empty() {
+                    client.history.push(snap.latest_sample.clone());
                 }
-                history_state.set(h.clone());
+                history_state.set(client.history.clone());
 
                 pid_auto.set(snap.pid_auto);
                 pid_sp.set(snap.pid_sp_k);
