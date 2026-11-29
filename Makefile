@@ -15,8 +15,8 @@ format:
 	cargo fmt --all
 
 front:
-	@which rustup > /dev/null 2>&1 && rustup target add wasm32-unknown-unknown || true
-	@which trunk > /dev/null 2>&1 || cargo install trunk
-	cd crates/web && trunk serve --open
+	@which rustup > /dev/null 2>&1 && rustup target add wasm32-unknown-unknown > /dev/null 2>&1 || true
+	@which trunk > /dev/null 2>&1 || cargo install --quiet trunk
+	@cd crates/web && CARGO_TERM_QUIET=true trunk --log error,trunk::serve=info serve --open | LC_ALL=C sed -u -e 's/[\x80-\xff]//g' -e 's/INFO  /INFO /g' -e 's/INFO      /INFO     /g'
 
 run: front

@@ -58,7 +58,7 @@ pub fn solve_linear_4x4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Option<[f64; 4
     Some(x)
 }
 
-fn implicit_euler_state_step<D: Dynamics<State>>(
+pub(crate) fn implicit_euler_state_step<D: Dynamics<State>>(
     system: &D,
     x: &State,
     u: &Inputs,
@@ -139,7 +139,7 @@ fn implicit_euler_state_step<D: Dynamics<State>>(
     State::new(y[0], y[1], y[2], y[3])
 }
 
-fn implicit_euler_pfr_step<D: Dynamics<PfrState>>(
+pub(crate) fn implicit_euler_pfr_step<D: Dynamics<PfrState>>(
     system: &D,
     x: &PfrState,
     u: &Inputs,
@@ -239,39 +239,7 @@ pub fn implicit_euler_newton_step<S: StateVector, D: Dynamics<S>>(
     u: &Inputs,
     h: f64,
 ) -> S {
-    use std::any::TypeId;
-    if TypeId::of::<S>() == TypeId::of::<State>() {
-        let state_ref: &State = unsafe { &*(x as *const S as *const State) };
-        struct DynWrap<'a, D, S>(&'a D, std::marker::PhantomData<S>);
-        impl<'a, S: StateVector, D: Dynamics<S>> Dynamics<State> for DynWrap<'a, D, S> {
-            fn deriv(&self, xs: &State, us: &Inputs) -> State {
-                let xs_s: &S = unsafe { &*(xs as *const State as *const S) };
-                let d_s = self.0.deriv(xs_s, us);
-                unsafe { *(&d_s as *const S as *const State) }
-            }
-        }
-        let wrap = DynWrap(system, std::marker::PhantomData);
-        let res = implicit_euler_state_step(&wrap, state_ref, u, h);
-        unsafe { *(&res as *const State as *const S) }
-    } else if TypeId::of::<S>() == TypeId::of::<PfrState>() {
-        let pfr_ref: &PfrState = unsafe { &*(x as *const S as *const PfrState) };
-        struct PfrDynWrap<'a, D, S>(&'a D, std::marker::PhantomData<S>);
-        impl<'a, S: StateVector, D: Dynamics<S>> Dynamics<PfrState> for PfrDynWrap<'a, D, S> {
-            fn deriv(&self, xp: &PfrState, us: &Inputs) -> PfrState {
-                let xp_s: &S = unsafe { &*(xp as *const PfrState as *const S) };
-                let d_s = self.0.deriv(xp_s, us);
-                unsafe { *(&d_s as *const S as *const PfrState) }
-            }
-        }
-        let wrap = PfrDynWrap(system, std::marker::PhantomData);
-        let res = implicit_euler_pfr_step(&wrap, pfr_ref, u, h);
-        unsafe { *(&res as *const PfrState as *const S) }
-    } else {
-        let k1 = system.deriv(x, u);
-        let mut next = x.add(&k1.scale(h));
-        next.clamp_physical();
-        next
-    }
+    x.implicit_step(system, u, h)
 }
 
 /// Integrador Dormand-Prince 5(4) de 7 etapas con FSAL, escalas separadas de concentración
@@ -675,5 +643,27 @@ mod tests {
             had_stiffness_warning,
             "Debe haberse activado el aviso de rigidez / fallback"
         );
+    }
+
+    #[test]
+    fn implicit_euler_newton_step_dispatches_state_without_unsafe() {
+        let start = State::new(1.0, 0.0, 350.0, 300.0);
+        let u = dummy_inputs();
+        // Paso grande (h = 1.0) sobre sistema rígido dT/dt = -40 * (T - 300):
+        // Euler explícito divergiría (1 - 40 = -39), Euler implícito converge establemente hacia 300 K.
+        let next = implicit_euler_newton_step(&Stiff, &start, &u, 1.0);
+        assert!(next.t.is_finite());
+        assert!(next.t >= 300.0 && next.t < 302.0, "T obtenida: {}", next.t);
+    }
+
+    #[test]
+    fn implicit_euler_newton_step_dispatches_pfr_state_without_unsafe() {
+        let start = PfrState::uniform(State::new(1.0, 0.0, 300.0, 300.0));
+        let u = dummy_inputs();
+        let next = implicit_euler_newton_step(&PfrDecay, &start, &u, 0.5);
+        for (i, c) in next.cells.iter().enumerate() {
+            assert!(c.ca.is_finite(), "celda {i} no finita");
+            assert!(c.ca >= 0.0 && c.ca < start.cells[i].ca, "celda {i}: {}", c.ca);
+        }
     }
 }

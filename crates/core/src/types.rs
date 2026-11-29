@@ -1,4 +1,4 @@
-use crate::traits::StateVector;
+use crate::traits::{Dynamics, StateVector};
 use std::ops::{Add, Mul};
 
 pub const T_MIN_K: f64 = 1.0;
@@ -143,6 +143,10 @@ impl StateVector for State {
         let sum_sq = e_ca * e_ca + e_cb * e_cb + e_t * e_t + e_tj * e_tj;
         (sum_sq / 4.0).sqrt()
     }
+
+    fn implicit_step<D: Dynamics<Self>>(&self, system: &D, u: &Inputs, h: f64) -> Self {
+        crate::sim::adaptive::implicit_euler_state_step(system, self, u, h)
+    }
 }
 
 /// Estado completo del PFR: 20 celdas axiales, cada una con sus 4 variables
@@ -212,6 +216,10 @@ impl StateVector for PfrState {
             sum_sq += e_ca * e_ca + e_cb * e_cb + e_t * e_t + e_tj * e_tj;
         }
         (sum_sq / n_total).sqrt()
+    }
+
+    fn implicit_step<D: Dynamics<Self>>(&self, system: &D, u: &Inputs, h: f64) -> Self {
+        crate::sim::adaptive::implicit_euler_pfr_step(system, self, u, h)
     }
 }
 

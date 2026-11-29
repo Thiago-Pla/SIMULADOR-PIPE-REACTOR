@@ -48,4 +48,13 @@ pub trait StateVector: Clone + Copy + 'static {
         let _ = (other, ref_state, atol_c, atol_t, rtol);
         self.norm_inf_diff(other)
     }
+
+    /// Resuelve un paso de avance temporal mediante Euler implícito (BDF1) con Newton-Raphson.
+    /// Por defecto aplica un paso de Euler explícito con proyección al dominio físico.
+    fn implicit_step<D: Dynamics<Self>>(&self, system: &D, u: &Inputs, h: f64) -> Self {
+        let k1 = system.deriv(self, u);
+        let mut next = self.add(&k1.scale(h));
+        next.clamp_physical();
+        next
+    }
 }

@@ -472,10 +472,8 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         let scene_ref = scene_ref.clone();
         let mode = props.mode.clone();
         let reactor = props.selected_reactor;
-        use_effect_with((mode, reactor), move |(m, _)| {
-            if m.as_str() == "gallery" {
-                cutaway_toggle.set(false);
-            }
+        use_effect_with((mode, reactor), move |(_, _)| {
+            cutaway_toggle.set(false);
             inspected_part.set(None);
             if let Some(h) = scene_ref.borrow().as_ref() {
                 h.scene.set_highlight_part("");

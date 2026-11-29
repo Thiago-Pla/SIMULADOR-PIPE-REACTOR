@@ -425,10 +425,12 @@ pub fn app() -> Html {
         let selected_reactor = selected_reactor.clone();
         let carousel_braked = carousel_braked.clone();
         let zoom_state = zoom_state.clone();
+        let cutaway_state = cutaway_state.clone();
         Callback::from(move |kind: ReactorType| {
             selected_reactor.set(kind);
             carousel_braked.set(true);
             zoom_state.set(1.0);
+            cutaway_state.set(false);
         })
     };
 
@@ -445,11 +447,15 @@ pub fn app() -> Html {
         let is_online = is_online.clone();
         let speed = speed.clone();
         let sala = sala.clone();
+        let zoom_state = zoom_state.clone();
+        let cutaway_state = cutaway_state.clone();
         Callback::from(move |(user_name, user_role): (String, Role)| {
             user.set((user_name, user_role));
             is_online.set(false);
             speed.set(SimSpeed::Paused);
             sala.borrow_mut().speed = SimSpeed::Paused;
+            zoom_state.set(1.0);
+            cutaway_state.set(false);
             mode.set(ModoVista::Operando);
         })
     };
@@ -459,6 +465,8 @@ pub fn app() -> Html {
         let mode = mode.clone();
         let is_online = is_online.clone();
         let speed = speed.clone();
+        let zoom_state = zoom_state.clone();
+        let cutaway_state = cutaway_state.clone();
         let room_id_state = room_id_state.clone();
         let selected_reactor = selected_reactor.clone();
         let sala = sala.clone();
@@ -506,6 +514,8 @@ pub fn app() -> Html {
                     active_users.set(snap.active_users.clone());
                     recent_events.set(snap.recent_events.clone());
                     latest_snapshot.set(Some(snap));
+                    zoom_state.set(1.0);
+                    cutaway_state.set(false);
                     mode.set(ModoVista::Operando);
                 }
                 LobbyEntryMode::CreateOnline | LobbyEntryMode::JoinOnline(_) => {
@@ -513,6 +523,8 @@ pub fn app() -> Html {
                     let reactor_kind = *selected_reactor;
                     let is_online = is_online.clone();
                     let speed = speed.clone();
+                    let zoom_state = zoom_state.clone();
+                    let cutaway_state = cutaway_state.clone();
                     let room_id_state = room_id_state.clone();
                     let selected_reactor = selected_reactor.clone();
                     let mode = mode.clone();
@@ -588,6 +600,8 @@ pub fn app() -> Html {
                             latest_sample.set(Some(sample));
                             latest_snapshot.set(Some(snap));
                             is_online.set(true);
+                            zoom_state.set(1.0);
+                            cutaway_state.set(false);
                             mode.set(ModoVista::Operando);
                             return;
                         }
@@ -605,6 +619,8 @@ pub fn app() -> Html {
                         active_users.set(snap.active_users.clone());
                         recent_events.set(snap.recent_events.clone());
                         latest_snapshot.set(Some(snap));
+                        zoom_state.set(1.0);
+                        cutaway_state.set(false);
                         mode.set(ModoVista::Operando);
                     });
                 }
@@ -614,7 +630,11 @@ pub fn app() -> Html {
 
     let on_go_to_lobby = {
         let mode = mode.clone();
+        let zoom_state = zoom_state.clone();
+        let cutaway_state = cutaway_state.clone();
         Callback::from(move |()| {
+            zoom_state.set(1.0);
+            cutaway_state.set(false);
             mode.set(ModoVista::Galeria);
         })
     };
