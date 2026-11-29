@@ -1,0 +1,8 @@
+[package]
+name = "core"
+version.workspace = true
+edition.workspace = true
+#Sin dependencias externas en Sprint 1 (Rust puro / std)
+
+[dev-dependencies]
+#Dependencias solo para assertions o tests si fueran necesarias

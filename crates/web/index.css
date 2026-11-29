@@ -1,0 +1,234 @@
+:root {
+  --bg: #080d14;
+  --bg2: #04070b;
+  --bg-grid: rgba(56, 189, 248, 0.045);
+  --panel: rgba(12, 20, 29, 0.85);
+  --panel-solid: #0c141d;
+  --panel-elevated: rgba(16, 27, 39, 0.95);
+  --line: #182b3c;
+  --line-strong: #25445e;
+  --ink: #f8fafc;
+  --mid: #9cb8be;
+  --faint: #4e7376;
+  --coral: #38bdf8;
+  --teal: #0ea5e9;
+  --aqua: #60a5fa;
+  --card: rgba(12, 20, 29, 0.78);
+  --card-strong: rgba(15, 25, 36, 0.94);
+  --card-border: rgba(56, 189, 248, 0.20);
+  --card-shadow: 0 0.5rem 2.2rem rgba(0, 0, 0, 0.55);
+  --ink-inverted: #080d14;
+  --muted: #8ab0b3;
+  --muted-dim: #4e7376;
+  --sage: #0ea5e9;
+  --sage-ink: #ffffff;
+  --sage-tint: rgba(14, 165, 233, 0.14);
+  --chip: rgba(18, 30, 44, 0.85);
+  --chip-hover: rgba(24, 40, 58, 0.95);
+  --accent-white: #e8f4f3;
+  --accent-emerald: #0ea5e9;
+  --accent-coral: #38bdf8;
+  --accent-amber: #38bdf8;
+  --accent-sky: #60a5fa;
+  --shadow: 0, 0, 0;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --font-apple: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Inter', 'Helvetica Neue', system-ui, sans-serif;
+  --font-display: var(--font-apple);
+  --font-mono: var(--font-apple);
+}
+
+[data-light="day"],
+[data-light="dusk"] {
+  --bg: #080d14;
+  --bg2: #04070b;
+  --bg-grid: rgba(56, 189, 248, 0.045);
+  --panel: rgba(12, 20, 29, 0.85);
+  --panel-solid: #0c141d;
+  --panel-elevated: rgba(16, 27, 39, 0.95);
+  --line: #182b3c;
+  --line-strong: #25445e;
+  --ink: #f8fafc;
+  --mid: #9cb8be;
+  --faint: #4e7376;
+  --coral: #38bdf8;
+  --teal: #0ea5e9;
+  --aqua: #60a5fa;
+  --muted: #8ab0b3;
+  --muted-dim: #4e7376;
+  --sage: #0ea5e9;
+  --sage-ink: #ffffff;
+  --sage-tint: rgba(14, 165, 233, 0.14);
+  --chip: rgba(18, 30, 44, 0.85);
+  --chip-hover: rgba(24, 40, 58, 0.95);
+}
+
+body,
+button,
+input,
+select,
+textarea,
+code,
+pre,
+svg text,
+.font-mono,
+.font-mono-custom {
+  font-family: var(--font-apple);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.011em;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.font-display,
+.jf-big {
+  font-family: var(--font-apple);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  min-height: -webkit-fill-available;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: radial-gradient(90% 80% at 50% 42%, #0f1a24 0%, var(--bg) 55%, var(--bg2) 100%);
+  color: var(--ink);
+}
+
+.app-viewport {
+  box-sizing: border-box;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top, 0px);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+  padding-left: env(safe-area-inset-left, 0px);
+  padding-right: env(safe-area-inset-right, 0px);
+}
+
+.jf-btn,
+button,
+input,
+select {
+  touch-action: manipulation;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+/* Eliminar flechas nativas de inputs numéricos */
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"] {
+  -moz-appearance: textfield;
+}
+
+.opsmaster-grid-bg {
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(90% 80% at 50% 42%, rgba(15, 26, 36, 0.88) 0%, rgba(8, 13, 20, 0.82) 55%, rgba(4, 7, 11, 0.94) 100%),
+    linear-gradient(to right, rgba(70, 201, 191, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(70, 201, 191, 0.045) 1px, transparent 1px);
+  background-size: 100% 100%, 32px 32px, 32px 32px;
+}
+
+.scada-text-justify {
+  text-align: justify;
+  text-justify: inter-word;
+  hyphens: auto;
+  line-height: 1.48;
+  color: var(--mid);
+}
+
+.scada-kv-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.scada-kv-pill {
+  background-color: rgba(12, 20, 29, 0.85);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.22rem 0.55rem;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.opsmaster-slider-track {
+  position: relative;
+  height: 2.1rem;
+  background-color: rgba(12, 20, 29, 0.85);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  padding: 0 0.5rem;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent,
+    transparent calc(16.66% - 1px),
+    rgba(70, 201, 191, 0.1) calc(16.66% - 1px),
+    rgba(70, 201, 191, 0.1) 16.66%
+  );
+}
+
+.opsmaster-card {
+  background: var(--card);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid var(--card-border);
+  box-shadow: var(--card-shadow);
+  border-radius: 14px;
+}
+
+/* Reglas estrictas para el lienzo 3D de Three.js — Previene distorsión de relación de aspecto o colapso vertical */
+.reactor-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+}
+
+.reactor-viewport > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100% !important;
+  height: 100% !important;
+  display: block;
+}
+
+/* Scrollbars técnicos oscuros estilo Medusa JF-4 */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(138, 176, 179, 0.25);
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.55);
+}
