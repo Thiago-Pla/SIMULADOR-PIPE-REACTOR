@@ -4,7 +4,6 @@ use std::ops::{Add, Mul};
 pub const T_MIN_K: f64 = 1.0;
 pub const PFR_CELLS: usize = 20;
 
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct State {
     pub ca: f64,

@@ -1,6 +1,5 @@
 use std::f64::consts::PI;
 
-
 #[derive(Debug, Clone)]
 pub struct Pcg32 {
     state: u64,
@@ -51,7 +50,6 @@ impl Pcg32 {
         (bits_53 as f64) / ((1u64 << 53) as f64)
     }
 }
-
 
 pub fn box_muller(u1: f64, u2: f64) -> (f64, f64) {
     let u1_prime = 1.0 - u1;

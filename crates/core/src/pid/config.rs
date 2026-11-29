@@ -10,9 +10,7 @@ pub enum ControlMode {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AntiWindupMode {
     Clamping,
-    BackCalculation {
-        tracking_time: f64,
-    },
+    BackCalculation { tracking_time: f64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

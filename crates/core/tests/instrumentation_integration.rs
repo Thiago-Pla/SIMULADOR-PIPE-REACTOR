@@ -4,7 +4,7 @@ use core::traits::{Actuator, Sensor as SensorTrait};
 #[test]
 fn test_valve_and_sensor_chained_step_reproducibility() {
     let run_simulation = |seed: u64| -> Vec<f64> {
-        let dt: f64 = 0.1; 
+        let dt: f64 = 0.1;
         let total_time: f64 = 20.0;
         let steps = (total_time / dt).round() as usize;
 

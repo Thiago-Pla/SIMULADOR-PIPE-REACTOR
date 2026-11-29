@@ -121,7 +121,7 @@ mod tests {
     fn test_sensor_noise_reproducibility_and_sigma_scaling() {
         let rng1 = Pcg32::new(42, 5);
         let rng2 = Pcg32::new(42, 5);
-        let sigma = 0.5; 
+        let sigma = 0.5;
         let mut sensor1 = Sensor::new(0.0, 0, sigma, rng1, 300.0);
         let mut sensor2 = Sensor::new(0.0, 0, sigma, rng2, 300.0);
 

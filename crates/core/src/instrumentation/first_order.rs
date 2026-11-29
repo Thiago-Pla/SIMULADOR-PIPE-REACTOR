@@ -51,11 +51,11 @@ mod tests {
 
     #[test]
     fn test_first_order_step_63_percent_at_tau() {
-        let tau = 2.0; 
+        let tau = 2.0;
         let mut filter = FirstOrder::new(tau, 0.0);
         let dt = 0.05;
         let mut t = 0.0;
-        let u = 100.0; 
+        let u = 100.0;
 
         while t < tau - 1e-9 {
             filter.step(u, dt);

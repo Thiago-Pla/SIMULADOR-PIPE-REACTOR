@@ -40,7 +40,7 @@ pub struct TelemetryLog {
 impl TelemetryLog {
     #[must_use]
     pub fn new(capacity: usize) -> Self {
-        let cap = capacity.max(1); 
+        let cap = capacity.max(1);
         Self {
             capacity: cap,
             current_epoch: 1,
@@ -254,7 +254,7 @@ mod test {
     #[test]
     fn test_get_since_epoch_mismatch_detected() {
         let mut log = TelemetryLog::new(10);
-        log.push(sample_data(1.0)); 
+        log.push(sample_data(1.0));
 
         log.rewind_to(0.5);
 
