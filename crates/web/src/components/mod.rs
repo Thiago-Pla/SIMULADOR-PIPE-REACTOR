@@ -1,5 +1,3 @@
-//! Componentes de la interfaz de usuario en Yew/WASM.
-
 pub mod export_btn;
 pub mod telemetry_charts;
 

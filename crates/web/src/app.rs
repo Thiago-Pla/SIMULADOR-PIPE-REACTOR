@@ -1,6 +1,3 @@
-//! Layout maestro, sincronización cliente-servidor HTTP/1.1 y enrutamiento entre Galería y Operando.
-//! Dueño: D (P0 / P1)
-
 use common::protocol::dto::{
     ActiveUserDto, BatchOpDto, BatchOpRequest, CommandPayload, CreateRoomRequest, JoinRoomRequest,
     PerturbationKind, ReactorType, Role, RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed,
@@ -24,19 +21,14 @@ use crate::components::time_bar::TimeBar;
 use crate::components::van_heerden_modal::VanHeerdenModal;
 use crate::state::{ClientState, Transport};
 
-/// URL por defecto del servidor multijugador HTTP/1.1 (`crates/server`).
 const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
 
-/// Modo de visualización de la aplicación.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModoVista {
-    /// Galería 3D interactiva para elegir reactor e identificarse.
     Galeria,
-    /// Sala de simulación en vivo con panel de control e instrumentación.
     Operando,
 }
 
-/// Tema visual SCADA de la interfaz.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Theme {
     Day,
@@ -52,7 +44,6 @@ impl Theme {
     }
 }
 
-/// Actualiza el atributo `data-light` en el elemento raíz del DOM de forma segura.
 fn update_theme_attribute(theme: Theme) {
     if let Some(element) = web_sys::window()
         .and_then(|w| w.document())
@@ -62,7 +53,6 @@ fn update_theme_attribute(theme: Theme) {
     }
 }
 
-/// Indica si el viewport actual corresponde a una pantalla compacta (`< 1024 px`).
 fn is_compact_width() -> bool {
     web_sys::window()
         .and_then(|w| w.inner_width().ok())
@@ -70,7 +60,6 @@ fn is_compact_width() -> bool {
         .is_some_and(|w| w < 1024.0)
 }
 
-/// Extrae el parámetro `?room=XXXX` de la URL actual si está presente.
 fn detect_room_from_url() -> Option<String> {
     let search = web_sys::window()?.location().search().ok()?;
     let query = search.strip_prefix('?')?;
@@ -163,7 +152,6 @@ pub fn app() -> Html {
     let recent_events = use_state(Vec::<RoomEvent>::new);
     let feed_flows = use_state(|| (0.005_f64, 0.005_f64));
 
-    // Motor de sala de simulación física en memoria (WASM local)
     let sala = use_mut_ref(|| {
         let mut s = Sala::new(
             "A1B2".to_string(),
@@ -183,7 +171,6 @@ pub fn app() -> Html {
     let manual_valve = use_state(|| initial_sample.valve_cmd_pct);
     let pid_params = use_state(|| (initial_snap.kp, initial_snap.ti, initial_snap.td));
 
-    // Estado unificado del cliente que encapsula historial, telemetría y rebobinado
     let client_state_ref = use_mut_ref(|| {
         let mut initial_state = ClientState::new("LOCAL".to_string(), ReactorType::Cstr);
         initial_state.history.push(initial_sample.clone());
@@ -195,7 +182,6 @@ pub fn app() -> Html {
     let latest_snapshot = use_state(|| Some(initial_snap));
     let sim_time = use_state(|| 0.0);
 
-    // Sincronizar tema visual con el atributo del DOM (sin unwrap)
     {
         let theme_val = *theme;
         use_effect_with(theme_val, move |&t| {
@@ -204,7 +190,6 @@ pub fn app() -> Html {
         });
     }
 
-    // Detectar cambios de ancho de ventana (>= 1024 px vs compacto) para alternar drawers automáticamente
     {
         let is_compact_viewport = is_compact_viewport.clone();
         let show_left_panel = show_left_panel.clone();
@@ -242,7 +227,6 @@ pub fn app() -> Html {
         });
     }
 
-    // Reinicializar sala cuando cambia el tipo de reactor seleccionado
     {
         let sala = sala.clone();
         let client_state_ref = client_state_ref.clone();
@@ -299,7 +283,6 @@ pub fn app() -> Html {
         });
     }
 
-    // Bucle de simulación a 5 Hz (200 ms) en Modo Operando (Local o Polling HTTP)
     {
         let sala = sala.clone();
         let client_state_ref = client_state_ref.clone();
@@ -420,7 +403,6 @@ pub fn app() -> Html {
         });
     }
 
-    // Callbacks de navegación y selección
     let on_select_reactor = {
         let selected_reactor = selected_reactor.clone();
         let carousel_braked = carousel_braked.clone();
@@ -606,7 +588,6 @@ pub fn app() -> Html {
                             return;
                         }
 
-                        // Fallback transparente a simulación local si el servidor :3000 no está disponible
                         is_online.set(false);
                         speed.set(SimSpeed::Paused);
                         let mut s = sala.borrow_mut();
@@ -969,7 +950,6 @@ pub fn app() -> Html {
         })
     };
 
-    // Fix de Rewind: sincroniza historial + controles UI (pid_auto, pid_sp, pid_params, manual_valve)
     let on_rewind = {
         let sala = sala.clone();
         let client_state_ref = client_state_ref.clone();
@@ -1132,7 +1112,6 @@ pub fn app() -> Html {
         })
     };
 
-    // Perfiles axiales PFR para el gráfico espacial
     let (pfr_axial_ca, pfr_axial_t) =
         latest_sample
             .as_ref()
@@ -1408,7 +1387,6 @@ pub fn app() -> Html {
     }
 }
 
-/// Renderiza el panel de estado de sala multijugador, operadores conectados y pila LIFO de eventos.
 fn render_room_activity_overlay(
     room_id: &str,
     is_online: bool,

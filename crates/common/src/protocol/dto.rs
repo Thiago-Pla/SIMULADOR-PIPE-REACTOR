@@ -1,5 +1,9 @@
 use crate::json::Json;
 use crate::protocol::helpers::ProtocolError;
+use crate::protocol::helpers::{
+    as_object, field, get_bool, get_f64, get_opt_f64, get_opt_f64_vec, get_opt_str, get_str,
+    get_u64, opt_field,
+};
 use crate::protocol::traits::{FromJson, ToJson};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -223,8 +227,6 @@ impl FromJson for ScenarioKind {
         }
     }
 }
-
-use crate::protocol::helpers::{as_object, field, get_bool, get_f64, get_str, get_u64};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum PerturbationKind {
@@ -535,8 +537,6 @@ impl FromJson for CommandPayload {
         }
     }
 }
-
-use crate::protocol::helpers::{get_opt_f64, get_opt_f64_vec, get_opt_str, opt_field};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct JoinRoomRequest {

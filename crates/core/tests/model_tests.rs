@@ -1,8 +1,6 @@
 use core::model::*;
 use core::*;
 
-/// Modelo isotérmico simplificado que fuerza temperatura fija T para contrastar
-/// con la solución analítica cuadrática exacta.
 struct IsothermalCstrModel {
     model: CstrModel,
     fixed_t: f64,
@@ -25,8 +23,6 @@ impl Dynamics for IsothermalCstrModel {
     }
 }
 
-/// Modelo Batch forzado a condición isotérmica fijando dT/dt = 0 y dTj/dt = 0
-/// para validar contra soluciones analíticas exactas de cinética química.
 struct IsothermalBatchModel {
     model: BatchModel,
     fixed_t: f64,
@@ -68,13 +64,11 @@ fn test_symmetry_ca_cb() {
     assert!((deriv.ca - deriv.cb).abs() < 1e-14);
 }
 
-/// Tarea A: Test de estado estacionario analítico a T fija (cuadrática con CA0 = CB0).
-/// El simulador converge a ese valor con error relativo < 10^-6, y deriv ≈ 0 en ese punto.
 #[test]
 fn test_analytical_steady_state_convergence() {
     let model = CstrModel::with_reference_params();
     let u = ReactorParams::default_reference_inputs();
-    let fixed_t = 320.0; // K
+    let fixed_t = 320.0;
 
     let ca_expected = analytical_steady_state_ca(&model.params, u.f, u.ca0, fixed_t);
     assert!(ca_expected > 0.0 && ca_expected < u.ca0);
@@ -84,17 +78,15 @@ fn test_analytical_steady_state_convergence() {
         fixed_t,
     };
 
-    // Estado inicial perturbado
     let mut x = State::new(u.ca0, u.cb0, fixed_t, fixed_t);
-    let dt = 0.1; // 0.1 s según especificación
-    let total_time_s = 1500.0; // 15 tiempos de residencia (tau = 100 s)
+    let dt = 0.1;
+    let total_time_s = 1500.0;
     let total_steps = (total_time_s / dt) as usize;
 
     for _ in 0..total_steps {
         x = rk4_step(&iso_model, &x, &u, dt);
     }
 
-    // 1. Verificar error relativo < 10^-6
     let rel_error = (x.ca - ca_expected).abs() / ca_expected;
     assert!(
         rel_error < 1.0e-6,
@@ -104,7 +96,6 @@ fn test_analytical_steady_state_convergence() {
         ca_expected
     );
 
-    // 2. Verificar que la derivada en ese punto es prácticamente cero (|deriv| < 10^-6)
     let deriv = iso_model.deriv(&x, &u);
     assert!(
         deriv.ca.abs() < 1.0e-6,
@@ -113,8 +104,6 @@ fn test_analytical_steady_state_convergence() {
     );
 }
 
-/// Tarea A: Encontrar los puntos estacionarios múltiples para que B sepa qué barrer.
-/// Valida que existan 3 estados estacionarios para Fj = 0.005 m³/s (5 L/s).
 #[test]
 fn test_multiplicity_and_hysteresis_points() {
     let model = CstrModel::with_reference_params();
@@ -136,27 +125,22 @@ fn test_multiplicity_and_hysteresis_points() {
         "Las temperaturas deben cumplir T_frio < T_inestable < T_caliente"
     );
 
-    // Verificamos rangos físicos esperados
-    // Estado frío (extinto): ~305.9 K
     assert!(
         (t_cold - 305.9).abs() < 1.5,
         "T frío inesperado: {}",
         t_cold
     );
-    // Estado intermedio inestable: ~322.7 K
     assert!(
         (t_unstable - 322.7).abs() < 1.5,
         "T inestable inesperado: {}",
         t_unstable
     );
-    // Estado caliente (ignitado): ~356.3 K
     assert!(
         (t_hot - 356.3).abs() < 1.5,
         "T caliente inesperado: {}",
         t_hot
     );
 
-    // Las concentraciones de salida deben reflejar alta conversión en caliente y baja en frío
     assert!(
         states[0].ca > 1500.0,
         "En estado frío debe haber baja conversión"
@@ -172,18 +156,16 @@ fn test_batch_stoichiometric_invariant() {
     let model = BatchModel::with_reference_params();
     let u = Inputs::new(0.0, 0.0, 0.0, 0.0, 0.005, 290.0);
 
-    // Condición inicial: CA0 != CB0 para verificar que la diferencia se conserva
     let ca0 = 2000.0;
     let cb0 = 1200.0;
-    let initial_diff = ca0 - cb0; // 800.0 mol/m^3
+    let initial_diff = ca0 - cb0;
 
     let mut state = State::new(ca0, cb0, 310.0, 300.0);
     let dt: f64 = 0.05;
-    let total_time: f64 = 50.0; // 1000 pasos
+    let total_time: f64 = 50.0;
     let steps = (total_time / dt).round() as usize;
 
     for _ in 0..steps {
-        // En cada instante, dCA/dt == dCB/dt == -r
         let deriv = model.deriv(&state, &u);
         assert!(
             (deriv.ca - deriv.cb).abs() < 1e-14,
@@ -199,7 +181,6 @@ fn test_batch_stoichiometric_invariant() {
         );
     }
 
-    // Aseguramos que la reacción efectivamente ocurrió (CA disminuyó significativamente)
     assert!(
         state.ca < ca0 - 50.0,
         "La reacción debe haber avanzado: CA final={}",
@@ -230,7 +211,6 @@ fn test_batch_isothermal_equal_initial_concentrations() {
         state = sim::rk4_step(&model, &state, &u, dt);
         t += dt;
 
-        // Solución analítica exacta de segundo orden: 1/CA - 1/CA0 = k*t => CA = 1 / (1/CA0 + k*t)
         let exact_ca = 1.0 / ((1.0 / ca0) + k * t);
 
         let rel_error = (state.ca - exact_ca).abs() / exact_ca;
@@ -241,14 +221,12 @@ fn test_batch_isothermal_equal_initial_concentrations() {
             exact_ca,
             rel_error
         );
-        // Además CA debe ser igual a CB
         assert!(
             (state.ca - state.cb).abs() < 1e-12,
             "CA y CB deben ser iguales en todo instante"
         );
     }
 
-    // Comprobamos conversión apreciable al final de la corrida
     assert!(
         state.ca < 1850.0,
         "La concentración debió disminuir según la cinética"
@@ -268,7 +246,7 @@ fn test_batch_isothermal_unequal_initial_concentrations() {
     let u = Inputs::new(0.0, 0.0, 0.0, 0.0, 0.0, 290.0);
     let ca0 = 2000.0;
     let cb0 = 1200.0;
-    let delta0 = cb0 - ca0; // -800.0 mol/m^3
+    let delta0 = cb0 - ca0;
 
     let mut state = State::new(ca0, cb0, fixed_t, fixed_t);
 
@@ -281,8 +259,6 @@ fn test_batch_isothermal_unequal_initial_concentrations() {
         state = sim::rk4_step(&model, &state, &u, dt);
         t += dt;
 
-        // Solución analítica exacta de segundo orden para CA0 != CB0:
-        // ln((CB * CA0) / (CA * CB0)) = (CB0 - CA0) * k * t
         let lhs = ((state.cb * ca0) / (state.ca * cb0)).ln();
         let rhs = delta0 * k * t;
 
@@ -292,14 +268,12 @@ fn test_batch_isothermal_unequal_initial_concentrations() {
             "Error en relación analítica ln((CB*CA0)/(CA*CB0)) en t={t} s: lhs={lhs}, rhs={rhs}, err={abs_error}"
         );
 
-        // Además, el invariante CA - CB = CA0 - CB0 debe mantenerse exacto
         assert!(
             ((state.ca - state.cb) - (ca0 - cb0)).abs() < 1e-11,
             "El invariante CA - CB debe conservarse"
         );
     }
 
-    // Comprobamos que hubo conversión apreciable
     assert!(
         state.ca < ca0 - 50.0,
         "La concentración de A debe haber disminuido"
@@ -316,12 +290,9 @@ fn test_batch_matches_cstr_with_zero_flow() {
     let batch = BatchModel::new(params.clone());
     let cstr = CstrModel::new(params);
 
-    // Entradas con caudal f = 0.0 para el CSTR
     let u_cstr_zero_f = Inputs::new(0.0, 2000.0, 1500.0, 305.0, 0.005, 290.0);
-    // Para el Batch, f se fuerza internamente a 0.0
     let u_batch = Inputs::new(999.0, 2000.0, 1500.0, 305.0, 0.005, 290.0);
 
-    // Probamos en múltiples puntos de estado (frío, tibio, caliente)
     let test_states = [
         State::new(2000.0, 1500.0, 295.0, 290.0),
         State::new(1000.0, 500.0, 330.0, 310.0),
@@ -350,7 +321,6 @@ fn test_batch_matches_cstr_with_zero_flow() {
         );
     }
 
-    // Integramos ambos durante varios pasos y verificamos que sus trayectorias coinciden exactamente
     let mut state_batch = test_states[0];
     let mut state_cstr = test_states[0];
     let dt = 0.1;
@@ -383,7 +353,6 @@ fn test_batch_phase_valid_transitions_and_rejections() {
     let mut model = BatchModel::with_reference_params();
     assert_eq!(model.phase, BatchPhase::Idle);
 
-    // 1. Intentos inválidos desde Idle:
     let err_start = model.apply_op(BatchOp::StartReaction).unwrap_err();
     assert_eq!(err_start.current, BatchPhase::Idle);
     assert_eq!(err_start.op, BatchOp::StartReaction);
@@ -392,47 +361,38 @@ fn test_batch_phase_valid_transitions_and_rejections() {
     assert_eq!(err_drain.current, BatchPhase::Idle);
     assert_eq!(err_drain.op, BatchOp::Drain);
 
-    // El estado sigue siendo Idle
     assert_eq!(model.phase, BatchPhase::Idle);
 
-    // 2. Transición válida: Idle -> Charge -> Charging
     assert_eq!(
         model.apply_op(BatchOp::Charge).unwrap(),
         BatchPhase::Charging
     );
     assert_eq!(model.phase, BatchPhase::Charging);
 
-    // Intentos inválidos desde Charging:
     assert!(model.apply_op(BatchOp::Charge).is_err());
     assert!(model.apply_op(BatchOp::Drain).is_err());
 
-    // 3. Transición válida: Charging -> StartReaction -> Reacting
     assert_eq!(
         model.apply_op(BatchOp::StartReaction).unwrap(),
         BatchPhase::Reacting
     );
     assert_eq!(model.phase, BatchPhase::Reacting);
 
-    // Intentos inválidos desde Reacting:
     assert!(model.apply_op(BatchOp::Charge).is_err());
     assert!(model.apply_op(BatchOp::StartReaction).is_err());
 
-    // 4. Transición válida: Reacting -> Drain -> Draining
     assert_eq!(
         model.apply_op(BatchOp::Drain).unwrap(),
         BatchPhase::Draining
     );
     assert_eq!(model.phase, BatchPhase::Draining);
 
-    // Intentos inválidos desde Draining:
     assert!(model.apply_op(BatchOp::StartReaction).is_err());
     assert!(model.apply_op(BatchOp::Drain).is_err());
 
-    // 5. Finalizar descarga: Draining -> finish_drain -> Idle
     assert_eq!(model.finish_drain().unwrap(), BatchPhase::Idle);
     assert_eq!(model.phase, BatchPhase::Idle);
 
-    // 6. Ciclo con recarga inmediata: Idle -> Charge -> StartReaction -> Drain -> Charge
     assert_eq!(
         model.apply_op(BatchOp::Charge).unwrap(),
         BatchPhase::Charging
@@ -451,9 +411,6 @@ fn test_batch_phase_valid_transitions_and_rejections() {
     );
 }
 
-/// Wrapper local que fuerza dT/dt = 0 y dTj/dt = 0 en cada celda del PFR,
-/// para validar la concentración contra la recurrencia analítica isotérmica
-/// sin modificar la API de producción de `PfrModel`.
 struct IsothermalPfrModel {
     model: core::model::PfrModel,
 }
@@ -469,12 +426,6 @@ impl core::traits::Dynamics<core::types::PfrState> for IsothermalPfrModel {
     }
 }
 
-/// Recurrencia analítica exacta para un CSTR de segundo orden A+B→P con CA0=CB0=C0.
-///
-/// Balance en estado estacionario en la celda i (volumen V_cell, caudal F):
-///   0 = F·(C[i-1] - C[i]) - k·C[i]²·V_cell
-/// Con α = k·V_cell/F = k·τ/N, la raíz positiva es:
-///   C[i] = (−1 + √(1 + 4α·C[i−1])) / (2α)
 fn pfr_recurrence(c0: f64, alpha: f64, n: usize) -> Vec<f64> {
     let mut c = vec![c0; n + 1];
     for i in 1..=n {
@@ -488,50 +439,37 @@ fn test_pfr_celda_a_celda_vs_recurrencia_analitica() {
     use core::sim;
     use core::types::{PFR_CELLS, PfrState};
 
-    // ── Parámetros ────────────────────────────────────────────────────────────
-    // Usamos entalpia_reaccion = 0 para que el sistema sea genuinamente
-    // isotérmico sin necesitar el wrapper (el wrapper es una segunda red de
-    // seguridad; con ΔH=0 las derivadas de T ya son ~0 de por sí).
     let mut params = core::model::ReactorParams::reference();
     params.entalpia_reaccion = 0.0;
 
     let u = core::model::ReactorParams::default_reference_inputs();
-    // CA0 = CB0 = 2000 mol/m³, F = 0.01 m³/s, V = 1.0 m³ → τ = 100 s
-    let c0 = u.ca0; // = 2000.0 mol/m³
-    let t_fixed = u.t0; // 300 K — temperatura de operación fija
+    let c0 = u.ca0;
+    let t_fixed = u.t0;
 
     let pfr_raw = core::model::PfrModel { params };
     let model = IsothermalPfrModel { model: pfr_raw };
 
-    // ── Estado inicial: todas las celdas con la concentración de alimentación ─
     let x0 = PfrState {
         cells: [State::new(c0, c0, t_fixed, t_fixed); PFR_CELLS],
     };
 
-    // ── Integración hasta estado estacionario ─────────────────────────────────
-    // τ_total = V/F = 100 s; simulamos 20·τ = 2000 s con dt = 0.1 s
     let dt = 0.1_f64;
-    let steps = 20_000_usize; // 20·τ = 2000 s
+    let steps = 20_000_usize;
     let mut x = x0;
     for _ in 0..steps {
         x = sim::rk4_step(&model, &x, &u, dt);
     }
 
-    // ── Cálculo de k en T_fixed usando los params de referencia ───────────────
-    // k(T) = k0 · exp(−Ea/R / T)
     let k = params_k(&model.model.params, t_fixed);
 
-    // α = k · (V/N) / F = k · τ / N
     let v_cell = model.model.params.volumen_reactor / PFR_CELLS as f64;
     let alpha = k * v_cell / u.f;
 
-    // ── Recurrencia analítica ─────────────────────────────────────────────────
     let c_analitica = pfr_recurrence(c0, alpha, PFR_CELLS);
 
-    // ── Comparar celda a celda ────────────────────────────────────────────────
     for i in 0..PFR_CELLS {
         let c_sim = x.cells[i].ca;
-        let c_ref = c_analitica[i + 1]; // índice 0 es C0 (alimentación)
+        let c_ref = c_analitica[i + 1];
         let err_rel = (c_sim - c_ref).abs() / c_ref;
         assert!(
             err_rel < 1e-6,
@@ -540,7 +478,6 @@ fn test_pfr_celda_a_celda_vs_recurrencia_analitica() {
     }
 }
 
-/// Devuelve la constante cinética k(T) = k0 · exp(−Ea/R / T).
 fn params_k(p: &core::model::ReactorParams, t: f64) -> f64 {
     p.factor_preexponencial_k0 * (-p.energia_activacion_sobre_r / t).exp()
 }
@@ -554,8 +491,8 @@ fn test_pfr_vs_flujo_piston_cota_discretizacion() {
     params.entalpia_reaccion = 0.0;
 
     let u = core::model::ReactorParams::default_reference_inputs();
-    let c0 = u.ca0; // 2000.0 mol/m³
-    let t_fixed = u.t0; // 300 K
+    let c0 = u.ca0;
+    let t_fixed = u.t0;
 
     let pfr_raw = core::model::PfrModel { params };
     let model = IsothermalPfrModel { model: pfr_raw };
@@ -565,7 +502,7 @@ fn test_pfr_vs_flujo_piston_cota_discretizacion() {
     };
 
     let dt = 0.1_f64;
-    let steps = 20_000_usize; // 2000 s ≈ 20·tau
+    let steps = 20_000_usize;
     let mut x = x0;
     for _ in 0..steps {
         x = sim::rk4_step(&model, &x, &u, dt);
@@ -577,12 +514,8 @@ fn test_pfr_vs_flujo_piston_cota_discretizacion() {
     let tau = model.model.params.volumen_reactor / u.f;
     let da = k * c0 * tau;
 
-    // Solución analítica continua de flujo pistón puro (segundo orden equimolar):
-    // C_piston = C0 / (1 + Da)
     let c_piston = c0 / (1.0 + da);
 
-    // Cota teórica de error relativo de discretización en cascada de N tanques:
-    // E_N = [Da * ln(1 + Da)] / [N * (1 + Da)]
     let n = PFR_CELLS as f64;
     let e_n = (da * (1.0 + da).ln()) / (n * (1.0 + da));
 
@@ -599,19 +532,16 @@ fn test_pfr_vs_flujo_piston_cota_discretizacion() {
 fn test_pfr_convergencia_espacial_orden_uno() {
     let u = core::model::ReactorParams::default_reference_inputs();
     let params = core::model::ReactorParams::reference();
-    let c0 = u.ca0; // 2000.0 mol/m³
-    let t_fixed = u.t0; // 300 K
+    let c0 = u.ca0;
+    let t_fixed = u.t0;
 
     let k = params_k(&params, t_fixed);
     let tau = params.volumen_reactor / u.f;
     let k_tau = k * tau;
     let da = k * c0 * tau;
 
-    // Concentración de salida continua del PFR ideal:
     let c_piston = c0 / (1.0 + da);
 
-    // Salida para N celdas usando la función de recurrencia pfr_recurrence:
-    // alpha = k * (V/N) / F = k_tau / N
     let outlet_for_n = |n: usize| -> f64 {
         let alpha = k_tau / (n as f64);
         let c = pfr_recurrence(c0, alpha, n);
@@ -626,8 +556,6 @@ fn test_pfr_convergencia_espacial_orden_uno() {
     let err_20 = (c_20 - c_piston).abs();
     let err_40 = (c_40 - c_piston).abs();
 
-    // Verificamos que el error se reduzca aproximadamente a la mitad al duplicar N:
-    // ratio = err(N) / err(2N) ≈ 2.0 (convergencia de orden 1)
     let ratio_10_20 = err_10 / err_20;
     let ratio_20_40 = err_20 / err_40;
 
@@ -643,12 +571,10 @@ fn test_pfr_convergencia_espacial_orden_uno() {
 
 #[test]
 fn test_stoichiometric_invariant_cstr_and_pfr_two_stream() {
-    //valida que Fa/Fb que (Ca0 - Ca) = (Cb0 - Cb)
     use core::sim;
     use core::types::{PFR_CELLS, PfrState};
 
     let params = ReactorParams::reference();
-    // Alimentación bicomponente asimétrica: FA != FB
     let feed = TwoStreamFeed::new(0.006, 0.004, 1500.0, 1000.0, 305.0, 295.0);
     let u = feed.mix_into_inputs(0.005, 293.15);
 
@@ -695,14 +621,13 @@ fn test_adiabatic_invariant_batch_and_pfr() {
     use core::types::{PFR_CELLS, PfrState};
 
     let mut params = ReactorParams::reference();
-    params.coef_transferencia_ua = 0.0; // Condición estrictamente adiabática (UA = 0)
+    params.coef_transferencia_ua = 0.0;
     let heat_coeff = (-params.entalpia_reaccion)
         / (params.densidad_proceso * params.capacidad_calorifica_proceso);
 
     let feed = TwoStreamFeed::new(0.005, 0.005, 2000.0, 2000.0, 310.0, 310.0);
     let u = feed.mix_into_inputs(0.0, 290.0);
 
-    // 1. Batch adiabático
     let batch = BatchModel::new(params.clone());
     let mut x_batch = State::new(u.ca0, u.cb0, u.t0, 290.0);
     let dt = 0.05;
@@ -721,7 +646,6 @@ fn test_adiabatic_invariant_batch_and_pfr() {
         x_batch.t
     );
 
-    // 2. PFR adiabático en las 20 celdas
     let pfr = PfrModel::new(params);
     let mut x_pfr = PfrState::uniform(State::new(u.ca0, u.cb0, u.t0, 290.0));
     for step in 0..800 {

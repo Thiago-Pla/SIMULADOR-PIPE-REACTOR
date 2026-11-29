@@ -1,5 +1,3 @@
-//! Servidor multijugador HTTP/1.1, reloj concurrente de salas y ruteador REST.
-
 pub mod http;
 
 use std::collections::HashMap;
@@ -19,12 +17,10 @@ use room::Sala;
 
 use crate::http::{HttpMethod, HttpParseError, HttpRequest, HttpResponse};
 
-/// Mapa seguro entre hilos de todas las salas activas en el servidor.
 pub type SharedRooms = Arc<Mutex<HashMap<String, Sala>>>;
 
 static ROOM_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-/// Crea el contenedor compartido de salas con una sala por defecto `A1B2` lista para usar.
 #[must_use]
 pub fn new_shared_rooms() -> SharedRooms {
     let mut map = HashMap::new();
@@ -39,14 +35,12 @@ pub fn new_shared_rooms() -> SharedRooms {
     Arc::new(Mutex::new(map))
 }
 
-/// Genera un código corto e inequívoco para una nueva sala (ej. `RX-4821`).
 fn generate_room_code(seed: u64) -> String {
     let seq = ROOM_COUNTER.fetch_add(1, Ordering::Relaxed);
     let mix = (seed.wrapping_mul(1103515245).wrapping_add(12345) ^ (seq * 997)) % 9000 + 1000;
     format!("RX-{mix}")
 }
 
-/// Lanza en background el hilo de reloj físico que avanza `sala.tick()` cada 100 ms.
 pub fn spawn_clock_thread(rooms: SharedRooms) -> thread::JoinHandle<()> {
     thread::spawn(move || {
         let interval = Duration::from_millis(100);
@@ -61,7 +55,6 @@ pub fn spawn_clock_thread(rooms: SharedRooms) -> thread::JoinHandle<()> {
     })
 }
 
-/// Inicia el servidor TCP multijugador en la dirección indicada (ej. `"0.0.0.0:3000"`).
 pub fn run_server(bind_addr: &str) -> std::io::Result<()> {
     let listener = TcpListener::bind(bind_addr)?;
     let rooms = new_shared_rooms();
@@ -81,7 +74,6 @@ pub fn run_server(bind_addr: &str) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Atiende una conexión TCP individual leyendo la petición HTTP y enviando la respuesta.
 pub fn handle_client_connection(mut stream: TcpStream, rooms: &SharedRooms) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
@@ -95,7 +87,6 @@ pub fn handle_client_connection(mut stream: TcpStream, rooms: &SharedRooms) {
     let _ = response.write_to(&mut stream);
 }
 
-/// Ruteador principal de los 6 endpoints REST definidos en `PROTOCOLO.md`.
 #[must_use]
 pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
     if req.method == HttpMethod::Options {
@@ -104,7 +95,6 @@ pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
 
     let path = req.path.trim_end_matches('/');
 
-    // 1. POST /api/rooms -> Crear una nueva sala
     if path == "/api/rooms" {
         if req.method != HttpMethod::Post {
             return HttpResponse::method_not_allowed("Se esperaba POST en /api/rooms");
@@ -112,7 +102,6 @@ pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
         return handle_create_room(req, rooms);
     }
 
-    // Rutas bajo /api/rooms/{id}/...
     if let Some(rest) = path.strip_prefix("/api/rooms/") {
         let mut segments = rest.split('/');
         let Some(raw_room_id) = segments.next() else {
@@ -336,7 +325,6 @@ mod tests {
     fn test_full_rest_lifecycle_create_join_command_telemetry_export() {
         let rooms = new_shared_rooms();
 
-        // 1. Crear sala
         let create_body = r#"{"reactor_type":"cstr","seed":99}"#;
         let create_req = parse_raw_req(&format!(
             "POST /api/rooms HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
@@ -350,7 +338,6 @@ mod tests {
         let created = CreateRoomResponse::from_json(&created_json).expect("CreateRoomResponse");
         assert!(created.room_id.starts_with("RX-"));
 
-        // 2. Unirse a la sala creada
         let join_body = r#"{"user_name":"Docente FIUBA","role":"teacher"}"#;
         let join_req = parse_raw_req(&format!(
             "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
@@ -365,7 +352,6 @@ mod tests {
         assert_eq!(join_dto.snapshot.active_users.len(), 1);
         assert_eq!(join_dto.snapshot.active_users[0].user_name, "Docente FIUBA");
 
-        // 3. Avanzar ticks en la sala y enviar un comando
         {
             let mut guard = rooms.lock().expect("lock");
             let sala = guard.get_mut(&created.room_id).expect("sala existe");
@@ -384,7 +370,6 @@ mod tests {
         let cmd_resp = route_request(&cmd_req, &rooms);
         assert_eq!(cmd_resp.status_code, 200);
 
-        // 4. Consultar telemetría incremental
         let tel_req = parse_raw_req(&format!(
             "GET /api/rooms/{}/telemetry?since=0&epoch=1 HTTP/1.1\r\n\r\n",
             created.room_id
@@ -399,7 +384,6 @@ mod tests {
             Some("SetPidMode")
         );
 
-        // 5. Exportar CSV
         let exp_req = parse_raw_req(&format!(
             "GET /api/rooms/{}/export HTTP/1.1\r\n\r\n",
             created.room_id
@@ -414,13 +398,11 @@ mod tests {
     fn test_error_handling_400_and_404_without_panic() {
         let rooms = new_shared_rooms();
 
-        // Sala inexistente -> 404
         let not_found_req =
             parse_raw_req("GET /api/rooms/NO-EXISTE/telemetry?since=0 HTTP/1.1\r\n\r\n");
         let resp_404 = route_request(&not_found_req, &rooms);
         assert_eq!(resp_404.status_code, 404);
 
-        // Apertura de válvula fuera de rango -> 400
         let bad_cmd = r#"{"command":"set_valve_manual","opening_pct":150.0,"client_seq":1}"#;
         let bad_req = parse_raw_req(&format!(
             "POST /api/rooms/A1B2/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",

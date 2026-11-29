@@ -1,12 +1,9 @@
-//! SCADA Variables de Proceso y Control Térmico (Medusa JF-4).
-
 use common::protocol::dto::{BatchOpDto, BatchPhaseDto, ReactorType};
 use yew::prelude::*;
 
 use crate::components::batch_panel::BatchPanel;
 use crate::components::pid_panel::PidPanel;
 
-/// Propiedades del componente DetailCard.
 #[derive(Properties, PartialEq, Clone)]
 pub struct DetailCardProps {
     pub reactor_kind: ReactorType,
@@ -39,7 +36,6 @@ pub struct DetailCardProps {
     #[prop_or(false)]
     pub cutaway_active: bool,
 
-    // Caudales bicomponente Tubo A y Tubo B [m^3/s]
     #[prop_or(0.005)]
     pub flow_a: f64,
     #[prop_or(0.005)]
@@ -89,7 +85,6 @@ pub fn gauge_bar_color(t_k: f64) -> &'static str {
     }
 }
 
-/// Conversión de A en porcentaje, con la concentración inicial de referencia en 1.0 mol/L.
 pub fn conversion_label(ca: Option<f64>) -> String {
     match ca {
         Some(ca) => format!(
@@ -100,17 +95,14 @@ pub fn conversion_label(ca: Option<f64>) -> String {
     }
 }
 
-/// Ancho de la barra térmica (escala 280-370 K), con un mínimo visible de 5 %.
 pub fn gauge_width_pct(t_k: f64) -> f64 {
     (((t_k - 280.0) / 90.0) * 100.0).clamp(5.0, 100.0)
 }
 
-/// Posición sobre la escala 280-370 K.
 pub fn setpoint_needle_pct(sp_k: f64) -> f64 {
     (((sp_k - 280.0) / 90.0) * 100.0).clamp(0.0, 100.0)
 }
 
-/// Panel lateral derecho con variables de proceso y control PID.
 #[function_component(DetailCard)]
 pub fn detail_card(props: &DetailCardProps) -> Html {
     let name = reactor_name(props.reactor_kind);
@@ -156,14 +148,13 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     html! {}
                 }
             }
-            // 04: THERMAL LOAD & KPIS
+
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
                     <span>{ "CARGA TÉRMICA Y KPIS" }</span>
                     <small>{ "04" }</small>
                 </div>
 
-                // Fila superior de estado: Modo PID + Solver + Visión Interna
                 <div class="flex items-center justify-between gap-1.5 flex-wrap">
                     <div class="flex items-center gap-1.5">
                         <span class="font-display font-bold text-sm text-[var(--ink)]">
@@ -201,7 +192,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </button>
                 </div>
 
-                // Botones rápidos de conmutación AUTO / MANUAL
                 <div class="grid grid-cols-2 gap-1.5">
                     <button
                         onclick={on_toggle_mode_auto}
@@ -225,7 +215,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </button>
                 </div>
 
-                // Grilla 2x2 de KPIs con tipografía .jf-big
                 <div class="grid grid-cols-2 gap-2">
                     <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Real Reactor" }</span>
@@ -289,7 +278,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     </div>
                 </div>
 
-                // Medidor de carga térmica de 36 celdas (Evolución Térmica 280–370 K)
                 <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
                     <div class="flex justify-between items-center">
                         <span class="jf-tiny !text-[9.5px] font-semibold !text-[var(--ink)]">
@@ -337,7 +325,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 </div>
             </section>
 
-            // 05: PID CONTROLLER & 06: FEED STREAMS A/B
             <PidPanel
                 auto={props.pid_auto}
                 setpoint_k={props.pid_sp}
@@ -356,7 +343,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 on_feed_change={props.on_feed_change.clone()}
             />
 
-            // 07: BATCH SEQUENCER (solo en reactor Batch)
             {
                 if props.reactor_kind == ReactorType::Batch {
                     html! {
@@ -370,7 +356,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 }
             }
 
-            // Botón inferior de Visión Interna (corte longitudinal)
             <button
                 onclick={
                     let cb = props.on_toggle_cutaway.clone();

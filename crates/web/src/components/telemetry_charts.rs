@@ -1,5 +1,3 @@
-//! Componente de gráficos de telemetría en tiempo real (5 Hz).
-
 use common::protocol::dto::TelemetrySample;
 use std::fmt::Write as _;
 use yew::prelude::*;
@@ -10,28 +8,25 @@ pub const PADDING_TOP: f64 = 10.0;
 pub const PADDING_RIGHT: f64 = 15.0;
 pub const PADDING_BOTTOM: f64 = 18.0;
 pub const PADDING_LEFT: f64 = 40.0;
-pub const PLOT_W: f64 = WIDTH - PADDING_LEFT - PADDING_RIGHT; // 745.0
-pub const PLOT_H: f64 = HEIGHT - PADDING_TOP - PADDING_BOTTOM; // 97.0
+pub const PLOT_W: f64 = WIDTH - PADDING_LEFT - PADDING_RIGHT;
+pub const PLOT_H: f64 = HEIGHT - PADDING_TOP - PADDING_BOTTOM;
 
 pub const MIN_TEMP: f64 = 280.0;
 pub const MAX_TEMP: f64 = 365.0;
 
 pub const MIN_CONC: f64 = 0.0;
 
-/// Mapea linealmente una coordenada temporal `t` al eje X del SVG.
 #[inline]
 pub fn get_x(t: f64, min_t: f64, time_span: f64) -> f64 {
     PADDING_LEFT + ((t - min_t) / time_span) * PLOT_W
 }
 
-/// Mapea linealmente una temperatura en Kelvin al eje Y del SVG (invertido).
 #[inline]
 pub fn get_y_temp(temp: f64) -> f64 {
     let clamped = temp.clamp(MIN_TEMP, MAX_TEMP);
     PADDING_TOP + PLOT_H - ((clamped - MIN_TEMP) / (MAX_TEMP - MIN_TEMP)) * PLOT_H
 }
 
-/// Mapea linealmente una concentración molar en mol/L al eje Y del SVG con límite superior dinámico.
 #[inline]
 pub fn get_y_conc_with_max(c: f64, max_conc: f64) -> f64 {
     let top = max_conc.max(MIN_CONC + 0.1);
@@ -39,14 +34,12 @@ pub fn get_y_conc_with_max(c: f64, max_conc: f64) -> f64 {
     PADDING_TOP + PLOT_H - ((clamped - MIN_CONC) / (top - MIN_CONC)) * PLOT_H
 }
 
-/// Mapea linealmente la apertura de válvula en porcentaje (0..100%) al eje Y del SVG.
 #[inline]
 pub fn get_y_valve(v: f64) -> f64 {
     let clamped = v.clamp(0.0, 100.0);
     PADDING_TOP + PLOT_H - (clamped / 100.0) * PLOT_H
 }
 
-/// Construye una cadena de comandos SVG path (`M x y L x y ...`) a partir de las muestras.
 pub fn generate_svg_path<F>(
     samples: &[TelemetrySample],
     min_t: f64,
@@ -76,7 +69,6 @@ where
     path
 }
 
-/// Helper para normalizar concentraciones a mol/L si vienen en mol/m³ del motor.
 #[inline]
 pub fn normalize_conc(val: f64) -> f64 {
     if val > 10.0 { val / 1000.0 } else { val }
@@ -100,7 +92,6 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
         };
     }
 
-    // Ventana deslizante de las últimas 80 muestras (~16 segundos a 5 Hz)
     let start_idx = props.history.len().saturating_sub(80);
     let raw_samples = &props.history[start_idx..];
     let single_holder;
@@ -356,10 +347,9 @@ mod tests {
     fn test_scale_get_y_temp_clamping() {
         let y_280 = get_y_temp(280.0);
         let y_365 = get_y_temp(365.0);
-        let y_low_clamp = get_y_temp(200.0); // clamped to 280
-        let y_high_clamp = get_y_temp(500.0); // clamped to 365
+        let y_low_clamp = get_y_temp(200.0);
+        let y_high_clamp = get_y_temp(500.0);
 
-        // Invertido: 280 K es abajo (y mayor), 365 K es arriba (y menor)
         assert!(y_280 > y_365);
         assert_eq!(y_low_clamp, y_280);
         assert_eq!(y_high_clamp, y_365);

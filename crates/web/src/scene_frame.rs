@@ -1,14 +1,7 @@
-//! Traductor físico-visual para el visor 3D en WebAssembly.
-//!
-//! Transforma telemetría física (`TelemetrySample`, `RoomSnapshot`, `ReactorParams`)
-//! en un cuadro visual interpolable (`SceneFrame`) para el motor gráfico Three.js
-//! y para el HUD interactivo de inspección de componentes en Yew.
-
 use common::protocol::dto::{BatchPhaseDto, ReactorType, RoomSnapshot, SimSpeed, TelemetrySample};
 use pipe_core::model::ReactorParams;
 use wasm_bindgen::JsValue;
 
-/// Función de suavizado hermítico cúbico (*smoothstep*).
 #[inline]
 #[must_use]
 pub fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
@@ -19,15 +12,12 @@ pub fn smoothstep(edge0: f64, edge1: f64, x: f64) -> f64 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Garantiza que un valor `f64` sea finito; de lo contrario devuelve `default`.
-/// Previene que un `NaN` rompa la igualdad `PartialEq` en los hooks de Yew.
 #[inline]
 #[must_use]
 pub fn finite_or(val: f64, default: f64) -> f64 {
     if val.is_finite() { val } else { default }
 }
 
-/// Cuadro físico-visual inmutable e interpolable que alimenta a Three.js y al HUD 3D.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SceneFrame {
     pub reactor: ReactorType,
@@ -67,7 +57,6 @@ pub struct SceneFrame {
 }
 
 impl SceneFrame {
-    /// Construye un `SceneFrame` a partir de datos reales de telemetría y snapshot de la sala.
     #[must_use]
     pub fn from_live(
         reactor: ReactorType,
@@ -107,14 +96,11 @@ impl SceneFrame {
         let tj = finite_or(s.tj, 290.0).clamp(250.0, 500.0);
         let valve_pct = finite_or(s.valve_cmd_pct, 50.0).clamp(0.0, 100.0);
 
-        // Conversión química global: X_A = 1 - C_A / C_A0
         let conversion = (1.0 - (ca / ca0_ref)).clamp(0.0, 1.0);
 
-        // Nivel térmico normalizado: θ ∈ [0, 1] (escala visual 290 K – 390 K)
         let theta = ((t_real - 290.0) / 100.0).clamp(0.0, 1.0);
         let theta_j = ((tj - 280.0) / 80.0).clamp(0.0, 1.0);
 
-        // Perfiles axiales para PFR (20 celdas) e integración espacial de velocidad de reacción
         let (axial_conv, axial_theta, hot_spot, hot_spot_temp_k, pfr_mean_r, pfr_mean_t) =
             if reactor == ReactorType::Pfr {
                 let mut convs = Vec::with_capacity(20);
@@ -154,7 +140,6 @@ impl SceneFrame {
                     thetas.push(theta);
                 }
 
-                // Integración promedio en las 20 celdas del PFR: r_i = k(T_i) * C_A,i * C_B,i
                 let mut sum_r = 0.0;
                 let mut sum_t = 0.0;
                 for i in 0..20 {
@@ -178,14 +163,12 @@ impl SceneFrame {
                 (Vec::new(), Vec::new(), None, t_real, 0.0, t_real)
             };
 
-        // En PFR el pico térmico axial puede superar la temperatura de salida
         let t_effective = if reactor == ReactorType::Pfr {
             t_real.max(hot_spot_temp_k)
         } else {
             t_real
         };
 
-        // Velocidad intrínseca de reacción r (mol / (m³·s)) y actividad normalizada
         let reaction_rate = if reactor == ReactorType::Pfr {
             pfr_mean_r
         } else {
@@ -193,7 +176,6 @@ impl SceneFrame {
         };
         let rate_norm = (0.5 * (1.0 + reaction_rate).log10()).clamp(0.0, 1.0);
 
-        // Balance térmico instantáneo: calor generado Qg vs calor removido Qr (W y kW)
         let delta_h_abs = params.entalpia_reaccion.abs();
         let q_gen_w = finite_or(delta_h_abs * reaction_rate * params.volumen_reactor, 0.0).max(0.0);
         let t_for_jacket = if reactor == ReactorType::Pfr {
@@ -212,15 +194,12 @@ impl SceneFrame {
         .max(1.0);
         let phi = q_gen_w / q_rem_w;
 
-        // Indicador continuo de riesgo de embalamiento térmico (runaway)
         let risk_temp = smoothstep(t_sp + 5.0, t_sp + 30.0, t_effective);
         let risk_phi = smoothstep(1.05, 2.2, phi);
         let runaway_risk = (0.6 * risk_temp + 0.4 * risk_phi).clamp(0.0, 1.0);
 
-        // Ebullición incipiente (solución acuosa cerca de 100 °C = 373.15 K)
         let boiling = smoothstep(363.0, 373.15, t_effective);
 
-        // Caudales normalizados
         let coolant_flow = (valve_pct / 100.0).clamp(0.0, 1.0);
         let feed_flow = if reactor == ReactorType::Batch {
             if s.batch_phase == Some(BatchPhaseDto::Charging) {
@@ -238,7 +217,6 @@ impl SceneFrame {
             0.0
         };
 
-        // Nivel de llenado y velocidad de agitación según reactor y fase de batch
         let (fill_target, agitator) = match reactor {
             ReactorType::Cstr => (0.82, if time_scale > 0.0 { 1.0 } else { 0.0 }),
             ReactorType::Pfr => (1.0, 0.0),
@@ -288,7 +266,6 @@ impl SceneFrame {
         }
     }
 
-    /// Genera un cuadro de demostración estacionario para la vista de Galería.
     #[must_use]
     pub fn demo(reactor: ReactorType) -> Self {
         let (conv, fill, agit, phase, f_in, tau) = match reactor {
@@ -358,7 +335,6 @@ impl SceneFrame {
         }
     }
 
-    /// Serializa el cuadro a un objeto JavaScript para pasar a Three.js sin utilizar `serde`.
     #[must_use]
     pub fn to_js(&self) -> JsValue {
         let obj = js_sys::Object::new();

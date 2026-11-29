@@ -4,16 +4,12 @@ use crate::pid::config::{AntiWindupMode, DerivativeMode, PidConfig};
 use crate::pid::error::PidError;
 use crate::pid::synthetic::LoopProcess;
 
-/// Parámetros críticos obtenidos por ensayo de Ziegler-Nichols o relé.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CriticalParameters {
-    /// Ganancia última Ku.
     pub ku: f64,
-    /// Período último Pu (segundos).
     pub pu: f64,
 }
 
-/// Reglas de sintonización basadas en Ku y Pu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum TuningRule {
     #[default]
@@ -23,7 +19,6 @@ pub enum TuningRule {
     PessenIntegral,
 }
 
-/// Tipo de controlador a sintonizar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControllerType {
     P,
@@ -32,11 +27,9 @@ pub enum ControllerType {
     PID,
 }
 
-/// Herramientas de sintonización Ziegler-Nichols.
 pub struct ZieglerNichols;
 
 impl ZieglerNichols {
-    /// Calcula Kp, Ti, Td según la regla y tipo de controlador. Retorna un `PidConfig` validado.
     pub fn calculate_tuning(
         params: CriticalParameters,
         rule: TuningRule,
@@ -81,12 +74,6 @@ impl ZieglerNichols {
         Ok(config)
     }
 
-    /// Determina Ku y Pu mediante el método del relé de Åström-Hägglund.
-    ///
-    /// Induce oscilaciones controladas y calcula:
-    /// ```text
-    /// Ku = (4 * d) / (pi * a)
-    /// ```
     pub fn find_ku_pu_relay<P: LoopProcess>(
         plant: &mut P,
         sp: f64,

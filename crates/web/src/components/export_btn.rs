@@ -1,8 +1,3 @@
-//! Componente del botón de exportación CSV de telemetría.
-//!
-//! Genera un archivo CSV mediante `common::csv::to_csv` a partir del historial acumulado
-//! y dispara la descarga en el navegador utilizando `web_sys::Blob` y `web_sys::Url`.
-
 use common::csv::to_csv;
 use common::protocol::dto::TelemetrySample;
 use wasm_bindgen::JsCast;
@@ -10,7 +5,6 @@ use wasm_bindgen::JsValue;
 use web_sys::{Blob, BlobPropertyBag, HtmlAnchorElement, Url};
 use yew::prelude::*;
 
-// Dispara la descarga de un archivo de texto en el navegador.
 pub fn descargar_csv(filename: &str, csv_content: &str) -> Result<(), String> {
     let window =
         web_sys::window().ok_or_else(|| "No se encontró el objeto global window".to_string())?;
@@ -47,7 +41,6 @@ pub fn descargar_csv(filename: &str, csv_content: &str) -> Result<(), String> {
     Ok(())
 }
 
-// Genera el nombre del archivo CSV basado en el reactor.
 #[must_use]
 pub fn generar_nombre_archivo(reactor_name: Option<&str>) -> String {
     let nombre = reactor_name
@@ -58,12 +51,9 @@ pub fn generar_nombre_archivo(reactor_name: Option<&str>) -> String {
 
 #[derive(Properties, PartialEq, Clone)]
 pub struct ExportBtnProps {
-    /// Muestras de telemetría a exportar.
     pub samples: Vec<TelemetrySample>,
-    /// Nombre o tipo del reactor activo.
     #[prop_or_default]
     pub reactor_name: Option<String>,
-    /// Callback opcional invocado al completar la descarga.
     #[prop_or_default]
     pub on_export: Option<Callback<()>>,
 }

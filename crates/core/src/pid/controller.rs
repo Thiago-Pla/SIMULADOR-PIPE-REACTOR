@@ -2,8 +2,6 @@ use crate::pid::config::{AntiWindupMode, ControlMode, DerivativeMode, PidConfig}
 use crate::pid::error::PidError;
 use crate::traits::Controller;
 
-/// Controlador PID industrial discreto con anti-windup,
-/// derivada filtrada y transferencia manual/automática sin salto.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PidController {
     config: PidConfig,
@@ -19,7 +17,6 @@ pub struct PidController {
 }
 
 impl PidController {
-    /// Crea un nuevo controlador PID a partir de una configuración.
     pub fn new(config: PidConfig) -> Self {
         let initial_out = config.out_min;
         Self {
@@ -36,7 +33,6 @@ impl PidController {
         }
     }
 
-    /// Actualiza Kp, Ti, Td preservando el estado interno.
     pub fn set_parameters(&mut self, kp: f64, ti: f64, td: f64) -> Result<(), PidError> {
         let mut new_cfg = self.config;
         new_cfg.kp = kp;
@@ -47,17 +43,14 @@ impl PidController {
         Ok(())
     }
 
-    /// Referencia a la configuración actual.
     pub fn config(&self) -> &PidConfig {
         &self.config
     }
 
-    /// Modo de control actual (Auto o Manual).
     pub fn mode(&self) -> ControlMode {
         self.mode
     }
 
-    /// Cambia el modo con transferencia sin salto (bumpless transfer).
     pub fn set_mode(&mut self, mode: ControlMode) {
         if self.mode == mode {
             return;
@@ -69,7 +62,6 @@ impl PidController {
                 self.just_switched_to_auto = false;
             }
             ControlMode::Auto => {
-                // I = u_manual - P para que la primera salida auto iguale la manual
                 let p = self.config.kp * self.last_error;
                 let target_i = self.manual_output - p;
                 self.integral_state = target_i.clamp(self.config.out_min, self.config.out_max);
@@ -82,7 +74,6 @@ impl PidController {
         self.mode = mode;
     }
 
-    /// Fija la salida manual (limitada a [out_min, out_max]).
     pub fn set_manual_output(&mut self, output: f64) {
         let clamped = output.clamp(self.config.out_min, self.config.out_max);
         self.manual_output = clamped;
@@ -93,7 +84,6 @@ impl PidController {
         }
     }
 
-    /// Inicializa la salida base (bias) del controlador y su integrador en [out_min, out_max].
     pub fn set_output_bias(&mut self, bias: f64) {
         let clamped = bias.clamp(self.config.out_min, self.config.out_max);
         self.manual_output = clamped;
@@ -101,8 +91,6 @@ impl PidController {
         self.last_output = clamped;
     }
 
-    /// Inicializa el estado del controlador para corresponder suavemente a `pv`, `sp` y `output_pct`
-    /// sin saltos derivativos ni integrales tras un cambio de punto de operación.
     pub fn reset_at(&mut self, pv: f64, sp: f64, output_pct: f64) {
         let clamped = output_pct.clamp(self.config.out_min, self.config.out_max);
         let sign = if self.config.reverse_acting {
@@ -122,7 +110,6 @@ impl PidController {
         self.last_output = clamped;
     }
 
-    /// Reinicia todos los estados internos.
     pub fn reset(&mut self) {
         self.integral_state = 0.0;
         self.derivative_state = 0.0;
@@ -133,7 +120,6 @@ impl PidController {
         self.last_output = self.config.out_min;
     }
 
-    /// Ejecuta un paso de control discreto (PV, SP, dt) y retorna la salida u.
     pub fn step(&mut self, pv: f64, sp: f64, dt: f64) -> f64 {
         let sign = if self.config.reverse_acting {
             -1.0
@@ -162,10 +148,8 @@ impl PidController {
             return u_man;
         }
 
-        // Término Proporcional
         let p = self.config.kp * error;
 
-        // Término Derivativo Filtrado (filtro de primer orden, tau_f = Td / N)
         let d = if self.config.td > 0.0 {
             let n = if self.config.n_filter > 0.0 {
                 self.config.n_filter
@@ -177,7 +161,6 @@ impl PidController {
 
             match self.config.derivative_mode {
                 DerivativeMode::OnMeasurement => {
-                    // Derivada sobre PV para evitar derivative kick
                     let delta_pv = match self.prev_pv {
                         Some(prev) => pv - prev,
                         None => 0.0,
@@ -212,7 +195,6 @@ impl PidController {
         self.prev_pv = Some(pv);
         self.prev_error = Some(error);
 
-        // Término Integral con Anti-Windup
         if self.config.ti.is_finite() && self.config.ti > 1e-12 {
             let delta_i = if self.just_switched_to_auto {
                 self.just_switched_to_auto = false;

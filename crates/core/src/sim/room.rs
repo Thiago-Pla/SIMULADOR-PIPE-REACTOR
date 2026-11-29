@@ -23,7 +23,6 @@ pub struct SimulationCheckpoint<S: StateVector> {
     stiffness_warning: bool,
 }
 
-/// Simulador de sala: reactor + válvula + sensor + PID + ruido + checkpoints
 pub struct RoomSimulator<S: StateVector, D: Dynamics<S>> {
     model: D,
     state: S,
@@ -85,20 +84,14 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         sim
     }
 
-    /// Avanza un tick de dt segundos y devuelve el resultado de la integración.
     pub fn step(&mut self) -> StepResult<S> {
-        // Medición (lag + retardo + ruido Pcg32) de la temperatura real
         let t_real = (self.temp_of)(&self.state);
         self.last_pv = self.sensor.measure(t_real, self.dt);
-        // Control: el PID ya devuelve la salida manual si está en modo manual
         self.last_cmd = self.pid.step(self.last_pv, self.pid_sp, self.dt);
-        // Válvula -> caudal de camisa
         self.inputs.fj = self.valve.step(self.last_cmd, self.dt);
-        // Física con control de error
         let result = rk4_adaptive(&self.model, &self.state, &self.inputs, self.dt, self.tol);
         self.state = result.state;
         self.stiffness_warning = result.stiffness_warning;
-        // Reloj entero y checkpoint periódico
         self.ticks += 1;
         if self.ticks.is_multiple_of(self.checkpoint_every) {
             self.push_checkpoint();
@@ -106,19 +99,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         result
     }
 
-    /// Rebobina la simulación al instante `target_time_s` realizando una restauración
-    /// de checkpoint base y posterior fast-forward determinista hasta el tick exacto.
-    ///
-    /// # Comportamiento y casos borde:
-    /// - **Target negativo o no finito (`NaN`/`Inf`)**: Se clampa a `target_ticks = 0` (tiempo $0{,}0\text{ s}$).
-    /// - **Target mayor al tiempo actual**: Un rebobinado hacia el futuro es inválido; no se altera el estado,
-    ///   no se incrementa la época y se retorna el tiempo actual `(self.epoch, self.sim_time_s())`.
-    /// - **Target anterior al checkpoint más viejo**: Si la simulación superó `MAX_CHECKPOINTS` y descartó
-    ///   checkpoints iniciales, se restaura el checkpoint más antiguo preservado en memoria.
-    /// - **Fast-Forward exacto**: Tras restaurar el checkpoint previo más cercano con `ticks <= target_ticks`,
-    ///   se avanza mediante `self.step()` hasta que `self.ticks == target_ticks` exactamente.
-    /// - **Eliminación del futuro**: Se descartan los checkpoints posteriores al checkpoint base restaurado
-    ///   para garantizar que la historia alternativa futura no quede viva.
     pub fn rewind_to(&mut self, target_time_s: f64) -> (u64, f64) {
         let target_ticks = if target_time_s <= 0.0 || !target_time_s.is_finite() {
             0
@@ -256,8 +236,6 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         self.last_pv = t_now;
     }
 
-    /// Reemplaza el estado físico y sincroniza sensor, válvula y controlador PID
-    /// para evitar saltos derivativos o retardos residuales tras aplicar un escenario.
     pub fn set_state_and_sync(&mut self, new_state: S, valve_pct: f64) {
         let t_now = (self.temp_of)(&new_state);
         self.state = new_state;
@@ -519,23 +497,19 @@ mod tests {
             1e-4,
         );
 
-        // 650 segundos: supera MAX_CHECKPOINTS (600)
         for _ in 0..650 {
             sim.step();
         }
         assert_eq!(sim.checkpoints.len(), MAX_CHECKPOINTS);
 
-        // Pedimos t = 5.0 s, el cual ya fue purgado del buffer circular
         let (epoch, restored) = sim.rewind_to(5.0);
         assert_eq!(epoch, 1);
-        // Debe haber restaurado el checkpoint más viejo disponible (alrededor de 51 s)
         assert!(restored > 5.0);
         assert!(restored <= 60.0);
     }
 
     #[test]
     fn pid_auto_opens_cooling_valve_when_temp_exceeds_setpoint() {
-        // Caso 1: T_med > SP -> el PID de enfriamiento debe abrir más la válvula (> 50%)
         let hot_initial = State::new(1000.0, 1000.0, 325.0, 300.0);
         let mut sim_hot = RoomSimulator::new(
             CstrModel::with_reference_params(),
@@ -563,7 +537,6 @@ mod tests {
             baseline_cmd
         );
 
-        // Caso 2: T_med < SP -> el PID debe cerrar la válvula (< 50%)
         let cold_initial = State::new(1000.0, 1000.0, 300.0, 295.0);
         let mut sim_cold = RoomSimulator::new(
             CstrModel::with_reference_params(),

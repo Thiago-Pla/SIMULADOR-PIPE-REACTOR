@@ -1,9 +1,3 @@
-//! Componente interactivo WebGL para el escenario 3D de reactores químicos (Three.js r160).
-//!
-//! Integra la simulación física de Rust con el motor gráfico 3D mediante WebAssembly,
-//! garantizando interpolación a 60 fps, corte de inspección, selección interactiva de piezas
-//! con telemetría en vivo y liberación determinista de recursos (RAII).
-
 use common::protocol::dto::{BatchPhaseDto, ReactorType, RoomSnapshot, SimSpeed, TelemetrySample};
 use pipe_core::model::ReactorParams;
 use wasm_bindgen::closure::Closure;
@@ -50,9 +44,6 @@ extern "C" {
     pub fn dispose(this: &ReactorScene);
 }
 
-/// Contenedor seguro RAII para la escena 3D y sus closures de interacción con JavaScript.
-/// Al ejecutarse `drop`, invoca primero `self.scene.dispose()` para cancelar `requestAnimationFrame`
-/// y remover listeners antes de liberar los `Closure` de Rust.
 struct SceneHandle {
     scene: ReactorScene,
     _on_select: Closure<dyn FnMut(String)>,
@@ -147,7 +138,6 @@ fn operating_mode_label(
     }
 }
 
-/// Renderiza la tarjeta de inspección interactiva cuando el usuario selecciona una pieza del modelo 3D.
 fn render_part_inspector(part: &str, frame: &SceneFrame, on_close: Callback<MouseEvent>) -> Html {
     let (title, subtitle, equation, metrics): (&str, &str, &str, Vec<(&str, String, &str)>) =
         match part {
@@ -441,7 +431,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
     let cutaway_toggle = use_state(|| false);
     let inspected_part = use_state(|| Option::<String>::None);
 
-    // Mantener callbacks frescos en referencias mutables para que los closures de JS nunca queden obsoletos
     let on_select_cb_ref = use_mut_ref(|| props.on_select_reactor.clone());
     *on_select_cb_ref.borrow_mut() = props.on_select_reactor.clone();
 
@@ -452,7 +441,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
     let is_cutaway =
         is_operating && (props.cutaway_active || *cutaway_toggle || props.zoom_state > 2.0);
 
-    // Construir el cuadro físico-visual determinista a partir de la simulación actual
     let params = ReactorParams::reference();
     let frame = match &props.telemetry {
         Some(sample) => SceneFrame::from_live(
@@ -465,7 +453,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         None => SceneFrame::demo(props.selected_reactor),
     };
 
-    // Resetear visión interior e inspector al volver a la galería o cambiar de reactor
     {
         let cutaway_toggle = cutaway_toggle.clone();
         let inspected_part = inspected_part.clone();
@@ -482,7 +469,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         });
     }
 
-    // 1. Inicialización de Three.js y liberación RAII garantizada al desmontar
     {
         let container_ref = container_ref.clone();
         let canvas_ref = canvas_ref.clone();
@@ -537,7 +523,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         });
     }
 
-    // 2. Modos de visualización (Galería vs Operando, Zoom y Corte de Inspección)
     {
         let scene_ref = scene_ref.clone();
         let mode = props.mode.clone();
@@ -568,7 +553,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         );
     }
 
-    // 3. Tema visual (Day / Dusk)
     {
         let scene_ref = scene_ref.clone();
         let light_mode = props.light_mode.clone();
@@ -581,7 +565,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         });
     }
 
-    // 4. Sincronización continua de física y telemetría (SceneFrame: PartialEq)
     {
         let scene_ref = scene_ref.clone();
         let frame_dep = frame.clone();
@@ -594,7 +577,6 @@ pub fn reactor_stage_3d(props: &ReactorStage3DProps) -> Html {
         });
     }
 
-    // Callbacks de cámara e interacción
     let on_wheel = {
         let zoom_state = props.zoom_state;
         let on_zoom_change = props.on_zoom_change.clone();

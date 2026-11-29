@@ -1,5 +1,3 @@
-//! Punto de entrada del servidor multijugador HTTP/1.1 de PipeSplash.
-
 fn main() {
     let port = std::env::var("PORT").unwrap_or_else(|_| "3000".to_string());
     let addr = format!("0.0.0.0:{port}");

@@ -1,6 +1,3 @@
-//! Medallón técnico de FIUBA adaptado a estética Medusa JF-4.
-//! Dueño: D (P0)
-
 use yew::prelude::*;
 
 #[derive(Properties, PartialEq)]

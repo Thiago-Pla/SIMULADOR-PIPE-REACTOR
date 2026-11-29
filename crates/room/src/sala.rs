@@ -1,5 +1,3 @@
-//! Modulo de gestion y estado de sala para el simulador.
-
 use std::collections::VecDeque;
 
 use common::csv::to_csv;
@@ -18,7 +16,6 @@ use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, St
 pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
 pub const MAX_ROOM_EVENTS: usize = 50;
 
-/// Reactor activo de la sala: tiene el reactor correspondiente a lo elegido.
 pub enum RoomReactor {
     Cstr {
         simulator: RoomSimulator<State, CstrModel>,
@@ -34,7 +31,6 @@ pub enum RoomReactor {
 }
 
 impl RoomReactor {
-    /// Construye el simulador correspondiente al tipo de reactor solicitado.
     pub fn new(reactor_type: ReactorType, random_seed: u64) -> Self {
         match reactor_type {
             ReactorType::Cstr => {
@@ -66,7 +62,6 @@ impl RoomReactor {
             ReactorType::Batch => {
                 let initial_state = State::new(2000.0, 2000.0, 310.0, 300.0);
                 let mut batch_inputs = ReactorParams::default_reference_inputs();
-                // En un reactor por lotes (Batch), el caudal continuo de entrada es cero
                 batch_inputs.f = 0.0;
 
                 let cooling_valve = Valve::new(5.0, 0.0, 0.025, 50.0);
@@ -120,7 +115,6 @@ impl RoomReactor {
                     temperature_sensor,
                     pid_config,
                     initial_setpoint_k,
-                    // En el reactor tubular, el sensor mide la temperatura en la última celda de salida
                     |pfr_state: &PfrState| pfr_state.cells[PFR_CELLS - 1].t,
                     time_step_dt,
                     error_tolerance,
@@ -443,7 +437,6 @@ impl RoomReactor {
                 phase_history,
             } => {
                 let next = batch_phase.apply_op(op).map_err(|e| e.to_string())?;
-                // Al cargar un nuevo lote, restablecemos reactivos frescos sin reaccionar (CA0, CB0, 310 K)
                 if next == BatchPhase::Charging {
                     let inp = *simulator.inputs();
                     let ca0 = inp.ca0.max(2000.0);
@@ -510,7 +503,6 @@ pub struct Sala {
 }
 
 impl Sala {
-    /// Inicializa una nueva sala de simulacion con el  reactor solicitado.
     pub fn new(room_id: String, req: CreateRoomRequest) -> Self {
         let reactor = RoomReactor::new(req.reactor_type, req.seed);
 
@@ -527,7 +519,6 @@ impl Sala {
         }
     }
 
-    /// Registra un evento en la pila
     pub fn push_event(
         &mut self,
         user_name: Option<&str>,
@@ -558,7 +549,6 @@ impl Sala {
         self.events.push_front(event);
     }
 
-    /// Genera una foto completa del estado actual de la sala.
     pub fn snapshot(&self) -> RoomSnapshot {
         let (kp, ti, td) = self.reactor.pid_params();
         let inputs = self.reactor.inputs();
@@ -568,16 +558,16 @@ impl Sala {
             TelemetrySample {
                 seq_id: sample.seq_id,
                 epoch: sample.epoch,
-                sim_time_s: sample.t_sim,
-                ca: sample.ca,
-                cb: sample.cb,
-                t_real: sample.temp_real,
-                t_measured: sample.temp_medida,
-                tj: sample.tj,
-                valve_cmd_pct: sample.salida_pid,
-                pid_sp: sample.consigna,
-                stiffness_warning: sample.rigidez,
-                batch_phase: sample.fase_lote.map(to_batch_phase_dto),
+                sim_time_s: sample.data.t_sim,
+                ca: sample.data.ca,
+                cb: sample.data.cb,
+                t_real: sample.data.temp_real,
+                t_measured: sample.data.temp_medida,
+                tj: sample.data.tj,
+                valve_cmd_pct: sample.data.salida_pid,
+                pid_sp: sample.data.consigna,
+                stiffness_warning: sample.data.rigidez,
+                batch_phase: sample.data.fase_lote.map(to_batch_phase_dto),
                 axial_ca,
                 axial_t,
             }
@@ -624,7 +614,6 @@ impl Sala {
         }
     }
 
-    /// Registra un usuario en la sala y devuelve la foto inicial del estado.
     pub fn join(&mut self, req: JoinRoomRequest) -> JoinRoomResponse {
         let role_desc = match req.role {
             Role::Teacher => "Docente",
@@ -648,7 +637,6 @@ impl Sala {
         }
     }
 
-    /// avanza el reloj de la simulacion dependiendo de la velocidad actual ("SimSpeed").
     pub fn tick(&mut self) -> Vec<TelemetrySample> {
         let steps = steps_for_speed(self.speed);
         let mut samples = Vec::with_capacity(steps);
@@ -675,16 +663,16 @@ impl Sala {
             samples.push(TelemetrySample {
                 seq_id: log_sample.seq_id,
                 epoch: log_sample.epoch,
-                sim_time_s: log_sample.t_sim,
-                ca: log_sample.ca,
-                cb: log_sample.cb,
-                t_real: log_sample.temp_real,
-                t_measured: log_sample.temp_medida,
-                tj: log_sample.tj,
-                valve_cmd_pct: log_sample.salida_pid,
-                pid_sp: log_sample.consigna,
-                stiffness_warning: log_sample.rigidez,
-                batch_phase: log_sample.fase_lote.map(to_batch_phase_dto),
+                sim_time_s: log_sample.data.t_sim,
+                ca: log_sample.data.ca,
+                cb: log_sample.data.cb,
+                t_real: log_sample.data.temp_real,
+                t_measured: log_sample.data.temp_medida,
+                tj: log_sample.data.tj,
+                valve_cmd_pct: log_sample.data.salida_pid,
+                pid_sp: log_sample.data.consigna,
+                stiffness_warning: log_sample.data.rigidez,
+                batch_phase: log_sample.data.fase_lote.map(to_batch_phase_dto),
                 axial_ca,
                 axial_t,
             });
@@ -692,12 +680,11 @@ impl Sala {
 
         samples
     }
-    /// vuelve atras al reactor y el buffer de telemetria a un tiempo anterior
+
     pub fn rewind_to(&mut self, target_sim_time_s: f64) -> f64 {
         self.rewind_to_by(None, target_sim_time_s)
     }
 
-    /// Rebobina la sala registrando en el historial quien lo hizo
     pub fn rewind_to_by(&mut self, user_name: Option<&str>, target_sim_time_s: f64) -> f64 {
         let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
         self.log.rewind_to(restored_t);
@@ -715,9 +702,6 @@ impl Sala {
         restored_t
     }
 
-    /// Aplica un comando recibido por la interfaz web con validacion de rangos
-    ///
-    /// Si los parametros son invalidos, no hace la operacion, tira un error y mantiene sin cambios el estado de la sala y del reactor.
     pub fn apply_command(
         &mut self,
         user_name: Option<&str>,
@@ -895,7 +879,6 @@ impl Sala {
         }
     }
 
-    /// Ejecuta una operacion batch en la sala.
     pub fn apply_batch_op(
         &mut self,
         user_name: Option<&str>,
@@ -921,10 +904,7 @@ impl Sala {
         self.update_user_last_control(user_name, "BatchOp");
         Ok(to_batch_phase_dto(new_phase))
     }
-    /// Devuelve las muestras generadas desde `since_seq` para la epoch `client_epoch`.
-    ///
-    /// Si la epoch no coincide o el buffer circular elimino muestras,
-    /// devuelve un snapshot completo y samples vacio para reiniciar el cliente.
+
     pub fn telemetry_since(&self, since_seq: u64, client_epoch: u64) -> TelemetryResponse {
         let (axial_ca, axial_t) = self.reactor.axial_profiles();
 
@@ -936,16 +916,16 @@ impl Sala {
                         TelemetrySample {
                             seq_id: s.seq_id,
                             epoch: s.epoch,
-                            sim_time_s: s.t_sim,
-                            ca: s.ca,
-                            cb: s.cb,
-                            t_real: s.temp_real,
-                            t_measured: s.temp_medida,
-                            tj: s.tj,
-                            valve_cmd_pct: s.salida_pid,
-                            pid_sp: s.consigna,
-                            stiffness_warning: s.rigidez,
-                            batch_phase: s.fase_lote.map(to_batch_phase_dto),
+                            sim_time_s: s.data.t_sim,
+                            ca: s.data.ca,
+                            cb: s.data.cb,
+                            t_real: s.data.temp_real,
+                            t_measured: s.data.temp_medida,
+                            tj: s.data.tj,
+                            valve_cmd_pct: s.data.salida_pid,
+                            pid_sp: s.data.consigna,
+                            stiffness_warning: s.data.rigidez,
+                            batch_phase: s.data.fase_lote.map(to_batch_phase_dto),
                             axial_ca: axial_ca.clone(),
                             axial_t: axial_t.clone(),
                         }
@@ -974,7 +954,6 @@ impl Sala {
         }
     }
 
-    /// Exporta todas las muestras de la epoch actual en formato CSV.
     pub fn export_csv(&self) -> String {
         let (axial_ca, axial_t) = self.reactor.axial_profiles();
         let samples: Vec<TelemetrySample> = self
@@ -985,16 +964,16 @@ impl Sala {
                 TelemetrySample {
                     seq_id: s.seq_id,
                     epoch: s.epoch,
-                    sim_time_s: s.t_sim,
-                    ca: s.ca,
-                    cb: s.cb,
-                    t_real: s.temp_real,
-                    t_measured: s.temp_medida,
-                    tj: s.tj,
-                    valve_cmd_pct: s.salida_pid,
-                    pid_sp: s.consigna,
-                    stiffness_warning: s.rigidez,
-                    batch_phase: s.fase_lote.map(to_batch_phase_dto),
+                    sim_time_s: s.data.t_sim,
+                    ca: s.data.ca,
+                    cb: s.data.cb,
+                    t_real: s.data.temp_real,
+                    t_measured: s.data.temp_medida,
+                    tj: s.data.tj,
+                    valve_cmd_pct: s.data.salida_pid,
+                    pid_sp: s.data.consigna,
+                    stiffness_warning: s.data.rigidez,
+                    batch_phase: s.data.fase_lote.map(to_batch_phase_dto),
                     axial_ca: axial_ca.clone(),
                     axial_t: axial_t.clone(),
                 }
@@ -1116,14 +1095,14 @@ mod tests {
         };
         let mut sala = Sala::new("sala-tick".to_string(), req);
 
-        // 1. Con SimSpeed::Paused no debe avanzar el tiempo ni generar muestras
+        // con SimSpeed::Paused no debe avanzar el tiempo ni generar muestras
         sala.speed = SimSpeed::Paused;
         let paused_samples = sala.tick();
         assert!(paused_samples.is_empty());
         assert_eq!(sala.reactor.simulation_time_seconds(), 0.0);
         assert_eq!(sala.log.len(), 0);
 
-        // 2. Con SimSpeed::X1 avanza 1 paso (0.1 s) y genera 1 muestra
+        // con SimSpeed::X1 avanza 1 paso (0.1 s) y genera 1 muestra
         sala.speed = SimSpeed::X1;
         let x1_samples = sala.tick();
         assert_eq!(x1_samples.len(), 1);
@@ -1131,7 +1110,7 @@ mod tests {
         assert!((sala.reactor.simulation_time_seconds() - 0.1).abs() < 1e-9);
         assert_eq!(sala.log.len(), 1);
 
-        // 3. Con SimSpeed::X5 avanza 5 pasos (0.5 s más -> total 0.6 s) y genera 5 muestras
+        // con SimSpeed::X5 avanza 5 pasos (0.5 s más -> total 0.6 s) y genera 5 muestras
         sala.speed = SimSpeed::X5;
         let x5_samples = sala.tick();
         assert_eq!(x5_samples.len(), 5);

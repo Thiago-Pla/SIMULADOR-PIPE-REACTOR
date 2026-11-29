@@ -9,7 +9,7 @@ pub enum ProtocolError {
     InvalidValue(String),
 }
 
-pub fn bad_type(key: &str, esperado: &str) -> ProtocolError {
+fn bad_type(key: &str, esperado: &str) -> ProtocolError {
     ProtocolError::InvalidFieldType(format!("El campo '{}' debe ser {}", key, esperado))
 }
 

@@ -1,7 +1,6 @@
 use crate::instrumentation::{DelayLine, FirstOrder};
 use crate::traits::{NoiseSource, Sensor as SensorTrait};
 
-/// Instrumento de medición (termocupla/transmisor) con lag, retardo y ruido aditivo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Sensor<N: NoiseSource> {
     lag: FirstOrder,
@@ -12,12 +11,6 @@ pub struct Sensor<N: NoiseSource> {
 }
 
 impl<N: NoiseSource> Sensor<N> {
-    /// Crea un nuevo sensor configurando:
-    /// - `tau_s`: Constante de tiempo de lag térmico [s].
-    /// - `delay_samples`: Retardo de transporte [muestras].
-    /// - `sigma`: Desvío estándar del ruido gaussiano aditivo [K].
-    /// - `noise_source`: Generador de ruido pseudoaleatorio.
-    /// - `initial_truth`: Valor inicial del proceso [K].
     pub fn new(
         tau_s: f64,
         delay_samples: usize,
@@ -34,13 +27,10 @@ impl<N: NoiseSource> Sensor<N> {
         }
     }
 
-    /// Retorna la última medición disponible [K].
     pub fn value(&self) -> f64 {
         self.last_value
     }
 
-    /// Sincroniza el filtro lag, la línea de retardo y la última medición con `truth`
-    /// sin reiniciar el generador de ruido.
     pub fn reset_to(&mut self, truth: f64) {
         self.lag.reset(truth);
         self.delay.reset(truth);
@@ -49,23 +39,17 @@ impl<N: NoiseSource> Sensor<N> {
 }
 
 impl<N: NoiseSource> SensorTrait for Sensor<N> {
-    /// Procesa el valor real `truth` [K] a través de:
-    /// `truth -> lag (1.er orden) -> retardo (N muestras) -> + ruido(sigma)`
     fn measure(&mut self, truth: f64, dt: f64) -> f64 {
-        // 1. Dinámica de primer orden (inercia térmica)
         let lagged = self.lag.step(truth, dt);
 
-        // 2. Tiempo muerto de transporte
         let delayed = self.delay.step(lagged);
 
-        // 3. Ruido aditivo (solo consumimos RNG si hay ruido)
         let final_val = if self.sigma > 0.0 {
             delayed + self.sigma * self.noise_source.sample()
         } else {
             delayed
         };
 
-        // 4. Actualizamos y retornamos
         self.last_value = final_val;
         final_val
     }
@@ -79,7 +63,6 @@ mod tests {
 
     #[test]
     fn test_sensor_lag_tau_zero_instantaneous() {
-        // Con sigma = 0.0, sin ruido
         let rng = Pcg32::new(1, 1);
         let mut sensor = Sensor::new(0.0, 0, 0.0, rng, 300.0);
         let measured = sensor.measure(350.0, 0.1);
@@ -138,7 +121,7 @@ mod tests {
     fn test_sensor_noise_reproducibility_and_sigma_scaling() {
         let rng1 = Pcg32::new(42, 5);
         let rng2 = Pcg32::new(42, 5);
-        let sigma = 0.5; // 0.5 K de ruido
+        let sigma = 0.5; 
         let mut sensor1 = Sensor::new(0.0, 0, sigma, rng1, 300.0);
         let mut sensor2 = Sensor::new(0.0, 0, sigma, rng2, 300.0);
 
@@ -158,13 +141,11 @@ mod tests {
         let mut rng_copy = rng.clone();
         let mut sensor = Sensor::new(0.0, 0, 0.0, rng, 300.0);
 
-        // Hacemos 50 mediciones con sigma = 0
         for _ in 0..50 {
             let m = sensor.measure(300.0, 0.1);
             assert_eq!(m, 300.0);
         }
 
-        // Si no consumió el generador, el generador interno debe seguir en el mismo estado inicial
         assert_eq!(sensor.noise_source.next_u32(), rng_copy.next_u32());
     }
 

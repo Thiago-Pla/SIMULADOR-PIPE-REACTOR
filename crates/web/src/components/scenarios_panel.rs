@@ -1,5 +1,3 @@
-//! Sidebar izquierdo de navegación, escenarios SCADA y perturbaciones dinámicas (Medusa JF-4).
-
 use common::protocol::dto::{PerturbationKind, ReactorType, ScenarioKind};
 use yew::prelude::*;
 
@@ -62,7 +60,6 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                     html! {}
                 }
             }
-            // Cabecera institucional FIUBA
             <div class="jf-card p-2.5 flex items-center gap-2.5">
                 <FiubaMedallion size={32} />
                 <div class="min-w-0">
@@ -75,7 +72,6 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
             </div>
 
-            // 01: UNIT SPECS
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "ESPECIFICACIONES" }</span>
@@ -101,7 +97,6 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
             </section>
 
-            // 02: SCENARIOS
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "ESCENARIOS" }</span>
@@ -168,7 +163,6 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 }
             </section>
 
-            // 03: PERTURBATIONS
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "PERTURBACIONES" }</span>

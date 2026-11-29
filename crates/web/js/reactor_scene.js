@@ -10,18 +10,17 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const AXIS_Y = V3(0, 1, 0);
 const AXIS_X = V3(1, 0, 0);
 
-// Paleta cromática SCADA para especies químicas y estados térmicos
-const COLOR_REACTANTS = new THREE.Color('#2563eb'); // Azul reactivos (A+B)
-const COLOR_PRODUCT   = new THREE.Color('#10b981'); // Verde esmeralda (Producto P)
-const COLOR_SPECIES_A = new THREE.Color('#38bdf8'); // Cian (Especie A)
-const COLOR_SPECIES_B = new THREE.Color('#fbbf24'); // Ámbar (Especie B)
-const COLOR_HOT       = new THREE.Color('#ef4444'); // Rojo térmico
-const COLOR_COOLANT   = new THREE.Color('#0284c7'); // Azul refrigerante frío
-const COLOR_WARM_COOL = new THREE.Color('#f59e0b'); // Ámbar refrigerante cálido
-const COLOR_RUNAWAY   = new THREE.Color('#ff2200'); // Alerta crítica de runaway
-const COLOR_LED_OK    = new THREE.Color('#22c55e'); // LED normal
-const COLOR_LED_STIFF = new THREE.Color('#f59e0b'); // LED rigidez numérica
-const COLOR_HIGHLIGHT = new THREE.Color('#38bdf8'); // Resaltado de inspección interactiva
+const COLOR_REACTANTS = new THREE.Color('#2563eb'); 
+const COLOR_PRODUCT   = new THREE.Color('#10b981'); 
+const COLOR_SPECIES_A = new THREE.Color('#38bdf8'); 
+const COLOR_SPECIES_B = new THREE.Color('#fbbf24'); 
+const COLOR_HOT       = new THREE.Color('#ef4444'); 
+const COLOR_COOLANT   = new THREE.Color('#0284c7'); 
+const COLOR_WARM_COOL = new THREE.Color('#f59e0b'); 
+const COLOR_RUNAWAY   = new THREE.Color('#ff2200'); 
+const COLOR_LED_OK    = new THREE.Color('#22c55e'); 
+const COLOR_LED_STIFF = new THREE.Color('#f59e0b'); 
+const COLOR_HIGHLIGHT = new THREE.Color('#38bdf8'); 
 const COLOR_BLACK     = new THREE.Color('#000000');
 
 function vesselPts(R, hb, H, ht, n = 16) {
@@ -75,7 +74,6 @@ export class ReactorScene {
     this.cutawayActive = false;
     this.highlightedPart = '';
 
-    // Estado interpolado actual (cur) y objetivo recibido a 5 Hz (tgt)
     this.cur = {
       conversion: 0.5,
       theta: 0.3,
@@ -109,7 +107,6 @@ export class ReactorScene {
       this.tgtAxialTheta[i] = 0.25;
     }
 
-    // Temporales preasignados para cero allocs en _tick (60 FPS)
     this._dummy = new THREE.Object3D();
     this._tmpVec = new THREE.Vector3();
     this._tmpVec2 = new THREE.Vector3();

@@ -1,5 +1,3 @@
-//! Componente de Barra Superior de Control de Tiempo y Velocidades (Medusa JF-4).
-
 use common::protocol::dto::{ReactorType, SimSpeed};
 use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
@@ -12,7 +10,6 @@ pub const SPEEDS: [(SimSpeed, &str); 4] = [
     (SimSpeed::X50, "×50"),
 ];
 
-/// Propiedades del componente `TimeBar`.
 #[derive(Properties, PartialEq, Clone)]
 pub struct TimeBarProps {
     pub selected_reactor: ReactorType,
@@ -29,16 +26,12 @@ pub struct TimeBarProps {
     #[prop_or(true)]
     pub show_right_panel: bool,
 
-    /// Transporte activo efectivo: `true` si la simulación opera conectada al servidor
-    /// en modo multiusuario/online, `false` si opera en modo local dentro de WASM.
     #[prop_or(false)]
     pub is_online: bool,
 
-    /// Estado de apertura del panel lateral de actividad multiusuario (`RoomActivityStack`).
     #[prop_or(false)]
     pub activity_open: bool,
 
-    /// Callback disparado al hacer clic en el botón de alternancia del panel de actividad multiusuario.
     #[prop_or_default]
     pub on_toggle_activity: Callback<()>,
 
@@ -70,9 +63,6 @@ pub fn reactor_badge_info(reactor: ReactorType) -> (&'static str, &'static str) 
     }
 }
 
-/// Normaliza y sanea un código de sala para su inclusión segura en la query string.
-/// Si el código incluye el prefijo '#' (ej. "#RX-4829"), se descarta dicho prefijo.
-/// Conserva caracteres alfanuméricos, guiones y guiones bajos; cualquier otro carácter se escapa en formato `%XX`.
 #[must_use]
 pub fn normalize_room_code(code: &str) -> String {
     let trimmed = code.trim().trim_start_matches('#');
@@ -91,9 +81,6 @@ pub fn normalize_room_code(code: &str) -> String {
     normalized
 }
 
-/// Construye el enlace de invitación para una sala determinada.
-/// Si `origin` está disponible y no está vacío, construye `{origin}/?room={escaped_code}`.
-/// De lo contrario, utiliza como fallback `http://localhost:8080/?room={escaped_code}`.
 #[must_use]
 pub fn build_invite_link(origin: Option<&str>, room_code: &str) -> String {
     let escaped_code = normalize_room_code(room_code);
@@ -104,7 +91,6 @@ pub fn build_invite_link(origin: Option<&str>, room_code: &str) -> String {
     format!("{base}/?room={escaped_code}")
 }
 
-/// Devuelve la tupla `(etiqueta, clases_css, color_indicador)` para el badge de transporte accesible.
 #[must_use]
 pub fn transport_badge_info(is_online: bool) -> (&'static str, &'static str, &'static str) {
     if is_online {
@@ -122,7 +108,6 @@ pub fn transport_badge_info(is_online: bool) -> (&'static str, &'static str, &'s
     }
 }
 
-/// Barra superior de control del simulador.
 #[function_component(TimeBar)]
 pub fn time_bar(props: &TimeBarProps) -> Html {
     let (reactor_label, _reactor_color) = reactor_badge_info(props.selected_reactor);
@@ -138,7 +123,6 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
     let show_fallback_modal = use_state(|| false);
     let fallback_link = use_state(String::new);
 
-    // Timeout con cancelación segura si el componente se desmonta antes de los 2 s.
     {
         let copied = copied.clone();
         use_effect_with(*copied, move |&is_copied| {
@@ -278,7 +262,6 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
     html! {
         <>
             <header class="jf-card mx-1.5 sm:mx-2.5 lg:mx-3 mt-1.5 sm:mt-2 min-h-12 xl:h-14 py-1.5 xl:py-0 px-2 sm:px-3.5 flex flex-wrap items-center justify-between gap-1.5 sm:gap-2 text-xs select-none z-30 flex-shrink-0 text-[var(--ink)]">
-                // Izquierda: Lobby + Toggle Panel Izquierdo + Badge Unidad Activa
                 <div class="order-1 flex items-center gap-1 sm:gap-2 flex-shrink-0">
                     <button
                         onclick={let cb = props.on_go_to_lobby.clone(); move |_| cb.emit(())}
@@ -312,7 +295,6 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     </div>
                 </div>
 
-                // Centro: Play/Pausa circular coral + Aceleración + Riel Rewind
                 <div class="order-3 xl:order-2 w-full xl:w-auto flex flex-nowrap sm:flex-wrap items-center justify-between sm:justify-center gap-1.5 sm:gap-2">
                     <div class="flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#091018]/80 px-1 sm:px-1.5 py-0.5 sm:py-1 border border-[var(--line)] flex-shrink-0">
                         <button
@@ -385,9 +367,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     </div>
                 </div>
 
-                // Derecha: Metadatos con divisores verticales + Utilidades
                 <div class="order-2 xl:order-3 flex items-center gap-1 sm:gap-2 flex-shrink-0">
-                    // TRANSPORT + ROOM ID
                     <div class="hidden md:flex items-center gap-2 pl-2 border-l border-[var(--line)]">
                         <div class="flex flex-col leading-tight">
                             <span class="jf-tiny !text-[8.5px]">{ "CONEXIÓN" }</span>
@@ -410,7 +390,6 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         </div>
                     </div>
 
-                    // Compacto en tablet chica para room/transport (oculto en <640px, ya visible en el visor 3D)
                     <div class="hidden sm:flex md:hidden items-center gap-1">
                         <span class={if is_online { "jf-tag" } else { "jf-tag idle" }}>
                             { transport_label }
@@ -420,7 +399,6 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         </span>
                     </div>
 
-                    // Botón Copiar Link (solo en modo online)
                     {
                         if is_online {
                             html! {
@@ -463,7 +441,6 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         }
                     }
 
-                    // Toggle del panel de actividad multiusuario (solo en modo online)
                     {
                         if is_online {
                             html! {
@@ -578,22 +555,18 @@ mod tests {
 
     #[test]
     fn test_build_invite_link_with_origin_and_fallback() {
-        // Con origin provisto
         assert_eq!(
             build_invite_link(Some("http://127.0.0.1:8080"), "RX-4829"),
             "http://127.0.0.1:8080/?room=RX-4829"
         );
-        // Con origin con trailing slash
         assert_eq!(
             build_invite_link(Some("http://localhost:3000/"), "#RX-4829"),
             "http://localhost:3000/?room=RX-4829"
         );
-        // Fallback cuando origin es None
         assert_eq!(
             build_invite_link(None, "RX-4829"),
             "http://localhost:8080/?room=RX-4829"
         );
-        // Fallback cuando origin está vacío
         assert_eq!(
             build_invite_link(Some("   "), "RX-4829"),
             "http://localhost:8080/?room=RX-4829"

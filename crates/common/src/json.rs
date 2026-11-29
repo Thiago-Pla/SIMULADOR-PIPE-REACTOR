@@ -1,7 +1,7 @@
 use std::fmt;
 
-/// Valor JSON. Los números conservan su texto original para no perder
-/// precisión en enteros grandes (`u64`).
+const MAX_DEPTH: usize = 128;
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Json {
     Null,
@@ -93,9 +93,6 @@ fn write_string(s: &str, out: &mut String) {
     }
     out.push('"');
 }
-
-const MAX_DEPTH: usize = 128;
-
 struct Parser {
     characters: Vec<char>,
     i: usize,
@@ -124,7 +121,6 @@ impl Parser {
     }
 
     fn ws(&mut self) {
-        // end of text
         while matches!(self.peek(), Some(' ' | '\t' | '\n' | '\r')) {
             self.i += 1;
         }

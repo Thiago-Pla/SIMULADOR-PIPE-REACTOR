@@ -1,15 +1,10 @@
-//! Parser y serializador HTTP/1.1 incremental sin dependencias externas para el simulador.
-
 use std::collections::HashMap;
 use std::fmt;
 use std::io::{Read, Write};
 
-/// Tamaño máximo permitido para la sección de cabeceras HTTP (16 KiB).
 pub const MAX_HEADER_BYTES: usize = 16 * 1024;
-/// Tamaño máximo permitido para el cuerpo de una petición HTTP (1 MiB).
 pub const MAX_BODY_BYTES: usize = 1024 * 1024;
 
-/// Métodos HTTP soportados por el protocolo REST del simulador.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HttpMethod {
     Get,
@@ -18,7 +13,6 @@ pub enum HttpMethod {
 }
 
 impl HttpMethod {
-    /// Parsea el método desde el token inicial de la request line.
     pub fn parse(token: &str) -> Result<Self, HttpParseError> {
         match token {
             "GET" => Ok(Self::Get),
@@ -29,22 +23,14 @@ impl HttpMethod {
     }
 }
 
-/// Errores posibles durante la lectura y el parseo de una petición HTTP/1.1.
 #[derive(Debug)]
 pub enum HttpParseError {
-    /// El cliente cerró el socket antes de enviar datos.
     EmptyConnection,
-    /// Error de entrada/salida en el socket TCP subyacente.
     Io(std::io::Error),
-    /// Las cabeceras superan el límite de seguridad o no son UTF-8 válido.
     MalformedHeaders(String),
-    /// La primera línea (`METHOD /path HTTP/1.1`) es inválida.
     InvalidRequestLine(String),
-    /// El método HTTP no está soportado.
     UnsupportedMethod(String),
-    /// El valor de `Content-Length` es inválido o excede el máximo permitido.
     InvalidContentLength(String),
-    /// El cuerpo no es texto UTF-8 válido o quedó truncado al cerrarse el stream.
     InvalidBody(String),
 }
 
@@ -68,7 +54,6 @@ impl From<std::io::Error> for HttpParseError {
     }
 }
 
-/// Representación estructurada de una petición HTTP/1.1 entrante.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpRequest {
     pub method: HttpMethod,
@@ -79,8 +64,6 @@ pub struct HttpRequest {
 }
 
 impl HttpRequest {
-    /// Lee y parsea de forma incremental una petición HTTP/1.1 desde cualquier `Read` (ej. `TcpStream`).
-    /// Soporta fragmentación arbitraria de paquetes TCP.
     pub fn read_from<R: Read>(reader: &mut R) -> Result<Self, HttpParseError> {
         let mut buffer = Vec::with_capacity(1024);
         let mut chunk = [0_u8; 512];
@@ -106,7 +89,7 @@ impl HttpRequest {
         };
 
         let header_bytes = &buffer[..header_end_pos];
-        let body_start = header_end_pos + 4; // salta "\r\n\r\n"
+        let body_start = header_end_pos + 4;
 
         let header_str = std::str::from_utf8(header_bytes)
             .map_err(|_| HttpParseError::MalformedHeaders("Cabeceras no son UTF-8".to_string()))?;
@@ -180,13 +163,11 @@ impl HttpRequest {
         })
     }
 
-    /// Obtiene un parámetro de la query string por nombre.
     #[must_use]
     pub fn query_param(&self, key: &str) -> Option<&str> {
         self.query_params.get(key).map(String::as_str)
     }
 
-    /// Obtiene una cabecera HTTP (insensible a mayúsculas/minúsculas).
     #[must_use]
     pub fn header(&self, key: &str) -> Option<&str> {
         self.headers
@@ -195,7 +176,6 @@ impl HttpRequest {
     }
 }
 
-/// Respuesta HTTP/1.1 lista para serializarse sobre el socket TCP.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HttpResponse {
     pub status_code: u16,
@@ -205,7 +185,6 @@ pub struct HttpResponse {
 }
 
 impl HttpResponse {
-    /// Respuesta `200 OK` con cuerpo `application/json`.
     #[must_use]
     pub fn ok_json(body: String) -> Self {
         Self {
@@ -216,7 +195,6 @@ impl HttpResponse {
         }
     }
 
-    /// Respuesta `201 Created` con cuerpo `application/json`.
     #[must_use]
     pub fn created_json(body: String) -> Self {
         Self {
@@ -227,7 +205,6 @@ impl HttpResponse {
         }
     }
 
-    /// Respuesta `200 OK` con cuerpo `text/csv` para descarga de telemetría.
     #[must_use]
     pub fn ok_csv(csv_body: String) -> Self {
         Self {
@@ -238,7 +215,6 @@ impl HttpResponse {
         }
     }
 
-    /// Respuesta `204 No Content` para preflight CORS (`OPTIONS`).
     #[must_use]
     pub fn no_content() -> Self {
         Self {
@@ -249,7 +225,6 @@ impl HttpResponse {
         }
     }
 
-    /// Respuesta `400 Bad Request` con detalle de error en JSON.
     #[must_use]
     pub fn bad_request(message: &str) -> Self {
         Self {
@@ -260,7 +235,6 @@ impl HttpResponse {
         }
     }
 
-    /// Respuesta `404 Not Found` con detalle de error en JSON.
     #[must_use]
     pub fn not_found(message: &str) -> Self {
         Self {
@@ -271,7 +245,6 @@ impl HttpResponse {
         }
     }
 
-    /// Respuesta `405 Method Not Allowed` con detalle de error en JSON.
     #[must_use]
     pub fn method_not_allowed(message: &str) -> Self {
         Self {
@@ -282,7 +255,6 @@ impl HttpResponse {
         }
     }
 
-    /// Serializa la respuesta completa al formato de cable HTTP/1.1 incluyendo cabeceras CORS.
     #[must_use]
     pub fn to_bytes(&self) -> Vec<u8> {
         let content_len = self.body.len();
@@ -303,7 +275,6 @@ impl HttpResponse {
         out
     }
 
-    /// Escribe la respuesta completa en un stream `Write` y fuerza el vaciado del buffer.
     pub fn write_to<W: Write>(&self, writer: &mut W) -> std::io::Result<()> {
         let bytes = self.to_bytes();
         writer.write_all(&bytes)?;
@@ -396,8 +367,6 @@ mod tests {
     use super::*;
     use std::io::Cursor;
 
-    /// Lector de prueba que simula fragmentación arbitraria en la red TCP,
-    /// entregando a lo sumo `chunk_size` bytes por cada llamada a `read()`.
     struct FragmentedReader {
         data: Vec<u8>,
         pos: usize,
@@ -457,7 +426,6 @@ mod tests {
             body
         );
 
-        // Simulamos paquetes TCP llegando de a 3 bytes por llamada a `read`
         let mut reader = FragmentedReader::new(&raw, 3);
         let req = HttpRequest::read_from(&mut reader).expect("Debe reconstruir fragmentos TCP");
 

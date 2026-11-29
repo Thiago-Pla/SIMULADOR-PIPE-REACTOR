@@ -1,5 +1,3 @@
-//! Biblioteca del frontend PipeSplash (Yew/WASM).
-
 pub mod app;
 pub mod components;
 pub mod scene_frame;

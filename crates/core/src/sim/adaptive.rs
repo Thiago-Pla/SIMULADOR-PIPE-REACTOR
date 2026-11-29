@@ -8,8 +8,6 @@ pub const RTOL: f64 = 1e-5;
 pub const H_MIN_IMPLICIT_SWITCH: f64 = 1e-4;
 pub const MAX_CONSECUTIVE_REJECTS: u32 = 5;
 
-/// Resuelve el sistema lineal A * x = b para matrices 4x4 mediante eliminación gaussiana
-/// con pivoteo parcial de filas. Retorna None si la matriz es singular (pivote < 1e-14).
 #[allow(clippy::needless_range_loop)]
 pub fn solve_linear_4x4(mut a: [[f64; 4]; 4], mut b: [f64; 4]) -> Option<[f64; 4]> {
     for k in 0..4 {
@@ -231,8 +229,6 @@ pub(crate) fn implicit_euler_pfr_step<D: Dynamics<PfrState>>(
     out
 }
 
-/// Resuelve un paso de avance temporal mediante Euler implícito (BDF1) con Newton-Raphson:
-/// G(y_{n+1}) = y_{n+1} - y_n - h * f(y_{n+1}, u) = 0.
 pub fn implicit_euler_newton_step<S: StateVector, D: Dynamics<S>>(
     system: &D,
     x: &S,
@@ -242,8 +238,6 @@ pub fn implicit_euler_newton_step<S: StateVector, D: Dynamics<S>>(
     x.implicit_step(system, u, h)
 }
 
-/// Integrador Dormand-Prince 5(4) de 7 etapas con FSAL, escalas separadas de concentración
-/// y temperatura, y conmutación automática "ping-pong" a Euler implícito ante rigidez.
 pub fn dopri5_adaptive<S: StateVector, D: Dynamics<S>>(
     system: &D,
     x: &S,
@@ -281,7 +275,6 @@ pub fn dopri5_adaptive<S: StateVector, D: Dynamics<S>>(
             h = dt - t;
         }
 
-        // Activación del fallback ping-pong ante rigidez severa
         if h < H_MIN_IMPLICIT_SWITCH || consecutive_rejects > MAX_CONSECUTIVE_REJECTS {
             stiffness_warning = true;
             let remaining = dt - t;
@@ -312,7 +305,6 @@ pub fn dopri5_adaptive<S: StateVector, D: Dynamics<S>>(
             None => system.deriv(&cur_x, u),
         };
 
-        // Coeficientes Dormand-Prince 5(4)
         let x2 = cur_x.add(&k1_val.scale(h * 0.2));
         let k2 = system.deriv(&x2, u);
 
@@ -402,7 +394,6 @@ pub fn dopri5_adaptive<S: StateVector, D: Dynamics<S>>(
     }
 }
 
-/// Mantiene compatibilidad hacia atrás delegando en el integrador Dormand-Prince dopri5_adaptive.
 pub fn rk4_adaptive<S: StateVector, D: Dynamics<S>>(
     system: &D,
     x: &S,
@@ -426,7 +417,6 @@ mod tests {
         Inputs::new(0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     }
 
-    /// dCa/dt = -Ca  (solución exacta: exp(-t))
     struct Decay;
     impl Dynamics for Decay {
         fn deriv(&self, x: &State, _u: &Inputs) -> State {
@@ -434,7 +424,6 @@ mod tests {
         }
     }
 
-    /// dT/dt = -40 (T - 300): rígido para dt = 0.1 (z = -4: RK4 amplifica x5 en vez de decaer)
     struct Stiff;
     impl Dynamics for Stiff {
         fn deriv(&self, x: &State, _u: &Inputs) -> State {
@@ -442,7 +431,6 @@ mod tests {
         }
     }
 
-    /// Cada celda del PFR decae a su propio ritmo (sin acople), para probar el vector de 80 estados
     struct PfrDecay;
     impl Dynamics<PfrState> for PfrDecay {
         fn deriv(&self, x: &PfrState, _u: &Inputs) -> PfrState {
@@ -552,8 +540,6 @@ mod tests {
         assert!(err2 < 1e-9);
     }
 
-    /// Reacción de 2do orden isotérmica en Batch: dCa/dt = -k * Ca^2
-    /// Solución analítica: 1/Ca(t) - 1/Ca0 = k * t  =>  Ca(t) = Ca0 / (1 + k * Ca0 * t)
     #[test]
     fn batch_isothermal_second_order_matches_analytical() {
         struct SecondOrderBatch {
@@ -592,7 +578,6 @@ mod tests {
 
     #[test]
     fn solve_linear_4x4_requires_partial_pivoting() {
-        // Matriz con A[0][0] = 0, lo que causaría división por cero sin pivoteo parcial
         let a = [
             [0.0, 2.0, 1.0, -1.0],
             [3.0, -1.0, 2.0, 0.0],
@@ -603,7 +588,6 @@ mod tests {
 
         let sol = solve_linear_4x4(a, b).expect("Debe resolverse con pivoteo parcial");
 
-        // Verificamos que A * x = b
         for i in 0..4 {
             let mut sum = 0.0;
             for j in 0..4 {
@@ -649,8 +633,6 @@ mod tests {
     fn implicit_euler_newton_step_dispatches_state_without_unsafe() {
         let start = State::new(1.0, 0.0, 350.0, 300.0);
         let u = dummy_inputs();
-        // Paso grande (h = 1.0) sobre sistema rígido dT/dt = -40 * (T - 300):
-        // Euler explícito divergiría (1 - 40 = -39), Euler implícito converge establemente hacia 300 K.
         let next = implicit_euler_newton_step(&Stiff, &start, &u, 1.0);
         assert!(next.t.is_finite());
         assert!(next.t >= 300.0 && next.t < 302.0, "T obtenida: {}", next.t);

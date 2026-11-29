@@ -1,9 +1,6 @@
-//! Panel de integrantes online y pila de actividad en tiempo real.
-
 use common::protocol::dto::{ActiveUserDto, Role, RoomEvent};
 use yew::prelude::*;
 
-/// Propiedades del componente [`RoomActivityStack`].
 #[derive(Properties, PartialEq)]
 pub struct RoomActivityStackProps {
     pub users: Vec<ActiveUserDto>,
@@ -30,7 +27,6 @@ fn render_role_badge(role: Role) -> Html {
     }
 }
 
-/// Panel con integrantes activos y pila de eventos.
 #[function_component(RoomActivityStack)]
 pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
     let collapsed_state = use_state(|| props.is_collapsed);
@@ -85,7 +81,6 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
 
             if !is_collapsed {
                 <div class="flex flex-col p-2.5 gap-3 max-h-[360px] overflow-y-auto">
-                    // 1. Integrantes Online
                     <div>
                         <div class="jf-tiny mb-1.5 flex items-center justify-between">
                             <span>{ "INTEGRANTES EN LÍNEA" }</span>
@@ -131,7 +126,6 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                             </div>
                         } else {
                             <div class="flex flex-col gap-1.5 max-h-[180px] overflow-y-auto pr-0.5">
-                                // `Sala` ya entrega `recent_events` en orden LIFO (push_front), por lo que iteramos directo sin `.rev()`.
                                 { for props.events.iter().map(|evt| {
                                     html! {
                                         <div class="flex flex-col gap-0.5 p-1.5 rounded-lg bg-[#091018]/80 border border-[var(--line)] text-[10.5px]">

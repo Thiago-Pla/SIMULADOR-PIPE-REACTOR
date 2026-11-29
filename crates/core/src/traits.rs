@@ -16,17 +16,14 @@ pub trait Sensor {
     fn measure(&mut self, truth: f64, dt: f64) -> f64;
 }
 
-/// Generador de ruido pseudoaleatorio reproducible (xorshift/PCG + Box-Muller)
 pub trait NoiseSource {
     fn sample(&mut self) -> f64;
 }
 
-/// Controlador de proceso (ej. PID discreto con anti-windup)
 pub trait Controller {
     fn update(&mut self, pv: f64, sp: f64, dt: f64) -> f64;
 }
 
-/// Vector de estado sobre el que puede operar un integrador (RK4, Step Doubling, Dopri5).
 pub trait StateVector: Clone + Copy + 'static {
     fn add(&self, other: &Self) -> Self;
 
@@ -36,7 +33,6 @@ pub trait StateVector: Clone + Copy + 'static {
 
     fn clamp_physical(&mut self);
 
-    /// Norma RMS ponderada por escala física separada (atol_c para concentraciones, atol_t para temperaturas)
     fn scaled_error_norm(
         &self,
         other: &Self,
@@ -49,8 +45,6 @@ pub trait StateVector: Clone + Copy + 'static {
         self.norm_inf_diff(other)
     }
 
-    /// Resuelve un paso de avance temporal mediante Euler implícito (BDF1) con Newton-Raphson.
-    /// Por defecto aplica un paso de Euler explícito con proyección al dominio físico.
     fn implicit_step<D: Dynamics<Self>>(&self, system: &D, u: &Inputs, h: f64) -> Self {
         let k1 = system.deriv(self, u);
         let mut next = self.add(&k1.scale(h));

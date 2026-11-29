@@ -18,7 +18,6 @@ fn rk4_core<S: StateVector, D: Dynamics<S>>(
     dt: f64,
     clamp: bool,
 ) -> S {
-    // x + h * k, opcionalmente proyectado al dominio físico
     let stage = |k: &S, h: f64| -> S {
         let mut s = x.add(&k.scale(h));
         if clamp {

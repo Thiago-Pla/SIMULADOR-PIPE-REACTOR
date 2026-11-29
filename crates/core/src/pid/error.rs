@@ -1,6 +1,5 @@
 use std::fmt;
 
-/// Errores de configuración, ejecución y sintonización del controlador PID.
 #[derive(Debug, Clone, PartialEq)]
 pub enum PidError {
     InvalidKp(f64),

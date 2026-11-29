@@ -1,4 +1,3 @@
-/// Línea de retardo discreta (buffer circular de N muestras).
 #[derive(Debug, Clone, PartialEq)]
 pub struct DelayLine {
     buffer: Vec<f64>,
@@ -7,37 +6,24 @@ pub struct DelayLine {
 }
 
 impl DelayLine {
-    /// Crea una nueva línea de retardo de `delay_samples` muestras,
-    /// inicializando todo el buffer con `initial_value`.
     pub fn new(delay_samples: usize, initial_value: f64) -> Self {
         Self {
-            // Si delay_samples es 0, macro vec! crea un vector vacío de forma segura
             buffer: vec![initial_value; delay_samples],
             index: 0,
             delay_samples,
         }
     }
 
-    /// Ingresa un nuevo valor a la línea de retardo y extrae el valor de hace N muestras.
     pub fn step(&mut self, input: f64) -> f64 {
         if self.delay_samples == 0 {
             return input;
         }
-
-        // 1. Leemos el valor más antiguo
         let output = self.buffer[self.index];
-
-        // 2. Sobrescribimos con la nueva muestra
         self.buffer[self.index] = input;
-
-        // 3. Avanzamos el puntero de forma circular
         self.index = (self.index + 1) % self.delay_samples;
-
-        // 4. Retornamos el valor antiguo
         output
     }
 
-    /// Reinicia todo el buffer circular con `initial_value`.
     pub fn reset(&mut self, initial_value: f64) {
         self.buffer.fill(initial_value);
         self.index = 0;

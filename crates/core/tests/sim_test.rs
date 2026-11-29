@@ -167,7 +167,7 @@ fn test_plant_step_execution_and_data_flow() {
     let mut plant = Plant::new(model, valve, sensor, initial_state, base_inputs);
 
     let dt: f64 = 0.1;
-    let cmd: f64 = 20.0; // Debería producir fj = 10.0
+    let cmd: f64 = 20.0;
 
     let measured_pv = plant.step(cmd, dt);
 
@@ -215,9 +215,8 @@ fn test_rk4_comparison_against_fine_step_reference() {
         t: 350.0,
         tj: 300.0,
     };
-    let t_target: f64 = 10.0; // 10 segundos de horizonte simulado
+    let t_target: f64 = 10.0;
 
-    // 1. Simulación estándar con dt = 0.1 s
     let dt_coarse: f64 = 0.1;
     let steps_coarse = (t_target / dt_coarse).round() as usize;
     let mut x_coarse = x0;
@@ -225,7 +224,6 @@ fn test_rk4_comparison_against_fine_step_reference() {
         x_coarse = rk4_step(&sys, &x_coarse, &u, dt_coarse);
     }
 
-    // 2. Simulación de referencia de alta resolución: paso 10x menor (dt = 0.01 s)
     let dt_fine: f64 = 0.01;
     let steps_fine = (t_target / dt_fine).round() as usize;
     let mut x_fine = x0;
@@ -233,7 +231,6 @@ fn test_rk4_comparison_against_fine_step_reference() {
         x_fine = rk4_step(&sys, &x_fine, &u, dt_fine);
     }
 
-    // 3. Verificación de discrepancia: debe ser mínima (< 1e-4 o 0.01%)
     let diff_t = (x_coarse.t - x_fine.t).abs();
     let diff_ca = (x_coarse.ca - x_fine.ca).abs();
 

@@ -1,28 +1,20 @@
-//! Panel del controlador PID, sintonía térmica e instrumentación de caudal bicomponente (Medusa JF-4).
-
 use pipe_core::model::TwoStreamFeed;
 use wasm_bindgen::JsCast;
 use web_sys::HtmlInputElement;
 use yew::prelude::*;
 
-/// Convierte caudal volumétrico de m³/s a L/s.
 #[inline]
 #[must_use]
 pub fn m3_s_to_l_s(flow_m3_s: f64) -> f64 {
     flow_m3_s * 1000.0
 }
 
-/// Convierte caudal volumétrico de L/s a m³/s.
 #[inline]
 #[must_use]
 pub fn l_s_to_m3_s(flow_l_s: f64) -> f64 {
     flow_l_s / 1000.0
 }
 
-/// Calcula las concentraciones diluidas efectivas a la entrada tras mezclarse los dos tubos de alimentación:
-/// `C_A0 = F_A * C_A,tanque / (F_A + F_B)`
-/// `C_B0 = F_B * C_B,tanque / (F_A + F_B)`
-/// Reutiliza directamente el balance físico de mezcla de `pipe_core::model::TwoStreamFeed::mix_into_inputs`.
 #[must_use]
 pub fn diluted_concentrations(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64) -> (f64, f64) {
     let feed = TwoStreamFeed::new(fa, fb, ca_tank, cb_tank, 300.0, 300.0);
@@ -30,7 +22,6 @@ pub fn diluted_concentrations(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64) -> (
     (inputs.ca0, inputs.cb0)
 }
 
-/// Propiedades del componente PidPanel.
 #[derive(Properties, PartialEq, Clone)]
 pub struct PidPanelProps {
     #[prop_or(true)]
@@ -46,7 +37,6 @@ pub struct PidPanelProps {
     #[prop_or(0.0)]
     pub td: f64,
 
-    // Caudales bicomponente Tubo A y Tubo B [m^3/s]
     #[prop_or(0.005)]
     pub flow_a: f64,
     #[prop_or(0.005)]
@@ -68,7 +58,6 @@ pub struct PidPanelProps {
     pub on_feed_change: Callback<(f64, f64)>,
 }
 
-/// Parámetro del controlador PID que edita el usuario.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PidField {
     Kp,
@@ -76,9 +65,6 @@ pub enum PidField {
     Td,
 }
 
-/// Reemplaza un parámetro en la terna (kp, ti, td) y devuelve None si el valor
-/// no es válido. Usa las mismas reglas que valida el backend:
-/// `kp > 0`, `ti > 0`, `td >= 0` y todos finitos.
 pub fn updated_params(
     current: (f64, f64, f64),
     field: PidField,
@@ -96,7 +82,6 @@ pub fn updated_params(
     }
 }
 
-/// Panel interactivo de control PID y alimentación bicomponente.
 #[function_component(PidPanel)]
 pub fn pid_panel(props: &PidPanelProps) -> Html {
     let is_auto = props.auto;
@@ -113,7 +98,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
 
     html! {
         <div class="select-none text-xs flex flex-col gap-2.5">
-            // 05: PID CONTROLLER
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
                     <span>{ "CONTROLADOR PID" }</span>
@@ -136,7 +120,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                     </button>
                 </div>
 
-                // Temperatura SP
                 <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col gap-1.5">
                     <div class="flex justify-between items-center text-[11px]">
                         <span class="jf-tiny !text-[9.5px]">{ "Temperatura SP" }</span>
@@ -164,7 +147,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                     />
                 </div>
 
-                // Apertura Válvula (pista estilo .armrow + slider)
                 <div class={classes!(
                     "p-2", "rounded-xl", "border", "flex", "flex-col", "gap-1.5", "transition-all",
                     if is_auto {
@@ -188,7 +170,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         </span>
                     </div>
 
-                    // Pista .armrow proporcional en vivo
                     <div class="jf-armrow">
                         <span class="text-[9.5px] text-[var(--mid)] w-10">{ "VÁLV." }</span>
                         <div class="jf-armbar">
@@ -225,7 +206,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                     />
                 </div>
 
-                // Sintonía PID (Kp · Ti · Td)
                 <div class="flex flex-col gap-1.5">
                     <span class="jf-tiny !text-[9.5px]">
                         { "Sintonía PID (Kp · Ti · Td)" }
@@ -309,14 +289,12 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                 </div>
             </section>
 
-            // 06: FEED STREAMS A/B
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "CORRIENTES DE ENTRADA A/B" }</span>
                     <small>{ "06" }</small>
                 </div>
 
-                // FLUJO A
                 <div class="flex flex-col gap-1">
                     <div class="jf-armrow">
                         <span class="font-semibold text-[var(--teal)] w-20">{ "FLUJO A" }</span>
@@ -350,7 +328,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                     />
                 </div>
 
-                // STREAM B
                 <div class="flex flex-col gap-1">
                     <div class="jf-armrow">
                         <span class="font-semibold text-[var(--coral)] w-20">{ "FLUJO B" }</span>
@@ -384,7 +361,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                     />
                 </div>
 
-                // Fila .tri: F TOTAL | CA0 (MIX) | CB0 (MIX)
                 <div class="jf-tri">
                     <div class="flex flex-col">
                         <span class="jf-tiny !text-[8.5px]">{ "F TOTAL" }</span>

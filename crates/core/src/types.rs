@@ -4,11 +4,7 @@ use std::ops::{Add, Mul};
 pub const T_MIN_K: f64 = 1.0;
 pub const PFR_CELLS: usize = 20;
 
-/// Estado dinámico del CSTR (4 variables de estado)
-/// Unidades en Sistema Internacional (SI):
-/// - ca, cb: Concentración molar [mol / m^3]
-/// - t:  Temperatura interna del reactor [K]
-/// - tj: Temperatura del fluido en la camisa de refrigeración [K]
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct State {
     pub ca: f64,
@@ -53,14 +49,6 @@ impl Mul<f64> for State {
     }
 }
 
-/// Entradas manipuladas y perturbaciones al reactor
-/// Unidades:
-/// - f:   Caudal de alimentación [m^3 / s]
-/// - ca0: Concentración de entrada de A [mol / m^3]
-/// - cb0: Concentración de entrada de B [mol / m^3]
-/// - t0:  Temperatura de alimentación [K]
-/// - fj:  Caudal de la camisa refrigerante [m^3 / s] (fijado por la válvula)
-/// - tj0: Temperatura de entrada del refrigerante [K]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Inputs {
     pub f: f64,
@@ -149,7 +137,6 @@ impl StateVector for State {
     }
 }
 
-/// Estado completo del PFR: 20 celdas axiales, cada una con sus 4 variables
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PfrState {
     pub cells: [State; PFR_CELLS],
@@ -238,7 +225,6 @@ pub enum BatchOp {
     Drain,
 }
 
-/// Error retornado ante una transición inválida de la máquina de estados del lote (Batch).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct InvalidBatchTransition {
     pub current: BatchPhase,
@@ -258,13 +244,6 @@ impl std::fmt::Display for InvalidBatchTransition {
 impl std::error::Error for InvalidBatchTransition {}
 
 impl BatchPhase {
-    /// Aplica una operación del lote según la máquina de estados estricta:
-    /// - Idle --Charge--> Charging
-    /// - Charging --StartReaction--> Reacting
-    /// - Reacting --Drain--> Draining
-    /// - Draining --Charge--> Charging
-    ///
-    /// Cualquier otra combinación retorna `Err(InvalidBatchTransition)` sin panics.
     pub fn apply_op(self, op: BatchOp) -> Result<Self, InvalidBatchTransition> {
         match (self, op) {
             (Self::Idle, BatchOp::Charge) => Ok(Self::Charging),
@@ -275,7 +254,6 @@ impl BatchPhase {
         }
     }
 
-    /// Retorna a `Idle` al finalizar la descarga completa del tanque.
     pub const fn finish_drain(self) -> Result<Self, InvalidBatchTransition> {
         match self {
             Self::Draining => Ok(Self::Idle),
@@ -286,13 +264,12 @@ impl BatchPhase {
         }
     }
 }
-/// Resultado de un paso de integración con control de error.
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct StepResult<S: StateVector> {
     pub state: S,
     pub error_est: f64,
     pub substeps_taken: u32,
-    /// true si hubo que subdividir o igual no se alcanzó la tolerancia.
     pub stiffness_warning: bool,
 }
 
@@ -334,7 +311,6 @@ mod tests {
         let mut y_hat = y_ref;
         let y = y_ref;
 
-        // Introducimos un error de 0.02 mol/m3 en ca y 0.05 K en t
         y_hat.ca += 0.02;
         y_hat.t += 0.05;
 

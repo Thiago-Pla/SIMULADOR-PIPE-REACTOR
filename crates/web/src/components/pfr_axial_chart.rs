@@ -14,9 +14,6 @@ pub const DEFAULT_T_MIN: f64 = 290.0;
 pub const DEFAULT_T_MAX: f64 = 365.0;
 pub const HOT_SPOT_HEADROOM_K: f64 = 15.0;
 
-/// Calcula un rango de escala vertical dinámico, estable y redondeado a múltiplos de 10 K.
-/// Garantiza un margen superior (headroom) de al menos 15 K sobre el pico térmico
-/// para que el punto caliente (hot spot) y su indicador nunca desborden el cuadrante.
 pub fn calculate_temp_scale(axial_t: &[f64]) -> (f64, f64) {
     let mut min_t = f64::INFINITY;
     let mut max_t = f64::NEG_INFINITY;
@@ -35,22 +32,18 @@ pub fn calculate_temp_scale(axial_t: &[f64]) -> (f64, f64) {
         return (DEFAULT_T_MIN, DEFAULT_T_MAX);
     }
 
-    // Límite inferior: por defecto 290 K, expandible hacia abajo si desciende.
     let t_min_display = if min_t < DEFAULT_T_MIN {
         ((min_t - 5.0) / 10.0).floor() * 10.0
     } else {
         DEFAULT_T_MIN
     };
 
-    // Límite superior: por defecto al menos 365 K (redondeado a 370 K).
-    // Si la temperatura máxima se eleva, expande dinámicamente con margen de seguridad.
     let target_max = (max_t + HOT_SPOT_HEADROOM_K).max(DEFAULT_T_MAX);
     let t_max_display = ((target_max / 10.0).ceil() * 10.0).max(t_min_display + 20.0);
 
     (t_min_display, t_max_display)
 }
 
-/// Mapea linealmente el índice axial $i$ al eje X del cuadrante del SVG.
 #[inline]
 pub fn get_x(i: usize, n: usize) -> f64 {
     if n <= 1 {
@@ -60,9 +53,6 @@ pub fn get_x(i: usize, n: usize) -> f64 {
     }
 }
 
-/// Mapea linealmente una temperatura $T$ en Kelvin al eje Y del cuadrante del SVG.
-/// Aplica clamping estricto entre $[t_{\min}, t_{\max}]$ garantizando que ningún punto
-/// ni vértice de trazado se salga de $[PAD\_TOP, PAD\_TOP + PLOT\_H]$.
 #[inline]
 pub fn get_y_t(t: f64, t_min: f64, t_max: f64) -> f64 {
     let span = (t_max - t_min).max(1.0);
@@ -70,7 +60,6 @@ pub fn get_y_t(t: f64, t_min: f64, t_max: f64) -> f64 {
     PAD_TOP + PLOT_H - ((clamped - t_min) / span) * PLOT_H
 }
 
-/// Construye la cadena SVG de comandos para el perfil axial de temperatura.
 pub fn generate_axial_path(axial_t: &[f64], t_min: f64, t_max: f64) -> String {
     let n = axial_t.len();
     if n == 0 {
@@ -128,18 +117,15 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
         raw_ca_out
     };
 
-    // Coordenadas seguras del Hot Spot dentro del cuadrante
     let hot_x = get_x(hot_spot_idx, n);
     let hot_y_pt = get_y_t(max_t, t_min_scale, t_max_scale);
 
-    // Si el punto está muy próximo al techo del cuadrante, colocamos el texto abajo del punto
     let hot_label_y = if hot_y_pt - 8.0 < PAD_TOP + 4.0 {
         (hot_y_pt + 14.0).min(PAD_TOP + PLOT_H - 4.0)
     } else {
         hot_y_pt - 8.0
     };
 
-    // Ajuste horizontal del texto para no cortar los bordes izquierdo o derecho del cuadrante
     let (text_anchor, hot_label_x) = if hot_x < PAD_LEFT + 55.0 {
         ("start", (hot_x + 6.0).max(PAD_LEFT + 4.0))
     } else if hot_x > PAD_LEFT + PLOT_W - 55.0 {
@@ -148,7 +134,6 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
         ("middle", hot_x)
     };
 
-    // Indicador si la escala debió auto-expandirse por elevación térmica
     let is_scale_expanded = t_max_scale > DEFAULT_T_MAX + 5.0;
 
     html! {
@@ -360,20 +345,16 @@ mod tests {
         let normal_profile = vec![300.0, 310.0, 320.0, 315.0];
         let (t_min, t_max) = calculate_temp_scale(&normal_profile);
         assert_eq!(t_min, DEFAULT_T_MIN);
-        // max_t = 320, 320 + 15 = 335 <= 365 -> redondeado a múltiplo de 10 = 370 K
         assert_eq!(t_max, 370.0);
     }
 
     #[test]
     fn test_calculate_temp_scale_dynamic_elevation_hot_spot() {
-        // Hot spot elevado a 400 K (muy por encima del cuadrante anterior de 365 K)
         let hot_profile = vec![310.0, 350.0, 400.0, 380.0];
         let (t_min, t_max) = calculate_temp_scale(&hot_profile);
         assert_eq!(t_min, DEFAULT_T_MIN);
-        // target = 400 + 15 = 415 -> redondeado a 420 K
         assert_eq!(t_max, 420.0);
 
-        // Verificamos que el hot spot a 400 K quede con headroom debajo de t_max
         let y_hot = get_y_t(400.0, t_min, t_max);
         assert!(
             y_hot > PAD_TOP,
@@ -387,7 +368,6 @@ mod tests {
 
     #[test]
     fn test_calculate_temp_scale_extreme_runaway() {
-        // Hot spot extremo a 500 K
         let extreme_profile = vec![300.0, 400.0, 500.0, 450.0];
         let (t_min, t_max) = calculate_temp_scale(&extreme_profile);
         assert_eq!(t_min, DEFAULT_T_MIN);
@@ -400,7 +380,6 @@ mod tests {
 
     #[test]
     fn test_calculate_temp_scale_low_temperature() {
-        // Enfriamiento por debajo de 290 K (ej. 270 K)
         let cold_profile = vec![270.0, 275.0, 280.0];
         let (t_min, t_max) = calculate_temp_scale(&cold_profile);
         assert!(t_min <= 265.0);
@@ -418,7 +397,6 @@ mod tests {
         let y_top = get_y_t(370.0, t_min, t_max);
         assert!((y_top - PAD_TOP).abs() < 1e-6);
 
-        // Clamping estricto en casos anómalos o fuera de escala
         let y_overflow = get_y_t(999.0, t_min, t_max);
         assert_eq!(y_overflow, PAD_TOP);
 
@@ -433,7 +411,6 @@ mod tests {
         assert!((x_0 - PAD_LEFT).abs() < 1e-6);
         assert!((x_last - (PAD_LEFT + PLOT_W)).abs() < 1e-6);
 
-        // Caso degenerado con n = 1
         let x_single = get_x(0, 1);
         assert_eq!(x_single, PAD_LEFT);
     }

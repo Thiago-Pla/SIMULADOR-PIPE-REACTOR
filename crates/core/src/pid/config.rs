@@ -1,6 +1,5 @@
 use crate::pid::error::PidError;
 
-/// Modo de operación del controlador PID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ControlMode {
     #[default]
@@ -8,55 +7,32 @@ pub enum ControlMode {
     Manual,
 }
 
-/// Estrategia de anti-windup.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum AntiWindupMode {
-    /// Integración condicional: congela el integrador cuando la salida está saturada.
     Clamping,
-    /// Reajusta el integrador según la diferencia entre salida saturada y no saturada.
     BackCalculation {
-        /// Constante de tiempo de seguimiento Tt (segundos).
         tracking_time: f64,
     },
 }
 
-/// Señal sobre la cual se calcula la acción derivativa.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DerivativeMode {
-    /// Sobre la medición (PV). Evita derivative kick ante saltos de consigna.
     #[default]
     OnMeasurement,
-    /// Sobre el error (SP - PV).
     OnError,
 }
 
-/// Configuración de un controlador PID discreto.
-///
-/// Formulación:
-/// ```text
-/// u(t) = Kp * [ e(t) + (1/Ti) * integral(e) - Td * d(PV_filtrado)/dt ]
-/// ```
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct PidConfig {
-    /// Ganancia proporcional Kp.
     pub kp: f64,
-    /// Tiempo integral Ti (segundos). `f64::INFINITY` desactiva la acción integral.
     pub ti: f64,
-    /// Tiempo derivativo Td (segundos). `0.0` desactiva la acción derivativa.
     pub td: f64,
-    /// Factor de filtrado N de la derivada (típicamente 8–20, por defecto 10).
     pub n_filter: f64,
-    /// Límite inferior de salida (ej. 0.0%).
     pub out_min: f64,
-    /// Límite superior de salida (ej. 100.0%).
     pub out_max: f64,
-    /// Estrategia de anti-windup.
     pub anti_windup: AntiWindupMode,
-    /// Modo de cálculo de la derivada.
     pub derivative_mode: DerivativeMode,
-    /// Período nominal de muestreo (segundos).
     pub dt_nominal: f64,
-    /// Si es `true`, invierte el signo de acción (`error = PV - SP`) para lazos de enfriamiento.
     pub reverse_acting: bool,
 }
 
@@ -78,7 +54,6 @@ impl Default for PidConfig {
 }
 
 impl PidConfig {
-    /// Crea una configuración con Kp, Ti y Td; el resto toma valores por defecto.
     pub fn new(kp: f64, ti: f64, td: f64) -> Self {
         Self {
             kp,
@@ -88,7 +63,6 @@ impl PidConfig {
         }
     }
 
-    /// Valida que los parámetros sean físicamente consistentes.
     pub fn validate(&self) -> Result<(), PidError> {
         if !self.kp.is_finite() || self.kp < 0.0 {
             return Err(PidError::InvalidKp(self.kp));
@@ -119,7 +93,6 @@ impl PidConfig {
         Ok(())
     }
 
-    /// Configura la acción inversa (`PV - SP`) para controladores de enfriamiento.
     pub fn with_reverse_action(mut self, reverse: bool) -> Self {
         self.reverse_acting = reverse;
         self

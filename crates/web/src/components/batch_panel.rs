@@ -1,5 +1,3 @@
-//! Panel de fases operativas de reactores por lotes (Batch) — Medusa JF-4.
-
 use common::protocol::dto::{BatchOpDto, BatchPhaseDto};
 use yew::prelude::*;
 
@@ -59,7 +57,6 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 <small>{ "07" }</small>
             </div>
 
-            // Lista estilo SUBSYSTEMS de Medusa JF-4
             <div class="flex flex-col">
                 {
                     for phases.iter().map(|&(label, active)| html! {

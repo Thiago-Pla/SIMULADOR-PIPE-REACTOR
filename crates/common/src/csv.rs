@@ -5,8 +5,6 @@ use crate::protocol::dto::{BatchPhaseDto, TelemetrySample};
 pub const CSV_HEADER: &str = "seq_id,epoch,sim_time_s,ca,cb,t_real,t_measured,tj,valve_cmd_pct,pid_sp,stiffness_warning,batch_phase\n";
 
 pub fn to_csv(samples: &[TelemetrySample]) -> String {
-    // Preasignamos la capacidad total estimada calculando ~80 bytes por muestra formateada.
-    // Esta reserva inicial evita múltiples realocaciones dinámicas (realloc) en el heap al exportar miles de muestras.
     let mut out = String::with_capacity(CSV_HEADER.len() + samples.len() * 80);
 
     out.push_str(CSV_HEADER);
@@ -21,7 +19,6 @@ pub fn to_csv(samples: &[TelemetrySample]) -> String {
         };
 
         let _ = writeln!(
-            // writeln interpola cada variable separándola por coma y añade un salto de línea \n al final de la fil
             out,
             "{},{},{},{},{},{},{},{},{},{},{},{}",
             s.seq_id,

@@ -1,6 +1,3 @@
-//! Vista de Lobby / Galería 3D para selección de reactor e ingreso a sala (Local u Online).
-//! Dueño: D (P0 / P1)
-
 use common::protocol::dto::{ReactorType, Role};
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlInputElement, HtmlSelectElement};
@@ -8,18 +5,13 @@ use yew::prelude::*;
 
 use crate::components::fiuba_medallion::FiubaMedallion;
 
-/// Modalidad de ingreso elegida por el usuario desde el Lobby.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LobbyEntryMode {
-    /// Simulación local en el navegador (WASM).
     Local,
-    /// Crear una nueva sala multijugador en el servidor HTTP (`POST /api/rooms`).
     CreateOnline,
-    /// Unirse a una sala existente mediante su código (`POST /api/rooms/{code}/join`).
     JoinOnline(String),
 }
 
-/// Datos emitidos por `LobbyView` al iniciar o unirse a la simulación.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LobbyEnterRequest {
     pub user_name: String,
@@ -185,12 +177,10 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
 
     html! {
         <div class="absolute inset-0 pointer-events-none z-30 flex flex-col justify-between p-2.5 sm:p-4 md:p-6 select-none overflow-hidden">
-            // Medallón FIUBA solo en la esquina superior derecha
             <div class="pointer-events-auto fixed top-2.5 right-2.5 sm:top-4 sm:right-4 md:top-5 md:right-6 z-40">
                 <FiubaMedallion size={48} class_name={classes!("!w-10", "!h-10", "sm:!w-12", "sm:!h-12")} />
             </div>
 
-            // Encabezado central superior
             <header class="pointer-events-auto w-full flex justify-center items-start pt-12 sm:pt-1 sm:px-32 md:px-44">
                 <div class="jf-card px-4 sm:px-6 py-2 sm:py-3 flex flex-col items-center justify-center max-w-full text-center">
                     <h1 class="font-display text-sm sm:text-xl md:text-2xl lg:text-3xl font-bold tracking-tight text-white leading-tight">
@@ -202,12 +192,9 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                 </div>
             </header>
 
-            // Espaciador central transparente para visualización de reactores 3D
             <div class="flex-1 pointer-events-none" />
 
-            // Barra inferior de selección de reactores e ingreso a sala
             <footer class="pointer-events-auto max-w-5xl mx-auto w-full flex flex-col gap-1.5 sm:gap-2.5 max-h-[58dvh] sm:max-h-none overflow-y-auto sm:overflow-visible no-scrollbar">
-                // 3 Tarjetas de selección de reactores
                 <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3">
                     {
                         for REACTORS.iter().map(|r| {
@@ -265,7 +252,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                     }
                 </div>
 
-                // Barra de ingreso a la sala de simulación (Local / Crear Sala / Unirse con Código)
                 <div class="jf-card p-2 sm:p-2.5 flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-3 text-xs">
                     <div class="flex flex-wrap items-center gap-2 sm:gap-3">
                         <div class="grid grid-cols-[1fr_auto] sm:flex w-full sm:w-auto items-center gap-2 sm:gap-3">
@@ -291,7 +277,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                             </div>
                         </div>
 
-                        // Selector de Modo: Local | Crear Online | Unirse con Código
                         <div class="w-full sm:w-auto grid grid-cols-3 sm:flex items-center gap-1">
                             <button
                                 type="button"

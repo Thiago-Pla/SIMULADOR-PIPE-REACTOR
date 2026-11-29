@@ -88,7 +88,6 @@ impl ReactorParams {
 
     #[inline]
     #[must_use]
-    // evalúa la constante cinética de Arrhenius K(t)
     pub fn reaction_rate_constant(&self, temperature_k: f64) -> f64 {
         let clamped_temperature_k = temperature_k.max(1.0);
         self.factor_preexponencial_k0
@@ -110,7 +109,6 @@ impl ReactorParams {
     }
 }
 
-// Alimentación por dos tuberías independientes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TwoStreamFeed {
     pub caudal_volumetrico_corriente_a: f64,
@@ -128,7 +126,6 @@ fn clean_non_negative(val: f64) -> f64 {
 
 #[inline]
 fn clean_temperature_k(val: f64, fallback: f64) -> f64 {
-    // verific que val no sea entrada Nan o division por 0, si lo es devuelve temperatura por referencia
     if val.is_finite() {
         val.max(T_MIN_K)
     } else {
@@ -205,7 +202,6 @@ impl Default for TwoStreamFeed {
     }
 }
 
-// Entrada de fluido de proceso a una celda individual.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CellFeed {
     pub f: f64,
@@ -222,7 +218,6 @@ impl CellFeed {
     }
 }
 
-// Parámetros dimensionales y de intercambio térmico de una celda individual.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CellGeometry {
     pub volume_cell: f64,
@@ -246,7 +241,6 @@ impl CellGeometry {
     }
 }
 
-// Calcula la temperatura estacionaria de la chaqueta para una temperatura de reactor dada.
 #[inline]
 #[must_use]
 pub fn steady_jacket_temperature(
@@ -269,7 +263,6 @@ pub fn steady_jacket_temperature(
     }
 }
 
-// Derivadas temporales de una celda de mezcla perfecta acoplada a camisa de refrigeración.
 #[must_use]
 pub fn single_cell_derivatives(
     params: &ReactorParams,
@@ -340,7 +333,6 @@ pub fn single_cell_derivatives(
     }
 }
 
-// Modelo físico y cinético del reactor CSTR continuo.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CstrModel {
     pub params: ReactorParams,
@@ -475,7 +467,6 @@ impl Dynamics for CstrModel {
     }
 }
 
-// Modelo físico y cinético del reactor Batch (discontinuo por lotes).
 #[derive(Debug, Clone, PartialEq)]
 pub struct BatchModel {
     pub params: ReactorParams,
@@ -561,7 +552,6 @@ impl Dynamics for BatchModel {
     }
 }
 
-// Modelo del reactor tubular de flujo pistón (PFR) discretizado en $N = 20$ celdas axiales.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PfrModel {
     pub params: ReactorParams,
@@ -623,7 +613,6 @@ impl Dynamics<PfrState> for PfrModel {
     }
 }
 
-// Concentración analítica de estado estacionario para el reactivo limitante a temperatura fija.
 #[must_use]
 pub fn analytical_steady_state_ca(
     params: &ReactorParams,
@@ -669,7 +658,6 @@ fn bisection_van_heerden_root(
     0.5 * (bracket_lower_temp_k + bracket_upper_temp_k)
 }
 
-// Encuentra todos los estados estacionarios $(C_A, C_B, T, T_j)$ mediante el balance térmico de Van Heerden.
 #[must_use]
 pub fn find_steady_states(model: &CstrModel, inputs: &Inputs) -> Vec<State> {
     if !inputs.f.is_finite() || inputs.f <= ZERO_FLOW_THRESHOLD_M3_PER_S {
@@ -756,7 +744,6 @@ mod tests {
         let ref_inputs = ref_feed.mix_into_inputs(0.005, 290.0);
         assert_eq!(ref_inputs, ReactorParams::default_reference_inputs());
 
-        // Mezcla asimétrica: 3 partes A (4000 M, 320 K) + 1 parte B (2000 M, 280 K)
         let asym = TwoStreamFeed::new(0.009, 0.003, 4000.0, 2000.0, 320.0, 280.0);
         let u = asym.mix_into_inputs(0.004, 295.0);
         assert!((u.f - 0.012).abs() < 1e-12);
@@ -764,7 +751,6 @@ mod tests {
         assert!((u.cb0 - 500.0).abs() < 1e-12);
         assert!((u.t0 - 310.0).abs() < 1e-12);
 
-        // Caudal total nulo: sin NaN ni división por cero
         let zero = TwoStreamFeed::new(0.0, 0.0, 4000.0, 2000.0, 300.0, 310.0);
         let u_zero = zero.mix_into_inputs(0.005, 290.0);
         assert_eq!(u_zero.f, 0.0);

@@ -94,7 +94,6 @@ fn build_cstr_model_and_inputs(props: &VanHeerdenModalProps) -> (CstrModel, Inpu
     (CstrModel::new(params), inputs)
 }
 
-/// Calcula las curvas estacionarias de van Heerden, los equilibrios y el punto operativo actual.
 #[must_use]
 pub fn compute_van_heerden_diagram(props: &VanHeerdenModalProps) -> VanHeerdenDiagramData {
     let (model, inputs) = build_cstr_model_and_inputs(props);
@@ -121,8 +120,6 @@ pub fn compute_van_heerden_diagram(props: &VanHeerdenModalProps) -> VanHeerdenDi
         })
         .collect();
 
-    // Los ejes X e Y quedan fijos por los parámetros estacionarios del sistema (T0, Tj0, equilibrios y SP),
-    // sin recalcularse con el estado transitorio (current_temp_k, current_q_gen_kw) para evitar vibración visual.
     let mut min_t = 280.0_f64.min(inputs.t0 - 15.0).min(inputs.tj0 - 15.0);
     let mut max_t = 400.0_f64.max(inputs.t0 + 20.0);
     for eq in &equilibria {
@@ -374,7 +371,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                     }
                 }
 
-                // Leyenda limpia fuera del área de curvas para evitar superposiciones
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1.5 mb-2.5 px-1 font-mono text-[10.5px] text-[var(--mid)]">
                     <span class="inline-flex items-center gap-1.5 font-semibold text-[var(--coral)]">
                         <span class="w-4 h-0.5 bg-[#38bdf8] rounded-full inline-block" />
@@ -432,7 +428,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                     </div>
 
                     <svg viewBox={format!("0 0 {} {}", width, height)} class="w-full h-auto">
-                    // Grilla horizontal (Q en kW)
                     {
                         for y_ticks_vals.iter().enumerate().map(|(idx, &q_val)| {
                             let y = get_y(q_val);
@@ -462,7 +457,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         })
                     }
 
-                    // Grilla vertical (T en K)
                     {
                         for x_ticks.into_iter().map(|t_val| {
                             let x = get_x(t_val);
@@ -492,7 +486,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         })
                     }
 
-                    // Ejes principales
                     <line
                         x1={format!("{}", pad_left)}
                         y1={format!("{}", pad_top + plot_h)}
@@ -510,7 +503,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         stroke-width="1.4"
                     />
 
-                    // Setpoint PID (si está definido)
                     {
                         if let Some(sp) = props.pid_sp.filter(|v| v.is_finite() && *v >= min_t && *v <= max_t) {
                             let sx = get_x(sp);
@@ -547,7 +539,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         }
                     }
 
-                    // Curvas Q_g(T) y Q_r(T) ya recortadas matemáticamente al eje Q >= 0
                     {
                         if diagram.has_flow {
                             html! {
@@ -561,7 +552,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         }
                     }
 
-                    // Puntos estacionarios detectados (Estables vs Inestable)
                     {
                         diagram.equilibria.iter().map(|eq| {
                             let ex = get_x(eq.temp_k);
@@ -592,7 +582,6 @@ pub fn van_heerden_modal(props: &VanHeerdenModalProps) -> Html {
                         }).collect::<Html>()
                     }
 
-                    // Retícula y marcador del estado actual del reactor en vivo
                     <line
                         x1={format!("{cur_x:.2}")}
                         y1={format!("{pad_top:.2}")}
@@ -729,7 +718,7 @@ mod tests {
             on_close: Callback::noop(),
             volume: 1.0,
             feed_flow: 0.01,
-            fj: 0.01, // Válvula al 100 %: 10 L/s
+            fj: 0.01,
             ca0: 2000.0,
             cb0: 2000.0,
             t0: 300.0,
@@ -815,7 +804,6 @@ mod tests {
         let eq = &diagram.equilibria[0];
         assert!(eq.is_stable);
         assert!(eq.temp_k > 445.0 && eq.temp_k < 470.0);
-        // El equilibrio no debe escaparse del rango graficado
         assert!(eq.temp_k >= diagram.min_t && eq.temp_k <= diagram.max_t);
         assert!(eq.heat_kw <= diagram.max_q_kw);
     }
@@ -828,7 +816,7 @@ mod tests {
             on_close: Callback::noop(),
             volume: 1.0,
             feed_flow: 0.01,
-            fj: 0.005, // 50% de válvula nominal de referencia (F_j = 0.005 m³/s)
+            fj: 0.005,
             ca0: 2000.0,
             cb0: 2000.0,
             t0: 300.0,
@@ -837,7 +825,7 @@ mod tests {
             k0: 1.0e8,
             ea_over_r: 10_000.0,
             rho_cp: 4_184_000.0,
-            ua: 20_000.0, // Parámetro físico de referencia del CSTR
+            ua: 20_000.0,
             ca_live: Some(1800.0),
             cb_live: Some(1800.0),
             pid_sp: Some(310.0),
@@ -848,13 +836,12 @@ mod tests {
         assert!(diagram.has_flow);
         assert!(diagram.current_q_gen_kw.is_finite() && diagram.current_q_gen_kw > 0.0);
         assert!(diagram.current_q_rem_kw.is_finite() && diagram.current_q_rem_kw > 0.0);
-        // Con UA=20 kW/K y Fj=5 L/s, existe la multiplicidad térmica clásica de van Heerden (3 equilibrios)
         assert_eq!(diagram.equilibria.len(), 3);
         assert!(diagram.equilibria[0].is_stable);
         assert!((diagram.equilibria[0].temp_k - 305.9).abs() < 1.0);
-        assert!(!diagram.equilibria[1].is_stable); // Estado intermedio inestable (saddle point)
+        assert!(!diagram.equilibria[1].is_stable);
         assert!((diagram.equilibria[1].temp_k - 322.7).abs() < 1.0);
-        assert!(diagram.equilibria[2].is_stable); // Rama caliente estable
+        assert!(diagram.equilibria[2].is_stable);
         assert!((diagram.equilibria[2].temp_k - 356.2).abs() < 1.0);
     }
 
@@ -883,23 +870,20 @@ mod tests {
         };
 
         let mut evolving_props = base_props.clone();
-        evolving_props.current_temp = 365.0; // Reactor en plena ignición térmica
-        evolving_props.ca_live = Some(400.0); // Alta conversión
+        evolving_props.current_temp = 365.0;
+        evolving_props.ca_live = Some(400.0);
         evolving_props.cb_live = Some(400.0);
 
         let d1 = compute_van_heerden_diagram(&base_props);
         let d2 = compute_van_heerden_diagram(&evolving_props);
 
-        // Los ejes X (temperatura) e Y (calor) no deben alterarse durante el transitorio
         assert_eq!(d1.min_t, d2.min_t);
         assert_eq!(d1.max_t, d2.max_t);
         assert_eq!(d1.max_q_kw, d2.max_q_kw);
-        // Las curvas estacionarias de fondo deben ser idénticas
         assert_eq!(d1.temps, d2.temps);
         assert_eq!(d1.qg_vals_kw, d2.qg_vals_kw);
         assert_eq!(d1.qr_vals_kw, d2.qr_vals_kw);
 
-        // Solo cambian las variables de estado puntuales instantáneas (el punto móvil)
         assert_ne!(d1.current_temp_k, d2.current_temp_k);
         assert_ne!(d1.current_q_gen_kw, d2.current_q_gen_kw);
     }
