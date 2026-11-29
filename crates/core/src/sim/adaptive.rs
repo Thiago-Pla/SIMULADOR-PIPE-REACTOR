@@ -663,7 +663,11 @@ mod tests {
         let next = implicit_euler_newton_step(&PfrDecay, &start, &u, 0.5);
         for (i, c) in next.cells.iter().enumerate() {
             assert!(c.ca.is_finite(), "celda {i} no finita");
-            assert!(c.ca >= 0.0 && c.ca < start.cells[i].ca, "celda {i}: {}", c.ca);
+            assert!(
+                c.ca >= 0.0 && c.ca < start.cells[i].ca,
+                "celda {i}: {}",
+                c.ca
+            );
         }
     }
 }
