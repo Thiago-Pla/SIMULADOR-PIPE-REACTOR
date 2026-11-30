@@ -1,0 +1,9 @@
+[package]
+name = "server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+simulator_core = { package = "core", path = "../core" }
+common = { path = "../common" }
+room = { path = "../room" }

@@ -1,0 +1,6 @@
+[build]
+target = "index.html"
+
+[[copy_dir]]
+dir = "public/assets"
+

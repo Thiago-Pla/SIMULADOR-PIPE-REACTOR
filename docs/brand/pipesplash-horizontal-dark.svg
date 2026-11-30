@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 410 72" width="410" height="72" role="img" aria-label="REACTORES QUIMICOS 3D FIUBA">
+  <defs>
+    <linearGradient id="ps-grad-dark" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#ff6b57" />
+    </linearGradient>
+    <linearGradient id="ps-fill-dark" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#ff6b57" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.7" />
+    </linearGradient>
+  </defs>
+  <!-- Reactor vessel mark -->
+  <g transform="translate(8, 8)">
+    <rect x="2" y="2" width="52" height="52" rx="14" fill="#0d1722" stroke="#1e3148" stroke-width="1.5" />
+    <!-- Feed pipes -->
+    <path d="M10 18 H18" stroke="#38bdf8" stroke-width="2.5" stroke-linecap="round" />
+    <path d="M38 40 H46" stroke="#ff6b57" stroke-width="2.5" stroke-linecap="round" />
+    <!-- Vessel silhouette -->
+    <rect x="18" y="14" width="20" height="28" rx="7" fill="none" stroke="url(#ps-grad-dark)" stroke-width="2.2" />
+    <!-- Reactant fill -->
+    <path d="M20.5 29 H35.5 V35 C35.5 38 33 40 28 40 C23 40 20.5 38 20.5 35 Z" fill="url(#ps-fill-dark)" />
+    <!-- Agitator shaft + impeller -->
+    <line x1="28" y1="9" x2="28" y2="35" stroke="#e2ecf5" stroke-width="1.8" stroke-linecap="round" />
+    <line x1="22.5" y1="33" x2="33.5" y2="33" stroke="#e2ecf5" stroke-width="2" stroke-linecap="round" />
+    <!-- Support legs -->
+    <line x1="22" y1="42" x2="22" y2="48" stroke="#7ea0be" stroke-width="2" stroke-linecap="round" />
+    <line x1="34" y1="42" x2="34" y2="48" stroke="#7ea0be" stroke-width="2" stroke-linecap="round" />
+  </g>
+  <!-- Wordmark -->
+  <text x="74" y="37" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="0.4" fill="#f1f5f9">
+    REACTORES QUIMICOS <tspan fill="#38bdf8">3D</tspan>
+  </text>
+  <text x="75" y="55" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, Helvetica, Arial, sans-serif" font-size="12" font-weight="700" letter-spacing="3.2" fill="#94a3b8">
+    FIUBA
+  </text>
+</svg>
