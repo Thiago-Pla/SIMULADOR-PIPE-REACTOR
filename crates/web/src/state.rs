@@ -6,6 +6,22 @@ use common::protocol::dto::{
 
 pub const MAX_HISTORY_SAMPLES: usize = 3000;
 
+const API_ROOMS_BASE_PATH: &str = "/api/rooms";
+const HEADER_CONTENT_TYPE: &str = "Content-Type";
+const HEADER_USER_NAME: &str = "X-User-Name";
+const MIME_JSON: &str = "application/json";
+
+#[must_use]
+pub fn build_api_url(base_url: &str, path: &str) -> String {
+    let clean_base = base_url.trim().trim_end_matches('/');
+    let clean_path = path.trim_start_matches('/');
+    if clean_base.is_empty() {
+        format!("/{clean_path}")
+    } else {
+        format!("{clean_base}/{clean_path}")
+    }
+}
+
 pub struct Transport;
 
 impl Transport {
@@ -16,9 +32,10 @@ impl Transport {
         client_epoch: u64,
     ) -> Result<TelemetryResponse, String> {
         use common::protocol::FromJson;
-        let url = format!(
-            "{base_url}/api/rooms/{room_id}/telemetry?since={since_seq}&epoch={client_epoch}"
+        let path = format!(
+            "{API_ROOMS_BASE_PATH}/{room_id}/telemetry?since={since_seq}&epoch={client_epoch}"
         );
+        let url = build_api_url(base_url, &path);
         let response = gloo_net::http::Request::get(&url)
             .send()
             .await
@@ -50,14 +67,15 @@ impl Transport {
         user_name: Option<&str>,
     ) -> Result<(), String> {
         use common::protocol::ToJson;
-        let url = format!("{base_url}/api/rooms/{room_id}/command");
+        let path = format!("{API_ROOMS_BASE_PATH}/{room_id}/command");
+        let url = build_api_url(base_url, &path);
         let body = command.to_json().to_string();
 
         let mut request =
-            gloo_net::http::Request::post(&url).header("Content-Type", "application/json");
+            gloo_net::http::Request::post(&url).header(HEADER_CONTENT_TYPE, MIME_JSON);
 
         if let Some(user) = user_name {
-            request = request.header("X-User-Name", user);
+            request = request.header(HEADER_USER_NAME, user);
         }
 
         let response = request
@@ -82,11 +100,11 @@ impl Transport {
         request_payload: &CreateRoomRequest,
     ) -> Result<CreateRoomResponse, String> {
         use common::protocol::{FromJson, ToJson};
-        let url = format!("{base_url}/api/rooms");
+        let url = build_api_url(base_url, API_ROOMS_BASE_PATH);
         let body = request_payload.to_json().to_string();
 
         let response = gloo_net::http::Request::post(&url)
-            .header("Content-Type", "application/json")
+            .header(HEADER_CONTENT_TYPE, MIME_JSON)
             .body(body)
             .map_err(|err| format!("Failed to serialize create room payload: {err}"))?
             .send()
@@ -118,11 +136,12 @@ impl Transport {
         request_payload: &JoinRoomRequest,
     ) -> Result<JoinRoomResponse, String> {
         use common::protocol::{FromJson, ToJson};
-        let url = format!("{base_url}/api/rooms/{room_id}/join");
+        let path = format!("{API_ROOMS_BASE_PATH}/{room_id}/join");
+        let url = build_api_url(base_url, &path);
         let body = request_payload.to_json().to_string();
 
         let response = gloo_net::http::Request::post(&url)
-            .header("Content-Type", "application/json")
+            .header(HEADER_CONTENT_TYPE, MIME_JSON)
             .body(body)
             .map_err(|err| format!("Failed to serialize join room payload: {err}"))?
             .send()
@@ -155,14 +174,15 @@ impl Transport {
         user_name: Option<&str>,
     ) -> Result<(), String> {
         use common::protocol::ToJson;
-        let url = format!("{base_url}/api/rooms/{room_id}/batch_op");
+        let path = format!("{API_ROOMS_BASE_PATH}/{room_id}/batch_op");
+        let url = build_api_url(base_url, &path);
         let body = request_payload.to_json().to_string();
 
         let mut request =
-            gloo_net::http::Request::post(&url).header("Content-Type", "application/json");
+            gloo_net::http::Request::post(&url).header(HEADER_CONTENT_TYPE, MIME_JSON);
 
         if let Some(user) = user_name {
-            request = request.header("X-User-Name", user);
+            request = request.header(HEADER_USER_NAME, user);
         }
 
         let response = request
@@ -259,5 +279,34 @@ impl ClientState {
     #[must_use]
     pub fn latest_sample(&self) -> Option<&TelemetrySample> {
         self.history.last()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_build_api_url_handles_absolute_trailing_slash_and_relative_base() {
+        assert_eq!(
+            build_api_url("http://localhost:3000", "/api/rooms"),
+            "http://localhost:3000/api/rooms"
+        );
+        assert_eq!(
+            build_api_url("https://api.midominio.com", "/api/rooms/A1B2/join"),
+            "https://api.midominio.com/api/rooms/A1B2/join"
+        );
+        assert_eq!(
+            build_api_url(
+                "https://api.midominio.com/",
+                "/api/rooms/A1B2/telemetry?since=0&epoch=1"
+            ),
+            "https://api.midominio.com/api/rooms/A1B2/telemetry?since=0&epoch=1"
+        );
+        assert_eq!(build_api_url("", "/api/rooms"), "/api/rooms");
+        assert_eq!(
+            build_api_url("/", "/api/rooms/A1B2/command"),
+            "/api/rooms/A1B2/command"
+        );
     }
 }
