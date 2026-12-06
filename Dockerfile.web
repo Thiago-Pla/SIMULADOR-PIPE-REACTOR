@@ -1,0 +1,68 @@
+FROM rust:1-slim-bookworm AS builder
+
+ARG TRUNK_VERSION=v0.22.1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && rustup target add wasm32-unknown-unknown \
+    && ARCH="$(uname -m)" \
+    && case "$ARCH" in \
+         x86_64) TRUNK_TARGET="x86_64-unknown-linux-gnu" ;; \
+         aarch64) TRUNK_TARGET="aarch64-unknown-linux-gnu" ;; \
+         *) echo "Unsupported architecture: $ARCH" >&2; exit 1 ;; \
+       esac \
+    && curl -fsSL "https://github.com/trunk-rs/trunk/releases/download/${TRUNK_VERSION}/trunk-${TRUNK_TARGET}.tar.gz" \
+       | tar -xzf - -C /usr/local/bin trunk \
+    && chmod +x /usr/local/bin/trunk
+
+WORKDIR /app
+
+COPY Cargo.toml Cargo.lock ./
+COPY crates/core/Cargo.toml crates/core/Cargo.toml
+COPY crates/common/Cargo.toml crates/common/Cargo.toml
+COPY crates/room/Cargo.toml crates/room/Cargo.toml
+COPY crates/server/Cargo.toml crates/server/Cargo.toml
+COPY crates/web/Cargo.toml crates/web/Cargo.toml
+
+RUN mkdir -p \
+        crates/core/src \
+        crates/common/src \
+        crates/room/src \
+        crates/server/src \
+        crates/web/src \
+    && printf "" > crates/core/src/lib.rs \
+    && printf "" > crates/common/src/lib.rs \
+    && printf "" > crates/room/src/lib.rs \
+    && printf "" > crates/server/src/lib.rs \
+    && printf "fn main() {}\n" > crates/server/src/main.rs \
+    && printf "" > crates/web/src/lib.rs \
+    && printf "fn main() {}\n" > crates/web/src/main.rs \
+    && cargo build --release --locked -p web --target wasm32-unknown-unknown \
+    && cargo clean --release --target wasm32-unknown-unknown -p core -p common -p room -p web \
+    && rm -rf \
+        crates/core/src \
+        crates/common/src \
+        crates/room/src \
+        crates/web/src
+
+COPY crates/core crates/core
+COPY crates/common crates/common
+COPY crates/room crates/room
+COPY crates/web crates/web
+
+ARG PIPESPLASH_API_URL=http://localhost:3000
+ENV PIPESPLASH_API_URL=${PIPESPLASH_API_URL}
+
+WORKDIR /app/crates/web
+RUN find /app/crates/core /app/crates/common /app/crates/room /app/crates/web -type f -exec touch {} + \
+    && trunk build --release --locked --skip-version-check
+
+FROM nginx:alpine AS runtime
+
+COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY --from=builder /app/crates/web/dist /usr/share/nginx/html
+
+EXPOSE 80
+
+CMD ["nginx", "-g", "daemon off;"]
