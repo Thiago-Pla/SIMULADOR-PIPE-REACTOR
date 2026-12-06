@@ -21,7 +21,20 @@ use crate::components::time_bar::TimeBar;
 use crate::components::van_heerden_modal::VanHeerdenModal;
 use crate::state::{ClientState, Transport};
 
-const DEFAULT_SERVER_URL: &str = "http://localhost:3000";
+const FALLBACK_SERVER_URL: &str = "http://localhost:3000";
+
+#[must_use]
+pub fn resolve_api_base_url(configured: Option<&str>) -> &str {
+    match configured {
+        Some(url) => url.trim().trim_end_matches('/'),
+        None => FALLBACK_SERVER_URL,
+    }
+}
+
+#[must_use]
+pub fn api_base_url() -> &'static str {
+    resolve_api_base_url(option_env!("PIPESPLASH_API_URL"))
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModoVista {
@@ -329,7 +342,7 @@ pub fn app() -> Html {
 
                         spawn_local(async move {
                             if let Ok(resp) = Transport::fetch_telemetry_http(
-                                DEFAULT_SERVER_URL,
+                                api_base_url(),
                                 &r_id_req,
                                 since,
                                 ep,
@@ -528,24 +541,20 @@ pub fn app() -> Html {
                         let is_create_online = matches!(entry_mode, LobbyEntryMode::CreateOnline);
                         let target_room = match entry_mode {
                             LobbyEntryMode::CreateOnline => {
-                                create_room_on_server(DEFAULT_SERVER_URL, reactor_kind).await
+                                create_room_on_server(api_base_url(), reactor_kind).await
                             }
                             LobbyEntryMode::JoinOnline(code) => Ok(code),
                             LobbyEntryMode::Local => Err("local".to_string()),
                         };
 
                         if let Ok(r_id) = target_room
-                            && let Ok(mut snap) = join_room_on_server(
-                                DEFAULT_SERVER_URL,
-                                &r_id,
-                                &user_name,
-                                user_role,
-                            )
-                            .await
+                            && let Ok(mut snap) =
+                                join_room_on_server(api_base_url(), &r_id, &user_name, user_role)
+                                    .await
                         {
                             if is_create_online {
                                 let _ = send_command_with_user(
-                                    DEFAULT_SERVER_URL,
+                                    api_base_url(),
                                     &snap.room_id,
                                     &user_name,
                                     &CommandPayload::SetSimSpeed {
@@ -634,7 +643,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut sala_guard = sala.borrow_mut();
@@ -671,7 +680,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -713,7 +722,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -748,7 +757,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -780,7 +789,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -812,7 +821,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -844,7 +853,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -882,7 +891,7 @@ pub fn app() -> Html {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -910,14 +919,14 @@ pub fn app() -> Html {
                 let u_name = user_name.clone();
                 let speed_state = speed.clone();
                 spawn_local(async move {
-                    if send_batch_op_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, op)
+                    if send_batch_op_with_user(api_base_url(), &r_id, &u_name, op)
                         .await
                         .is_ok()
                         && should_auto_play
                     {
                         speed_state.set(SimSpeed::X1);
                         let _ = send_command_with_user(
-                            DEFAULT_SERVER_URL,
+                            api_base_url(),
                             &r_id,
                             &u_name,
                             &CommandPayload::SetSimSpeed {
@@ -976,7 +985,7 @@ pub fn app() -> Html {
                     target_sim_time_s: target_s,
                 };
                 spawn_local(async move {
-                    let _ = send_command_with_user(DEFAULT_SERVER_URL, &r_id, &u_name, &cmd).await;
+                    let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -1395,12 +1404,7 @@ fn render_room_activity_overlay(
     is_expanded: bool,
     on_toggle: Callback<MouseEvent>,
 ) -> Html {
-    let share_link = web_sys::window()
-        .and_then(|w| w.location().origin().ok())
-        .map_or_else(
-            || format!("http://localhost:8080/?room={room_id}"),
-            |origin| format!("{origin}/?room={room_id}"),
-        );
+    let share_link = crate::components::time_bar::current_invite_link(room_id);
 
     html! {
         <div class="absolute bottom-2 right-2 sm:bottom-3.5 sm:right-3.5 z-20 flex flex-col items-end gap-1.5 text-xs max-w-[calc(100vw-1rem)]">
@@ -1438,5 +1442,24 @@ fn render_room_activity_overlay(
                 </button>
             </div>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_resolve_api_base_url_variants() {
+        assert_eq!(resolve_api_base_url(None), FALLBACK_SERVER_URL);
+        assert_eq!(
+            resolve_api_base_url(Some("https://api.midominio.com")),
+            "https://api.midominio.com"
+        );
+        assert_eq!(
+            resolve_api_base_url(Some("https://api.midominio.com/")),
+            "https://api.midominio.com"
+        );
+        assert_eq!(resolve_api_base_url(Some("")), "");
     }
 }

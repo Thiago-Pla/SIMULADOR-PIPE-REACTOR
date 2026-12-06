@@ -19,6 +19,11 @@ use crate::http::{HttpMethod, HttpParseError, HttpRequest, HttpResponse};
 
 pub type SharedRooms = Arc<Mutex<HashMap<String, Sala>>>;
 
+const HEALTH_PATH: &str = "/health";
+const ROOMS_PATH: &str = "/api/rooms";
+const ROOMS_PREFIX: &str = "/api/rooms/";
+const STATUS_OK_JSON: &str = r#"{"status":"ok"}"#;
+
 static ROOM_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 #[must_use]
@@ -95,14 +100,21 @@ pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
 
     let path = req.path.trim_end_matches('/');
 
-    if path == "/api/rooms" {
+    if path == HEALTH_PATH {
+        if req.method != HttpMethod::Get {
+            return HttpResponse::method_not_allowed("Se esperaba GET en /health");
+        }
+        return HttpResponse::ok_json(STATUS_OK_JSON.to_string());
+    }
+
+    if path == ROOMS_PATH {
         if req.method != HttpMethod::Post {
             return HttpResponse::method_not_allowed("Se esperaba POST en /api/rooms");
         }
         return handle_create_room(req, rooms);
     }
 
-    if let Some(rest) = path.strip_prefix("/api/rooms/") {
+    if let Some(rest) = path.strip_prefix(ROOMS_PREFIX) {
         let mut segments = rest.split('/');
         let Some(raw_room_id) = segments.next() else {
             return HttpResponse::not_found("Falta el identificador de sala");
@@ -237,7 +249,7 @@ fn handle_post_command(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) ->
     };
 
     match sala.apply_command(user_name.as_deref(), cmd) {
-        Ok(()) => HttpResponse::ok_json(r#"{"status":"ok"}"#.to_string()),
+        Ok(()) => HttpResponse::ok_json(STATUS_OK_JSON.to_string()),
         Err(msg) => HttpResponse::bad_request(&msg),
     }
 }
@@ -411,5 +423,32 @@ mod tests {
         ));
         let resp_400 = route_request(&bad_req, &rooms);
         assert_eq!(resp_400.status_code, 400);
+    }
+
+    #[test]
+    fn test_health_endpoint_and_cors_preflight() {
+        let rooms = new_shared_rooms();
+
+        let health_req = parse_raw_req("GET /health HTTP/1.1\r\nHost: localhost:3000\r\n\r\n");
+        let health_resp = route_request(&health_req, &rooms);
+        assert_eq!(health_resp.status_code, 200);
+        assert_eq!(health_resp.body, STATUS_OK_JSON);
+
+        let health_post_req = parse_raw_req("POST /health HTTP/1.1\r\nContent-Length: 0\r\n\r\n");
+        let health_post_resp = route_request(&health_post_req, &rooms);
+        assert_eq!(health_post_resp.status_code, 405);
+
+        let preflight_req = parse_raw_req(
+            "OPTIONS /api/rooms HTTP/1.1\r\n\
+             Origin: https://frontend.midominio.com\r\n\
+             Access-Control-Request-Method: POST\r\n\
+             Access-Control-Request-Headers: Content-Type, X-User-Name\r\n\r\n",
+        );
+        let preflight_resp = route_request(&preflight_req, &rooms);
+        assert_eq!(preflight_resp.status_code, 204);
+        let wire = String::from_utf8(preflight_resp.to_bytes()).expect("UTF-8 válido");
+        assert!(wire.contains("Access-Control-Allow-Origin: *\r\n"));
+        assert!(wire.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"));
+        assert!(wire.contains("Access-Control-Allow-Headers: Content-Type, X-User-Name\r\n"));
     }
 }

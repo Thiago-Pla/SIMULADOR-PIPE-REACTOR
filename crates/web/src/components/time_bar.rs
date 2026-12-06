@@ -81,14 +81,25 @@ pub fn normalize_room_code(code: &str) -> String {
     normalized
 }
 
+const INVITE_QUERY_PARAM: &str = "room";
+const NULL_ORIGIN: &str = "null";
+
 #[must_use]
 pub fn build_invite_link(origin: Option<&str>, room_code: &str) -> String {
     let escaped_code = normalize_room_code(room_code);
-    let base = match origin {
-        Some(o) if !o.trim().is_empty() => o.trim().trim_end_matches('/'),
-        _ => "http://localhost:8080",
-    };
-    format!("{base}/?room={escaped_code}")
+    match origin.map(str::trim) {
+        Some(raw_origin) if !raw_origin.is_empty() && raw_origin != NULL_ORIGIN => {
+            let base = raw_origin.trim_end_matches('/');
+            format!("{base}/?{INVITE_QUERY_PARAM}={escaped_code}")
+        }
+        _ => format!("/?{INVITE_QUERY_PARAM}={escaped_code}"),
+    }
+}
+
+#[must_use]
+pub fn current_invite_link(room_code: &str) -> String {
+    let origin = web_sys::window().and_then(|w| w.location().origin().ok());
+    build_invite_link(origin.as_deref(), room_code)
 }
 
 #[must_use]
@@ -159,8 +170,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
         let room_code = props.room_id.to_string();
 
         Callback::from(move |_| {
-            let origin = web_sys::window().and_then(|w| w.location().origin().ok());
-            let link = build_invite_link(origin.as_deref(), &room_code);
+            let link = current_invite_link(&room_code);
 
             let copied = copied.clone();
             let show_fallback = show_fallback.clone();
@@ -560,17 +570,12 @@ mod tests {
             "http://127.0.0.1:8080/?room=RX-4829"
         );
         assert_eq!(
-            build_invite_link(Some("http://localhost:3000/"), "#RX-4829"),
-            "http://localhost:3000/?room=RX-4829"
+            build_invite_link(Some("https://pipesplash.midominio.com/"), "#RX-4829"),
+            "https://pipesplash.midominio.com/?room=RX-4829"
         );
-        assert_eq!(
-            build_invite_link(None, "RX-4829"),
-            "http://localhost:8080/?room=RX-4829"
-        );
-        assert_eq!(
-            build_invite_link(Some("   "), "RX-4829"),
-            "http://localhost:8080/?room=RX-4829"
-        );
+        assert_eq!(build_invite_link(None, "RX-4829"), "/?room=RX-4829");
+        assert_eq!(build_invite_link(Some("   "), "RX-4829"), "/?room=RX-4829");
+        assert_eq!(build_invite_link(Some("null"), "RX-4829"), "/?room=RX-4829");
     }
 
     #[test]

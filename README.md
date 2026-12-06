@@ -143,6 +143,7 @@ El servidor expone una API REST HTTP/1.1 propia (sin dependencias externas) sobr
 
 | Método y ruta | Descripción |
 |---|---|
+| `GET /health` | Healthcheck liviano que responde `200 OK` (`{"status":"ok"}`). |
 | `POST /api/rooms` | Crea una nueva sala (`reactor_type`: `"cstr"`, `"batch"` o `"pfr"`, y `seed` entero). Devuelve `room_id`. |
 | `POST /api/rooms/:id/join` | Une un usuario a la sala (`user_name` y `role`: `"student"` o `"teacher"`). Devuelve el *snapshot* inicial. |
 | `GET /api/rooms/:id/telemetry?since=0&epoch=0` | Obtiene telemetría incremental y eventos desde una secuencia/época dada. |
@@ -166,6 +167,44 @@ curl -X POST http://localhost:3000/api/rooms/A1B2/join \
 # Exportar telemetría en CSV
 curl http://localhost:3000/api/rooms/A1B2/export
 ```
+
+---
+
+## Ejecución con Docker
+
+Si preferís probar el proyecto completo (modo local y salas online) **sin instalar Rust ni `trunk`** en tu máquina, podés levantar el backend y el frontend directamente con Docker Compose desde la raíz del repositorio:
+
+```bash
+docker compose up --build
+```
+
+Una vez compiladas las imágenes, los servicios quedan disponibles localmente en:
+
+- **Simulador Web (Nginx + WASM):** `http://localhost:8080`
+- **Servidor de salas (HTTP/1.1):** `http://localhost:3000`
+
+Para correrlo en segundo plano agregá `-d` (`docker compose up --build -d`), y para detener y limpiar los contenedores junto con la red creada ejecutá:
+
+```bash
+docker compose down
+```
+
+<details>
+<summary><strong>Opcional: levantar contenedores individuales por separado</strong></summary>
+
+Si solo querés correr uno de los dos servicios en contenedor (por ejemplo, levantar únicamente el servidor con Docker mientras corrés el frontend con `make run`):
+
+```bash
+# Solo el servidor de salas (puerto 3000)
+docker build -f Dockerfile.server -t pipesplash-server .
+docker run --rm -p 3000:3000 pipesplash-server
+
+# Solo el frontend web conectado al backend local (puerto 8080)
+docker build -f Dockerfile.web --build-arg PIPESPLASH_API_URL=http://localhost:3000 -t pipesplash-web .
+docker run --rm -p 8080:80 pipesplash-web
+```
+
+</details>
 
 ---
 
