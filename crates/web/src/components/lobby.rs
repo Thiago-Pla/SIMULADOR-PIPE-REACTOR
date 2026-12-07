@@ -1,14 +1,16 @@
-use common::protocol::dto::{ReactorType, Role};
+use common::protocol::dto::{AccessMode, GuestAccessPolicy, ReactorType, Role};
 use wasm_bindgen::JsCast;
 use web_sys::{HtmlInputElement, HtmlSelectElement};
+use yew::platform::spawn_local;
 use yew::prelude::*;
 
 use crate::components::fiuba_medallion::FiubaMedallion;
+use crate::state::Transport;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LobbyEntryMode {
     Local,
-    CreateOnline,
+    CreateOnline { guest_policy: GuestAccessPolicy },
     JoinOnline(String),
 }
 
@@ -16,7 +18,30 @@ pub enum LobbyEntryMode {
 pub struct LobbyEnterRequest {
     pub user_name: String,
     pub role: Role,
+    pub access_mode: AccessMode,
     pub mode: LobbyEntryMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ConnectionTab {
+    Local,
+    CreateOnline,
+    JoinOnline,
+}
+
+#[must_use]
+pub const fn resolve_lobby_access_mode(
+    tab: ConnectionTab,
+    selected: AccessMode,
+    detected_policy: Option<GuestAccessPolicy>,
+) -> AccessMode {
+    match tab {
+        ConnectionTab::Local | ConnectionTab::CreateOnline => AccessMode::Editor,
+        ConnectionTab::JoinOnline => match detected_policy {
+            Some(GuestAccessPolicy::ViewerOnly) => AccessMode::Viewer,
+            Some(GuestAccessPolicy::EditorOrViewer) | None => selected,
+        },
+    }
 }
 
 #[derive(Properties, PartialEq)]
@@ -32,13 +57,6 @@ pub struct LobbyViewProps {
     pub initial_room_code: Option<String>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ConnectionTab {
-    Local,
-    CreateOnline,
-    JoinOnline,
-}
-
 struct ReactorCardInfo {
     kind: ReactorType,
     title: &'static str,
@@ -50,19 +68,19 @@ const REACTORS: [ReactorCardInfo; 3] = [
     ReactorCardInfo {
         kind: ReactorType::Pfr,
         title: "Reactor PFR",
-        desc: "Haz de tubos de cobre en carcasa de refrigerante. Ilumina el punto caliente (hot spot) axial.",
+        desc: "Rector Tabular De Flujo Piston. Ilumina el punto caliente (hot spot) axial.",
         badge: "Multitubular",
     },
     ReactorCardInfo {
         kind: ReactorType::Batch,
         title: "Reactor Batch",
-        desc: "Ciclo dinámico: Carga inicial, tiempo de reacción con agitación y vaciado inferior.",
+        desc: "Rector Discontinuo Por Lotes con 4 fases: Reposo, Carga, Reccion y Vacioado.",
         badge: "Por Lotes",
     },
     ReactorCardInfo {
         kind: ReactorType::Cstr,
         title: "Reactor CSTR",
-        desc: "Operación continua en estado estacionario con camisa de refrigeración y lazo PID térmico.",
+        desc: "Reactor Continuo De Tanque Agitado. Grafico de las curvas de van heerden",
         badge: "Continuo",
     },
 ];
@@ -71,6 +89,9 @@ const REACTORS: [ReactorCardInfo; 3] = [
 pub fn lobby_view(props: &LobbyViewProps) -> Html {
     let user_name = use_state(|| "Operador 1".to_string());
     let role = use_state(|| Role::Student);
+    let access_mode = use_state(|| AccessMode::Editor);
+    let guest_policy = use_state(|| GuestAccessPolicy::EditorOrViewer);
+    let detected_guest_policy = use_state(|| None::<GuestAccessPolicy>);
 
     let initial_code = props.initial_room_code.clone().unwrap_or_default();
     let has_initial_code = !initial_code.is_empty();
@@ -89,6 +110,45 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
             initial_code
         }
     });
+
+    {
+        let detected_guest_policy = detected_guest_policy.clone();
+        let access_mode = access_mode.clone();
+        let tab_val = *tab;
+        let code_val = (*room_code).clone();
+        use_effect_with((tab_val, code_val), move |(active_tab, raw_code)| {
+            if *active_tab == ConnectionTab::JoinOnline {
+                let clean_code = raw_code.trim().to_uppercase();
+                if clean_code.is_empty() {
+                    detected_guest_policy.set(None);
+                } else {
+                    let detected_guest_policy = detected_guest_policy.clone();
+                    let access_mode = access_mode.clone();
+                    spawn_local(async move {
+                        match Transport::fetch_room_info_http(
+                            crate::app::api_base_url(),
+                            &clean_code,
+                        )
+                        .await
+                        {
+                            Ok(info) => {
+                                detected_guest_policy.set(Some(info.guest_policy));
+                                if info.guest_policy == GuestAccessPolicy::ViewerOnly {
+                                    access_mode.set(AccessMode::Viewer);
+                                }
+                            }
+                            Err(_) => {
+                                detected_guest_policy.set(None);
+                            }
+                        }
+                    });
+                }
+            } else {
+                detected_guest_policy.set(None);
+            }
+            || ()
+        });
+    }
 
     let on_input_user = {
         let user_name = user_name.clone();
@@ -130,11 +190,46 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
         })
     };
 
+    let on_change_access_mode = {
+        let access_mode = access_mode.clone();
+        Callback::from(move |e: Event| {
+            if let Some(select) = e
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
+            {
+                if select.value() == "viewer" {
+                    access_mode.set(AccessMode::Viewer);
+                } else {
+                    access_mode.set(AccessMode::Editor);
+                }
+            }
+        })
+    };
+
+    let on_change_guest_policy = {
+        let guest_policy = guest_policy.clone();
+        Callback::from(move |e: Event| {
+            if let Some(select) = e
+                .target()
+                .and_then(|t| t.dyn_into::<HtmlSelectElement>().ok())
+            {
+                if select.value() == "viewer_only" {
+                    guest_policy.set(GuestAccessPolicy::ViewerOnly);
+                } else {
+                    guest_policy.set(GuestAccessPolicy::EditorOrViewer);
+                }
+            }
+        })
+    };
+
     let on_enter = {
         let on_enter_sim = props.on_enter_simulation.clone();
         let on_enter_with_mode = props.on_enter_with_mode.clone();
         let user_name = user_name.clone();
         let role = role.clone();
+        let access_mode = access_mode.clone();
+        let guest_policy = guest_policy.clone();
+        let detected_guest_policy = detected_guest_policy.clone();
         let tab = tab.clone();
         let room_code = room_code.clone();
 
@@ -146,9 +241,13 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
             };
 
             if let Some(cb) = &on_enter_with_mode {
+                let effective_access =
+                    resolve_lobby_access_mode(*tab, *access_mode, *detected_guest_policy);
                 let mode = match *tab {
                     ConnectionTab::Local => LobbyEntryMode::Local,
-                    ConnectionTab::CreateOnline => LobbyEntryMode::CreateOnline,
+                    ConnectionTab::CreateOnline => LobbyEntryMode::CreateOnline {
+                        guest_policy: *guest_policy,
+                    },
                     ConnectionTab::JoinOnline => {
                         let clean_code = if room_code.trim().is_empty() {
                             "A1B2".to_string()
@@ -161,6 +260,7 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                 cb.emit(LobbyEnterRequest {
                     user_name: name,
                     role: *role,
+                    access_mode: effective_access,
                     mode,
                 });
             } else {
@@ -314,21 +414,87 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                         </div>
 
                         {
-                            if *tab == ConnectionTab::JoinOnline {
-                                html! {
-                                    <div class="flex items-center gap-1.5 w-full sm:w-auto">
-                                        <span class="jf-tiny">{ "Sala:" }</span>
-                                        <input
-                                            type="text"
-                                            placeholder="Ej: RX-4829"
-                                            value={(*room_code).clone()}
-                                            oninput={on_input_code}
-                                            class="bg-[#091018]/90 border border-[var(--coral)]/60 rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-mono font-bold flex-1 sm:flex-initial sm:w-24 uppercase focus:outline-none focus:border-[var(--coral)]"
-                                        />
+                            match *tab {
+                                ConnectionTab::CreateOnline => html! {
+                                    <div class="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="jf-tiny">{ "Permiso:" }</span>
+                                            <select
+                                                disabled=true
+                                                title="El creador de la sala siempre ingresa como Editor"
+                                                class="bg-[#091018]/90 border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-semibold opacity-85 cursor-not-allowed focus:outline-none"
+                                            >
+                                                <option value="editor" selected=true class="bg-[#0c141d] text-[var(--ink)]">
+                                                    { "Editor" }
+                                                </option>
+                                            </select>
+                                        </div>
+                                        <div class="flex items-center gap-1.5">
+                                            <span class="jf-tiny">{ "Invitados:" }</span>
+                                            <select
+                                                onchange={on_change_guest_policy}
+                                                class="bg-[#091018]/90 border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-semibold focus:outline-none focus:border-[var(--coral)]"
+                                            >
+                                                <option value="editor_or_viewer" selected={*guest_policy == GuestAccessPolicy::EditorOrViewer} class="bg-[#0c141d] text-[var(--ink)]">
+                                                    { "Editor" }
+                                                </option>
+                                                <option value="viewer_only" selected={*guest_policy == GuestAccessPolicy::ViewerOnly} class="bg-[#0c141d] text-[var(--ink)]">
+                                                    { "Solo Visualizador" }
+                                                </option>
+                                            </select>
+                                        </div>
                                     </div>
-                                }
-                            } else {
-                                html! {}
+                                },
+                                ConnectionTab::JoinOnline => html! {
+                                    <div class="flex flex-wrap items-center gap-2 sm:gap-3 w-full sm:w-auto">
+                                        <div class="flex items-center gap-1.5 flex-1 sm:flex-initial">
+                                            <span class="jf-tiny">{ "Sala:" }</span>
+                                            <input
+                                                type="text"
+                                                placeholder="Ej: RX-4829"
+                                                value={(*room_code).clone()}
+                                                oninput={on_input_code}
+                                                class="bg-[#091018]/90 border border-[var(--coral)]/60 rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-mono font-bold flex-1 sm:flex-initial sm:w-24 uppercase focus:outline-none focus:border-[var(--coral)]"
+                                            />
+                                        </div>
+                                        {
+                                            if *detected_guest_policy == Some(GuestAccessPolicy::ViewerOnly) {
+                                                html! {
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span class="jf-tiny">{ "Permiso:" }</span>
+                                                        <select
+                                                            disabled=true
+                                                            title="El creador restringió esta sala a Solo Visualizador"
+                                                            class="bg-[#091018]/90 border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-semibold opacity-85 cursor-not-allowed focus:outline-none"
+                                                        >
+                                                            <option value="viewer" selected=true class="bg-[#0c141d] text-[var(--ink)]">
+                                                                { "Visualizador" }
+                                                            </option>
+                                                        </select>
+                                                    </div>
+                                                }
+                                            } else {
+                                                html! {
+                                                    <div class="flex items-center gap-1.5">
+                                                        <span class="jf-tiny">{ "Permiso:" }</span>
+                                                        <select
+                                                            onchange={on_change_access_mode}
+                                                            class="bg-[#091018]/90 border border-[var(--line)] rounded-lg px-2 py-1 text-xs text-[var(--ink)] font-semibold focus:outline-none focus:border-[var(--coral)]"
+                                                        >
+                                                            <option value="editor" selected={*access_mode == AccessMode::Editor} class="bg-[#0c141d] text-[var(--ink)]">
+                                                                { "Editor" }
+                                                            </option>
+                                                            <option value="viewer" selected={*access_mode == AccessMode::Viewer} class="bg-[#0c141d] text-[var(--ink)]">
+                                                                { "Visualizador" }
+                                                            </option>
+                                                        </select>
+                                                    </div>
+                                                }
+                                            }
+                                        }
+                                    </div>
+                                },
+                                ConnectionTab::Local => html! {},
                             }
                         }
                     </div>
@@ -343,5 +509,58 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                 </div>
             </footer>
         </div>
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_resolve_lobby_access_mode() {
+        assert_eq!(
+            resolve_lobby_access_mode(
+                ConnectionTab::Local,
+                AccessMode::Viewer,
+                Some(GuestAccessPolicy::ViewerOnly)
+            ),
+            AccessMode::Editor
+        );
+        assert_eq!(
+            resolve_lobby_access_mode(
+                ConnectionTab::CreateOnline,
+                AccessMode::Viewer,
+                Some(GuestAccessPolicy::ViewerOnly)
+            ),
+            AccessMode::Editor
+        );
+        assert_eq!(
+            resolve_lobby_access_mode(
+                ConnectionTab::JoinOnline,
+                AccessMode::Editor,
+                Some(GuestAccessPolicy::ViewerOnly)
+            ),
+            AccessMode::Viewer
+        );
+        assert_eq!(
+            resolve_lobby_access_mode(
+                ConnectionTab::JoinOnline,
+                AccessMode::Editor,
+                Some(GuestAccessPolicy::EditorOrViewer)
+            ),
+            AccessMode::Editor
+        );
+        assert_eq!(
+            resolve_lobby_access_mode(
+                ConnectionTab::JoinOnline,
+                AccessMode::Viewer,
+                Some(GuestAccessPolicy::EditorOrViewer)
+            ),
+            AccessMode::Viewer
+        );
+        assert_eq!(
+            resolve_lobby_access_mode(ConnectionTab::JoinOnline, AccessMode::Viewer, None),
+            AccessMode::Viewer
+        );
     }
 }

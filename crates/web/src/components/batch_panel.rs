@@ -5,6 +5,8 @@ use yew::prelude::*;
 pub struct BatchPanelProps {
     #[prop_or_default]
     pub current_phase: Option<BatchPhaseDto>,
+    #[prop_or(false)]
+    pub read_only: bool,
     #[prop_or_default]
     pub on_batch_op: Callback<BatchOpDto>,
 }
@@ -15,20 +17,33 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
     let is_reacting = props.current_phase == Some(BatchPhaseDto::Reacting);
     let is_draining = props.current_phase == Some(BatchPhaseDto::Draining);
     let is_idle = props.current_phase.is_none() || props.current_phase == Some(BatchPhaseDto::Idle);
+    let is_read_only = props.read_only;
 
     let on_charge = {
         let cb = props.on_batch_op.clone();
-        Callback::from(move |_: MouseEvent| cb.emit(BatchOpDto::Charge))
+        Callback::from(move |_: MouseEvent| {
+            if !is_read_only {
+                cb.emit(BatchOpDto::Charge);
+            }
+        })
     };
 
     let on_react = {
         let cb = props.on_batch_op.clone();
-        Callback::from(move |_: MouseEvent| cb.emit(BatchOpDto::StartReaction))
+        Callback::from(move |_: MouseEvent| {
+            if !is_read_only {
+                cb.emit(BatchOpDto::StartReaction);
+            }
+        })
     };
 
     let on_drain = {
         let cb = props.on_batch_op.clone();
-        Callback::from(move |_: MouseEvent| cb.emit(BatchOpDto::Drain))
+        Callback::from(move |_: MouseEvent| {
+            if !is_read_only {
+                cb.emit(BatchOpDto::Drain);
+            }
+        })
     };
 
     let hint_text = if is_idle {
@@ -72,6 +87,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
 
             <div class="grid grid-cols-3 gap-1.5">
                 <button
+                    disabled={is_read_only}
                     onclick={on_charge}
                     class={classes!(
                         "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
@@ -81,6 +97,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                     { "1. Cargar" }
                 </button>
                 <button
+                    disabled={is_read_only}
                     onclick={on_react}
                     class={classes!(
                         "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
@@ -90,6 +107,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                     { "2. Reaccionar" }
                 </button>
                 <button
+                    disabled={is_read_only}
                     onclick={on_drain}
                     class={classes!(
                         "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",

@@ -51,6 +51,8 @@ pub struct TimeBarProps {
     pub on_toggle_right_panel: Callback<()>,
     #[prop_or(false)]
     pub has_alarm: bool,
+    #[prop_or(false)]
+    pub read_only: bool,
     #[prop_or_default]
     pub children: Children,
 }
@@ -129,6 +131,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
     };
     let is_paused = props.speed == SimSpeed::Paused;
     let is_online = props.is_online;
+    let is_read_only = props.read_only;
 
     let copied = use_state(|| false);
     let show_fallback_modal = use_state(|| false);
@@ -155,6 +158,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
     let on_toggle_play_pause = {
         let cb = props.on_speed_change.clone();
         Callback::from(move |_| {
+            if is_read_only {
+                return;
+            }
             if is_paused {
                 cb.emit(SimSpeed::X1);
             } else {
@@ -309,8 +315,9 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                     <div class="flex items-center gap-0.5 sm:gap-1 rounded-xl bg-[#091018]/80 px-1 sm:px-1.5 py-0.5 sm:py-1 border border-[var(--line)] flex-shrink-0">
                         <button
                             onclick={on_toggle_play_pause}
-                            class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0284c7] hover:bg-[#0ea5e9] border border-[var(--coral)] text-white flex items-center justify-center shadow-sm cursor-pointer transition-transform active:scale-95 flex-shrink-0"
-                            title={if is_paused { "Reanudar simulación (Play)" } else { "Pausar simulación" }}
+                            disabled={is_read_only}
+                            class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#0284c7] hover:bg-[#0ea5e9] border border-[var(--coral)] text-white flex items-center justify-center shadow-sm cursor-pointer transition-transform active:scale-95 flex-shrink-0 disabled:opacity-45 disabled:cursor-not-allowed"
+                            title={if is_read_only { "Solo lectura (Visualizador)" } else if is_paused { "Reanudar simulación (Play)" } else { "Pausar simulación" }}
                         >
                             {
                                 if is_paused {
@@ -337,7 +344,12 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 html! {
                                     <button
                                         key={text}
-                                        onclick={move |_| cb.emit(spd)}
+                                        disabled={is_read_only}
+                                        onclick={move |_| {
+                                            if !is_read_only {
+                                                cb.emit(spd);
+                                            }
+                                        }}
                                         class={classes!(
                                             "jf-btn", "!px-1.5", "sm:!px-2", "!py-0.5", "sm:!py-1", "!text-[10px]", "sm:!text-[10.5px]",
                                             if is_active { Some("on") } else { None }
@@ -360,10 +372,14 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                             min="0"
                             max={format!("{}", (10.0_f64).max(props.sim_time))}
                             step="0.1"
+                            disabled={is_read_only}
                             value={format!("{:.1}", props.sim_time)}
                             oninput={
                                 let cb = props.on_rewind.clone();
                                 move |e: InputEvent| {
+                                    if is_read_only {
+                                        return;
+                                    }
                                     let Some(target) = e.target() else { return };
                                     let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                     if let Ok(val) = input.value().parse::<f64>() {
@@ -372,13 +388,34 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 }
                             }
                             class="jf-range w-full"
-                            title="Deslizar para rebobinar el tiempo físico"
+                            title={if is_read_only { "Solo lectura (Visualizador)" } else { "Deslizar para rebobinar el tiempo físico" }}
                         />
                     </div>
                 </div>
 
                 <div class="order-2 xl:order-3 flex items-center gap-1 sm:gap-2 flex-shrink-0">
                     <div class="hidden md:flex items-center gap-2 pl-2 border-l border-[var(--line)]">
+                        {
+                            if is_online || is_read_only {
+                                html! {
+                                    <div class="flex flex-col leading-tight pr-2 border-r border-[var(--line)]">
+                                        <span class="jf-tiny !text-[8.5px]">{ "PERMISO" }</span>
+                                        <span
+                                            class={if is_read_only { "jf-tag idle mt-0.5 text-center" } else { "jf-tag hot mt-0.5 text-center" }}
+                                            title={if is_read_only {
+                                                "Modo Visualizador: controles bloqueados en solo lectura"
+                                            } else {
+                                                "Modo Editor: podés controlar la simulación"
+                                            }}
+                                        >
+                                            { if is_read_only { "SOLO LECTURA" } else { "EDITOR" } }
+                                        </span>
+                                    </div>
+                                }
+                            } else {
+                                html! {}
+                            }
+                        }
                         <div class="flex flex-col leading-tight">
                             <span class="jf-tiny !text-[8.5px]">{ "CONEXIÓN" }</span>
                             <span
@@ -400,11 +437,22 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         </div>
                     </div>
 
-                    <div class="hidden sm:flex md:hidden items-center gap-1">
-                        <span class={if is_online { "jf-tag" } else { "jf-tag idle" }}>
+                    <div class={if is_online || is_read_only { "flex md:hidden items-center gap-1" } else { "hidden sm:flex md:hidden items-center gap-1" }}>
+                        {
+                            if is_online || is_read_only {
+                                html! {
+                                    <span class={if is_read_only { "jf-tag idle" } else { "jf-tag hot" }}>
+                                        { if is_read_only { "VISOR" } else { "EDITOR" } }
+                                    </span>
+                                }
+                            } else {
+                                html! {}
+                            }
+                        }
+                        <span class={if is_online { "hidden sm:inline-block jf-tag" } else { "hidden sm:inline-block jf-tag idle" }}>
                             { transport_label }
                         </span>
-                        <span class="text-[10.5px] font-semibold text-[var(--ink)] tabular-nums">
+                        <span class="hidden sm:inline text-[10.5px] font-semibold text-[var(--ink)] tabular-nums">
                             { if props.room_id.is_empty() { "LOCAL".to_string() } else { format!("#{}", props.room_id) } }
                         </span>
                     </div>

@@ -35,6 +35,8 @@ pub struct DetailCardProps {
     pub zoom_state: f64,
     #[prop_or(false)]
     pub cutaway_active: bool,
+    #[prop_or(false)]
+    pub read_only: bool,
 
     #[prop_or(0.005)]
     pub flow_a: f64,
@@ -112,16 +114,25 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
     let sp_needle_pct = setpoint_needle_pct(props.pid_sp);
     let _gauge_color = gauge_bar_color(t_real_val);
     let is_cutaway = props.cutaway_active;
+    let is_read_only = props.read_only;
     let active_cells = ((gauge_pct / 100.0) * 36.0).round().clamp(1.0, 36.0) as usize;
 
     let on_toggle_mode_auto = {
         let cb = props.on_toggle_pid_mode.clone();
-        Callback::from(move |_| cb.emit(true))
+        Callback::from(move |_| {
+            if !is_read_only {
+                cb.emit(true);
+            }
+        })
     };
 
     let on_toggle_mode_manual = {
         let cb = props.on_toggle_pid_mode.clone();
-        Callback::from(move |_| cb.emit(false))
+        Callback::from(move |_| {
+            if !is_read_only {
+                cb.emit(false);
+            }
+        })
     };
 
     html! {
@@ -142,6 +153,21 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                             >
                                 { "✕ Cerrar" }
                             </button>
+                        </div>
+                    }
+                } else {
+                    html! {}
+                }
+            }
+
+            {
+                if is_read_only {
+                    html! {
+                        <div class="jf-card !bg-[#091018]/90 px-2.5 py-2 flex items-center justify-between gap-2 border border-[var(--line)]">
+                            <span class="jf-tiny !text-[9.5px] font-semibold !text-[var(--ink)]">
+                                { "MODO VISUALIZADOR · CONTROLES EN SOLO LECTURA" }
+                            </span>
+                            <span class="jf-tag idle">{ "VISOR" }</span>
                         </div>
                     }
                 } else {
@@ -194,22 +220,24 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
 
                 <div class="grid grid-cols-2 gap-1.5">
                     <button
+                        disabled={is_read_only}
                         onclick={on_toggle_mode_auto}
                         class={classes!(
                             "jf-btn", "!py-1.5", "!text-[10.5px]", "text-center",
                             if props.pid_auto { Some("teal-on") } else { None }
                         )}
-                        title="Modo Automático: el lazo PID modula la válvula"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Modo Automático: el lazo PID modula la válvula" }}
                     >
                         { "PID AUTO" }
                     </button>
                     <button
+                        disabled={is_read_only}
                         onclick={on_toggle_mode_manual}
                         class={classes!(
                             "jf-btn", "!py-1.5", "!text-[10.5px]", "text-center",
                             if !props.pid_auto { Some("on") } else { None }
                         )}
-                        title="Modo Manual: ajuste libre de apertura de válvula"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Modo Manual: ajuste libre de apertura de válvula" }}
                     >
                         { "MANUAL" }
                     </button>
@@ -336,6 +364,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 flow_b={props.flow_b}
                 ca_tank={props.ca_tank}
                 cb_tank={props.cb_tank}
+                read_only={is_read_only}
                 on_toggle_mode={props.on_toggle_pid_mode.clone()}
                 on_setpoint_change={props.on_setpoint_change.clone()}
                 on_manual_valve_change={props.on_manual_valve_change.clone()}
@@ -348,6 +377,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                     html! {
                         <BatchPanel
                             current_phase={props.batch_phase}
+                            read_only={is_read_only}
                             on_batch_op={props.on_batch_op.clone()}
                         />
                     }

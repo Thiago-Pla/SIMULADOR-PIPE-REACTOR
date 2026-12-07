@@ -1,6 +1,7 @@
 use common::protocol::dto::{
-    ActiveUserDto, BatchOpDto, BatchOpRequest, CommandPayload, CreateRoomRequest, JoinRoomRequest,
-    PerturbationKind, ReactorType, Role, RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed,
+    AccessMode, ActiveUserDto, BatchOpDto, BatchOpRequest, CommandPayload, CreateRoomRequest,
+    CreateRoomResponse, GuestAccessPolicy, JoinRoomRequest, JoinRoomResponse, PerturbationKind,
+    ReactorType, Role, RoomEvent, ScenarioKind, SimSpeed,
 };
 use room::Sala;
 use wasm_bindgen::JsCast;
@@ -90,13 +91,14 @@ fn detect_room_from_url() -> Option<String> {
 async fn create_room_on_server(
     base_url: &str,
     reactor_type: ReactorType,
-) -> Result<String, String> {
+    guest_policy: GuestAccessPolicy,
+) -> Result<CreateRoomResponse, String> {
     let req = CreateRoomRequest {
         reactor_type,
         seed: 42,
+        guest_policy,
     };
-    let dto = Transport::create_room_http(base_url, &req).await?;
-    Ok(dto.room_id)
+    Transport::create_room_http(base_url, &req).await
 }
 
 async fn join_room_on_server(
@@ -104,13 +106,16 @@ async fn join_room_on_server(
     room_id: &str,
     user_name: &str,
     role: Role,
-) -> Result<RoomSnapshot, String> {
+    access_mode: AccessMode,
+    creator_token: Option<String>,
+) -> Result<JoinRoomResponse, String> {
     let req = JoinRoomRequest {
         user_name: user_name.to_string(),
         role,
+        access_mode,
+        creator_token,
     };
-    let dto = Transport::join_room_http(base_url, room_id, &req).await?;
-    Ok(dto.snapshot)
+    Transport::join_room_http(base_url, room_id, &req).await
 }
 
 async fn send_command_with_user(
@@ -151,6 +156,8 @@ pub fn app() -> Html {
     let show_van_heerden = use_state(|| false);
     let show_activity_panel = use_state(|| false);
     let user = use_state(|| ("Operador 1".to_string(), Role::Student));
+    let access_mode = use_state(|| AccessMode::Editor);
+    let is_read_only = *access_mode == AccessMode::Viewer;
 
     let url_room = use_memo((), |_| detect_room_from_url());
     let room_id_state = use_state(|| detect_room_from_url().unwrap_or_else(|| "LOCAL".to_string()));
@@ -159,6 +166,7 @@ pub fn app() -> Html {
         vec![ActiveUserDto {
             user_name: "Operador 1".to_string(),
             role: Role::Student,
+            access_mode: AccessMode::Editor,
             last_control: None,
         }]
     });
@@ -171,6 +179,7 @@ pub fn app() -> Html {
             CreateRoomRequest {
                 reactor_type: ReactorType::Cstr,
                 seed: 42,
+                guest_policy: GuestAccessPolicy::EditorOrViewer,
             },
         );
         s.speed = SimSpeed::Paused;
@@ -265,6 +274,7 @@ pub fn app() -> Html {
                     CreateRoomRequest {
                         reactor_type,
                         seed: 42,
+                        guest_policy: GuestAccessPolicy::EditorOrViewer,
                     },
                 );
                 s.speed = SimSpeed::Paused;
@@ -311,6 +321,8 @@ pub fn app() -> Html {
         let pid_sp_state = pid_sp.clone();
         let pid_params_state = pid_params.clone();
         let manual_valve_state = manual_valve.clone();
+        let access_mode_state = access_mode.clone();
+        let current_user_name = user.0.clone();
         let mode = *mode;
         let online = *is_online;
         let room_code = (*room_id_state).clone();
@@ -319,6 +331,7 @@ pub fn app() -> Html {
             let mut interval_holder = None;
             if m == ModoVista::Operando {
                 let r_id_owned = r_id.clone();
+                let current_user_name = current_user_name.clone();
                 let interval = gloo_timers::callback::Interval::new(200, move || {
                     if is_http {
                         let (since, ep) = {
@@ -326,6 +339,7 @@ pub fn app() -> Html {
                             (client.latest_seq_id, client.epoch)
                         };
                         let r_id_req = r_id_owned.clone();
+                        let current_user_name = current_user_name.clone();
                         let client_state_ref = client_state_ref.clone();
                         let history_state = history_state.clone();
                         let latest_sample = latest_sample.clone();
@@ -339,6 +353,7 @@ pub fn app() -> Html {
                         let pid_sp_state = pid_sp_state.clone();
                         let pid_params_state = pid_params_state.clone();
                         let manual_valve_state = manual_valve_state.clone();
+                        let access_mode_state = access_mode_state.clone();
 
                         spawn_local(async move {
                             if let Ok(resp) = Transport::fetch_telemetry_http(
@@ -357,6 +372,14 @@ pub fn app() -> Html {
                                 active_users.set(client.active_users.clone());
                                 recent_events.set(client.recent_events.clone());
 
+                                if let Some(active) = client
+                                    .active_users
+                                    .iter()
+                                    .find(|u| u.user_name == current_user_name)
+                                {
+                                    access_mode_state.set(active.access_mode);
+                                }
+
                                 if let Some(snap) = had_snapshot {
                                     pid_auto_state.set(snap.pid_auto);
                                     pid_sp_state.set(snap.pid_sp_k);
@@ -369,7 +392,10 @@ pub fn app() -> Html {
                                     latest_snapshot.set(Some(snap));
                                 } else if let Some(last) = client.latest_sample().cloned() {
                                     sim_time.set(last.sim_time_s);
-                                    if *pid_auto_state {
+                                    if *access_mode_state == AccessMode::Viewer {
+                                        pid_sp_state.set(last.pid_sp);
+                                        manual_valve_state.set(last.valve_cmd_pct);
+                                    } else if *pid_auto_state {
                                         manual_valve_state.set(last.valve_cmd_pct);
                                     }
                                     latest_sample.set(Some(last));
@@ -438,6 +464,7 @@ pub fn app() -> Html {
 
     let on_enter_simulation = {
         let user = user.clone();
+        let access_mode = access_mode.clone();
         let mode = mode.clone();
         let is_online = is_online.clone();
         let speed = speed.clone();
@@ -446,6 +473,7 @@ pub fn app() -> Html {
         let cutaway_state = cutaway_state.clone();
         Callback::from(move |(user_name, user_role): (String, Role)| {
             user.set((user_name, user_role));
+            access_mode.set(AccessMode::Editor);
             is_online.set(false);
             speed.set(SimSpeed::Paused);
             sala.borrow_mut().speed = SimSpeed::Paused;
@@ -457,6 +485,7 @@ pub fn app() -> Html {
 
     let on_enter_with_mode = {
         let user = user.clone();
+        let access_mode = access_mode.clone();
         let mode = mode.clone();
         let is_online = is_online.clone();
         let speed = speed.clone();
@@ -481,19 +510,29 @@ pub fn app() -> Html {
         Callback::from(move |req: LobbyEnterRequest| {
             let user_name = req.user_name.clone();
             let user_role = req.role;
-            user.set((user_name.clone(), user_role));
+            let requested_access = req.access_mode;
 
             match req.mode {
                 LobbyEntryMode::Local => {
+                    access_mode.set(requested_access);
                     is_online.set(false);
-                    speed.set(SimSpeed::Paused);
+                    let initial_speed = if requested_access == AccessMode::Viewer {
+                        SimSpeed::X1
+                    } else {
+                        SimSpeed::Paused
+                    };
+                    speed.set(initial_speed);
                     let mut s = sala.borrow_mut();
-                    s.speed = SimSpeed::Paused;
-                    let _ = s.join(JoinRoomRequest {
+                    s.speed = initial_speed;
+                    let join_resp = s.join(JoinRoomRequest {
                         user_name,
                         role: user_role,
+                        access_mode: requested_access,
+                        creator_token: None,
                     });
-                    let snap = s.snapshot();
+                    user.set((join_resp.assigned_user_name, user_role));
+                    access_mode.set(join_resp.assigned_access);
+                    let snap = join_resp.snapshot;
                     {
                         let mut client = client_state_ref.borrow_mut();
                         client.room_id = snap.room_id.clone();
@@ -513,9 +552,10 @@ pub fn app() -> Html {
                     cutaway_state.set(false);
                     mode.set(ModoVista::Operando);
                 }
-                LobbyEntryMode::CreateOnline | LobbyEntryMode::JoinOnline(_) => {
-                    let entry_mode = req.mode.clone();
+                LobbyEntryMode::CreateOnline { guest_policy } => {
                     let reactor_kind = *selected_reactor;
+                    let user = user.clone();
+                    let access_mode = access_mode.clone();
                     let is_online = is_online.clone();
                     let speed = speed.clone();
                     let zoom_state = zoom_state.clone();
@@ -538,32 +578,32 @@ pub fn app() -> Html {
                     let sim_time = sim_time.clone();
 
                     spawn_local(async move {
-                        let is_create_online = matches!(entry_mode, LobbyEntryMode::CreateOnline);
-                        let target_room = match entry_mode {
-                            LobbyEntryMode::CreateOnline => {
-                                create_room_on_server(api_base_url(), reactor_kind).await
-                            }
-                            LobbyEntryMode::JoinOnline(code) => Ok(code),
-                            LobbyEntryMode::Local => Err("local".to_string()),
-                        };
-
-                        if let Ok(r_id) = target_room
-                            && let Ok(mut snap) =
-                                join_room_on_server(api_base_url(), &r_id, &user_name, user_role)
-                                    .await
+                        if let Ok(created) =
+                            create_room_on_server(api_base_url(), reactor_kind, guest_policy).await
+                            && let Ok(mut join_resp) = join_room_on_server(
+                                api_base_url(),
+                                &created.room_id,
+                                &user_name,
+                                user_role,
+                                AccessMode::Editor,
+                                created.creator_token,
+                            )
+                            .await
                         {
-                            if is_create_online {
-                                let _ = send_command_with_user(
-                                    api_base_url(),
-                                    &snap.room_id,
-                                    &user_name,
-                                    &CommandPayload::SetSimSpeed {
-                                        speed: SimSpeed::Paused,
-                                    },
-                                )
-                                .await;
-                                snap.speed = SimSpeed::Paused;
-                            }
+                            let _ = send_command_with_user(
+                                api_base_url(),
+                                &join_resp.snapshot.room_id,
+                                &join_resp.assigned_user_name,
+                                &CommandPayload::SetSimSpeed {
+                                    speed: SimSpeed::Paused,
+                                },
+                            )
+                            .await;
+                            join_resp.snapshot.speed = SimSpeed::Paused;
+
+                            let snap = join_resp.snapshot;
+                            user.set((join_resp.assigned_user_name, user_role));
+                            access_mode.set(join_resp.assigned_access);
                             speed.set(snap.speed);
                             room_id_state.set(snap.room_id.clone());
                             selected_reactor.set(snap.reactor_type);
@@ -597,15 +637,116 @@ pub fn app() -> Html {
                             return;
                         }
 
+                        access_mode.set(AccessMode::Editor);
                         is_online.set(false);
                         speed.set(SimSpeed::Paused);
                         let mut s = sala.borrow_mut();
                         s.speed = SimSpeed::Paused;
-                        let _ = s.join(JoinRoomRequest {
+                        let join_resp = s.join(JoinRoomRequest {
                             user_name,
                             role: user_role,
+                            access_mode: AccessMode::Editor,
+                            creator_token: None,
                         });
-                        let snap = s.snapshot();
+                        user.set((join_resp.assigned_user_name, user_role));
+                        let snap = join_resp.snapshot;
+                        active_users.set(snap.active_users.clone());
+                        recent_events.set(snap.recent_events.clone());
+                        latest_snapshot.set(Some(snap));
+                        zoom_state.set(1.0);
+                        cutaway_state.set(false);
+                        mode.set(ModoVista::Operando);
+                    });
+                }
+                LobbyEntryMode::JoinOnline(code) => {
+                    let user = user.clone();
+                    let access_mode = access_mode.clone();
+                    let is_online = is_online.clone();
+                    let speed = speed.clone();
+                    let zoom_state = zoom_state.clone();
+                    let cutaway_state = cutaway_state.clone();
+                    let room_id_state = room_id_state.clone();
+                    let selected_reactor = selected_reactor.clone();
+                    let mode = mode.clone();
+                    let sala = sala.clone();
+                    let pid_auto = pid_auto.clone();
+                    let pid_sp = pid_sp.clone();
+                    let manual_valve = manual_valve.clone();
+                    let pid_params = pid_params.clone();
+                    let feed_flows = feed_flows.clone();
+                    let active_users = active_users.clone();
+                    let recent_events = recent_events.clone();
+                    let latest_sample = latest_sample.clone();
+                    let latest_snapshot = latest_snapshot.clone();
+                    let client_state_ref = client_state_ref.clone();
+                    let history_state = history_state.clone();
+                    let sim_time = sim_time.clone();
+
+                    spawn_local(async move {
+                        if let Ok(join_resp) = join_room_on_server(
+                            api_base_url(),
+                            &code,
+                            &user_name,
+                            user_role,
+                            requested_access,
+                            None,
+                        )
+                        .await
+                        {
+                            let snap = join_resp.snapshot;
+                            user.set((join_resp.assigned_user_name, user_role));
+                            access_mode.set(join_resp.assigned_access);
+                            speed.set(snap.speed);
+                            room_id_state.set(snap.room_id.clone());
+                            selected_reactor.set(snap.reactor_type);
+                            pid_auto.set(snap.pid_auto);
+                            pid_sp.set(snap.pid_sp_k);
+                            pid_params.set((snap.kp, snap.ti, snap.td));
+                            manual_valve.set(snap.latest_sample.valve_cmd_pct);
+                            let f_half = (snap.f * 0.5).max(0.0);
+                            feed_flows.set((f_half, f_half));
+                            active_users.set(snap.active_users.clone());
+                            recent_events.set(snap.recent_events.clone());
+                            sim_time.set(snap.sim_time_s);
+                            let sample = snap.latest_sample.clone();
+                            {
+                                let mut client = client_state_ref.borrow_mut();
+                                client.room_id = snap.room_id.clone();
+                                client.reactor = snap.reactor_type;
+                                client.latest_seq_id = snap.latest_seq_id;
+                                client.epoch = snap.epoch;
+                                client.history.clear();
+                                client.history.push(sample.clone());
+                                client.snapshot = Some(snap.clone());
+                            }
+                            history_state.set(vec![sample.clone()]);
+                            latest_sample.set(Some(sample));
+                            latest_snapshot.set(Some(snap));
+                            is_online.set(true);
+                            zoom_state.set(1.0);
+                            cutaway_state.set(false);
+                            mode.set(ModoVista::Operando);
+                            return;
+                        }
+
+                        access_mode.set(requested_access);
+                        is_online.set(false);
+                        let fallback_speed = if requested_access == AccessMode::Viewer {
+                            SimSpeed::X1
+                        } else {
+                            SimSpeed::Paused
+                        };
+                        speed.set(fallback_speed);
+                        let mut s = sala.borrow_mut();
+                        s.speed = fallback_speed;
+                        let join_resp = s.join(JoinRoomRequest {
+                            user_name,
+                            role: user_role,
+                            access_mode: requested_access,
+                            creator_token: None,
+                        });
+                        user.set((join_resp.assigned_user_name, user_role));
+                        let snap = join_resp.snapshot;
                         active_users.set(snap.active_users.clone());
                         recent_events.set(snap.recent_events.clone());
                         latest_snapshot.set(Some(snap));
@@ -637,6 +778,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |s: SimSpeed| {
+            if is_read_only {
+                return;
+            }
             speed.set(s);
             let cmd = CommandPayload::SetSimSpeed { speed: s };
             if is_online {
@@ -669,6 +813,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |scenario: ScenarioKind| {
+            if is_read_only {
+                return;
+            }
             if compact {
                 show_left_panel.set(false);
             }
@@ -711,6 +858,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |perturbation: PerturbationKind| {
+            if is_read_only {
+                return;
+            }
             if compact {
                 show_left_panel.set(false);
             }
@@ -747,6 +897,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |auto: bool| {
+            if is_read_only {
+                return;
+            }
             pid_auto.set(auto);
             let cmd = CommandPayload::SetPidMode {
                 auto,
@@ -779,6 +932,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |sp: f64| {
+            if is_read_only {
+                return;
+            }
             pid_sp.set(sp);
             let cmd = CommandPayload::SetPidMode {
                 auto: *pid_auto,
@@ -811,6 +967,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |opening_pct: f64| {
+            if is_read_only {
+                return;
+            }
             pid_auto.set(false);
             manual_valve.set(opening_pct);
             let cmd = CommandPayload::SetValveManual {
@@ -842,6 +1001,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |(kp, ti, td): (f64, f64, f64)| {
+            if is_read_only {
+                return;
+            }
             pid_params.set((kp, ti, td));
             let cmd = CommandPayload::SetPidParams {
                 kp,
@@ -874,6 +1036,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |(fa, fb): (f64, f64)| {
+            if is_read_only {
+                return;
+            }
             let fa_clamped = fa.max(0.0);
             let fb_clamped = fb.max(0.0);
             feed_flows.set((fa_clamped, fb_clamped));
@@ -913,6 +1078,9 @@ pub fn app() -> Html {
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |op: BatchOpDto| {
+            if is_read_only {
+                return;
+            }
             let should_auto_play = op == BatchOpDto::StartReaction && *speed == SimSpeed::Paused;
             if is_online {
                 let r_id = room_id.clone();
@@ -978,6 +1146,9 @@ pub fn app() -> Html {
         let user_name = user.0.clone();
 
         Callback::from(move |target_s: f64| {
+            if is_read_only {
+                return;
+            }
             if is_online {
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
@@ -1191,6 +1362,7 @@ pub fn app() -> Html {
                                     activity_open={*show_activity_panel}
                                     on_toggle_activity={on_toggle_activity_bar}
                                     has_alarm={has_alarm}
+                                    read_only={is_read_only}
                                 >
                                     <crate::components::export_btn::ExportBtn
                                         samples={(*history_state).clone()}
@@ -1228,6 +1400,7 @@ pub fn app() -> Html {
                                                         on_open_van_heerden={on_open_van_heerden.clone()}
                                                         on_go_to_lobby={on_go_to_lobby.clone()}
                                                         is_lobby={false}
+                                                        read_only={is_read_only}
                                                         on_close_drawer={Some(Callback::from(move |()| show_left_close.set(false)))}
                                                     />
                                                 </div>
@@ -1342,6 +1515,7 @@ pub fn app() -> Html {
                                                         batch_phase={latest_sample.as_ref().and_then(|s| s.batch_phase)}
                                                         zoom_state={*zoom_state}
                                                         cutaway_active={*cutaway_state}
+                                                        read_only={is_read_only}
                                                         on_toggle_pid_mode={on_toggle_pid_mode}
                                                         on_setpoint_change={on_setpoint_change}
                                                         on_manual_valve_change={on_manual_valve_change}
