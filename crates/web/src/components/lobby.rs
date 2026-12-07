@@ -74,13 +74,13 @@ const REACTORS: [ReactorCardInfo; 3] = [
     ReactorCardInfo {
         kind: ReactorType::Batch,
         title: "Reactor Batch",
-        desc: "Rector Discontinuo Por Lotes con 4 fases: Reposo, Carga, Reccion y Vacioado.",
+        desc: "Rector Discontinuo Por Lotes con 4 fases: Reposo, Carga, Reaccion y Vaciado.",
         badge: "Por Lotes",
     },
     ReactorCardInfo {
         kind: ReactorType::Cstr,
         title: "Reactor CSTR",
-        desc: "Reactor Continuo De Tanque Agitado. Grafico de las curvas de van heerden",
+        desc: "Reactor Continuo De Tanque Agitado. Grafico de las curvas de Van Heerden",
         badge: "Continuo",
     },
 ];
