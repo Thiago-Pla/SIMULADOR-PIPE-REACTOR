@@ -12,7 +12,7 @@ use crate::components::detail_card::DetailCard;
 use crate::components::github_team_modal::GithubTeamModal;
 use crate::components::lobby::{LobbyEnterRequest, LobbyEntryMode, LobbyView};
 use crate::components::pfr_axial_chart::PfrAxialChart;
-use crate::components::pid_panel::diluted_concentrations;
+use crate::components::pid_panel::{diluted_concentrations, flows_from_feed};
 use crate::components::reactor_stage_3d::ReactorStage3D;
 use crate::components::room_activity_stack::RoomActivityStack;
 use crate::components::scenarios_panel::ScenariosPanel;
@@ -164,6 +164,8 @@ pub fn app() -> Html {
     });
     let recent_events = use_state(Vec::<RoomEvent>::new);
     let feed_flows = use_state(|| (0.005_f64, 0.005_f64));
+    let pending_commands_ref = use_mut_ref(|| 0_u32);
+    let local_edit_seq_ref = use_mut_ref(|| 0_u64);
 
     let sala = use_mut_ref(|| {
         let mut s = Sala::new(
@@ -274,8 +276,7 @@ pub fn app() -> Html {
                 pid_sp.set(snap.pid_sp_k);
                 manual_valve.set(initial.valve_cmd_pct);
                 pid_params.set((snap.kp, snap.ti, snap.td));
-                let f_half = (snap.f * 0.5).max(0.0);
-                feed_flows.set((f_half, f_half));
+                feed_flows.set(s.feed_flows);
                 recent_events.set(snap.recent_events.clone());
                 *sala.borrow_mut() = s;
                 {
@@ -299,6 +300,8 @@ pub fn app() -> Html {
     {
         let sala = sala.clone();
         let client_state_ref = client_state_ref.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let history_state = history_state.clone();
         let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
@@ -325,8 +328,12 @@ pub fn app() -> Html {
                             let client = client_state_ref.borrow();
                             (client.latest_seq_id, client.epoch)
                         };
+                        let pending_before = *pending_commands_ref.borrow();
+                        let seq_before = *local_edit_seq_ref.borrow();
                         let r_id_req = r_id_owned.clone();
                         let client_state_ref = client_state_ref.clone();
+                        let pending_commands_ref = pending_commands_ref.clone();
+                        let local_edit_seq_ref = local_edit_seq_ref.clone();
                         let history_state = history_state.clone();
                         let latest_sample = latest_sample.clone();
                         let latest_snapshot = latest_snapshot.clone();
@@ -349,11 +356,20 @@ pub fn app() -> Html {
                             )
                             .await
                             {
-                                let mut client = client_state_ref.borrow_mut();
                                 let had_snapshot = resp.snapshot.clone();
+                                let had_control = resp.control_state.clone();
+                                let had_new_samples = !resp.samples.is_empty();
+
+                                let mut client = client_state_ref.borrow_mut();
                                 client.apply_telemetry_response(resp);
 
-                                speed_state.set(client.speed);
+                                let can_sync_controls = pending_before == 0
+                                    && *pending_commands_ref.borrow() == 0
+                                    && *local_edit_seq_ref.borrow() == seq_before;
+
+                                if can_sync_controls {
+                                    speed_state.set(client.speed);
+                                }
                                 active_users.set(client.active_users.clone());
                                 recent_events.set(client.recent_events.clone());
 
@@ -362,17 +378,48 @@ pub fn app() -> Html {
                                     pid_sp_state.set(snap.pid_sp_k);
                                     pid_params_state.set((snap.kp, snap.ti, snap.td));
                                     manual_valve_state.set(snap.latest_sample.valve_cmd_pct);
-                                    let f_half = (snap.f * 0.5).max(0.0);
-                                    feed_flows.set((f_half, f_half));
+                                    if let Some(ref ctrl) = had_control {
+                                        feed_flows.set((ctrl.flow_a, ctrl.flow_b));
+                                    } else {
+                                        feed_flows.set(flows_from_feed(snap.f, snap.ca0, snap.cb0));
+                                    }
                                     sim_time.set(snap.sim_time_s);
                                     latest_sample.set(Some(snap.latest_sample.clone()));
-                                    latest_snapshot.set(Some(snap));
-                                } else if let Some(last) = client.latest_sample().cloned() {
-                                    sim_time.set(last.sim_time_s);
-                                    if *pid_auto_state {
-                                        manual_valve_state.set(last.valve_cmd_pct);
+                                    latest_snapshot.set(client.snapshot.clone());
+                                } else {
+                                    if had_new_samples
+                                        && let Some(last) = client.latest_sample().cloned()
+                                    {
+                                        sim_time.set(last.sim_time_s);
+                                        latest_sample.set(Some(last));
                                     }
-                                    latest_sample.set(Some(last));
+
+                                    if can_sync_controls && let Some(ctrl) = had_control {
+                                        pid_auto_state.set(ctrl.pid_auto);
+                                        pid_sp_state.set(ctrl.pid_sp_k);
+                                        pid_params_state.set((ctrl.kp, ctrl.ti, ctrl.td));
+                                        manual_valve_state.set(ctrl.valve_cmd_pct);
+                                        feed_flows.set((ctrl.flow_a, ctrl.flow_b));
+                                        latest_snapshot.set(client.snapshot.clone());
+
+                                        if !had_new_samples {
+                                            let base_sample = (*latest_sample)
+                                                .clone()
+                                                .or_else(|| client.latest_sample().cloned());
+                                            if let Some(mut sample) = base_sample {
+                                                sample.ca = ctrl.ca;
+                                                sample.cb = ctrl.cb;
+                                                sample.t_real = ctrl.t_real;
+                                                sample.t_measured = ctrl.t_measured;
+                                                sample.tj = ctrl.tj;
+                                                sample.valve_cmd_pct = ctrl.valve_cmd_pct;
+                                                sample.pid_sp = ctrl.pid_sp_k;
+                                                sample.stiffness_warning = ctrl.stiffness_warning;
+                                                sample.batch_phase = ctrl.batch_phase;
+                                                latest_sample.set(Some(sample));
+                                            }
+                                        }
+                                    }
                                 }
 
                                 history_state.set(client.history.clone());
@@ -494,6 +541,12 @@ pub fn app() -> Html {
                         role: user_role,
                     });
                     let snap = s.snapshot();
+                    pid_auto.set(snap.pid_auto);
+                    pid_sp.set(snap.pid_sp_k);
+                    pid_params.set((snap.kp, snap.ti, snap.td));
+                    manual_valve.set(snap.latest_sample.valve_cmd_pct);
+                    feed_flows.set(s.feed_flows);
+                    sim_time.set(snap.sim_time_s);
                     {
                         let mut client = client_state_ref.borrow_mut();
                         client.room_id = snap.room_id.clone();
@@ -571,8 +624,7 @@ pub fn app() -> Html {
                             pid_sp.set(snap.pid_sp_k);
                             pid_params.set((snap.kp, snap.ti, snap.td));
                             manual_valve.set(snap.latest_sample.valve_cmd_pct);
-                            let f_half = (snap.f * 0.5).max(0.0);
-                            feed_flows.set((f_half, f_half));
+                            feed_flows.set(flows_from_feed(snap.f, snap.ca0, snap.cb0));
                             active_users.set(snap.active_users.clone());
                             recent_events.set(snap.recent_events.clone());
                             sim_time.set(snap.sim_time_s);
@@ -633,6 +685,8 @@ pub fn app() -> Html {
         let speed = speed.clone();
         let sala = sala.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
@@ -640,10 +694,15 @@ pub fn app() -> Html {
             speed.set(s);
             let cmd = CommandPayload::SetSimSpeed { speed: s };
             if is_online {
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut sala_guard = sala.borrow_mut();
@@ -664,6 +723,8 @@ pub fn app() -> Html {
         let feed_flows = feed_flows.clone();
         let recent_events = recent_events.clone();
         let show_left_panel = show_left_panel.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let compact = *is_compact_viewport;
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
@@ -677,10 +738,15 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -690,8 +756,7 @@ pub fn app() -> Html {
                 pid_sp.set(snap.pid_sp_k);
                 pid_params.set((snap.kp, snap.ti, snap.td));
                 manual_valve.set(snap.latest_sample.valve_cmd_pct);
-                let f_half = (snap.f * 0.5).max(0.0);
-                feed_flows.set((f_half, f_half));
+                feed_flows.set(s.feed_flows);
                 recent_events.set(snap.recent_events.clone());
                 latest_sample.set(Some(snap.latest_sample.clone()));
                 latest_snapshot.set(Some(snap));
@@ -706,6 +771,8 @@ pub fn app() -> Html {
         let feed_flows = feed_flows.clone();
         let recent_events = recent_events.clone();
         let show_left_panel = show_left_panel.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let compact = *is_compact_viewport;
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
@@ -719,17 +786,21 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
                 let _ = s.apply_command(Some(&user_name), cmd);
                 let snap = s.snapshot();
-                let f_half = (snap.f * 0.5).max(0.0);
-                feed_flows.set((f_half, f_half));
+                feed_flows.set(s.feed_flows);
                 recent_events.set(snap.recent_events.clone());
                 latest_sample.set(Some(snap.latest_sample.clone()));
                 latest_snapshot.set(Some(snap));
@@ -743,6 +814,8 @@ pub fn app() -> Html {
         let pid_sp = pid_sp.clone();
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
@@ -754,10 +827,19 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                if let Some(mut snap) = (*latest_snapshot).clone() {
+                    snap.pid_auto = auto;
+                    latest_snapshot.set(Some(snap));
+                }
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -773,8 +855,11 @@ pub fn app() -> Html {
         let sala = sala.clone();
         let pid_auto = pid_auto.clone();
         let pid_sp = pid_sp.clone();
+        let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
@@ -786,16 +871,31 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                if let Some(mut sample) = (*latest_sample).clone() {
+                    sample.pid_sp = sp;
+                    latest_sample.set(Some(sample));
+                }
+                if let Some(mut snap) = (*latest_snapshot).clone() {
+                    snap.pid_sp_k = sp;
+                    snap.latest_sample.pid_sp = sp;
+                    latest_snapshot.set(Some(snap));
+                }
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
                 let _ = s.apply_command(Some(&user_name), cmd);
                 let snap = s.snapshot();
                 recent_events.set(snap.recent_events.clone());
+                latest_sample.set(Some(snap.latest_sample.clone()));
                 latest_snapshot.set(Some(snap));
             }
         })
@@ -805,8 +905,11 @@ pub fn app() -> Html {
         let sala = sala.clone();
         let manual_valve = manual_valve.clone();
         let pid_auto = pid_auto.clone();
+        let latest_sample = latest_sample.clone();
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
@@ -818,16 +921,31 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                if let Some(mut sample) = (*latest_sample).clone() {
+                    sample.valve_cmd_pct = opening_pct;
+                    latest_sample.set(Some(sample));
+                }
+                if let Some(mut snap) = (*latest_snapshot).clone() {
+                    snap.pid_auto = false;
+                    snap.latest_sample.valve_cmd_pct = opening_pct;
+                    latest_snapshot.set(Some(snap));
+                }
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
                 let _ = s.apply_command(Some(&user_name), cmd);
                 let snap = s.snapshot();
                 recent_events.set(snap.recent_events.clone());
+                latest_sample.set(Some(snap.latest_sample.clone()));
                 latest_snapshot.set(Some(snap));
             }
         })
@@ -838,6 +956,8 @@ pub fn app() -> Html {
         let pid_params = pid_params.clone();
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
@@ -850,10 +970,21 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                if let Some(mut snap) = (*latest_snapshot).clone() {
+                    snap.kp = kp;
+                    snap.ti = ti;
+                    snap.td = td;
+                    latest_snapshot.set(Some(snap));
+                }
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -870,6 +1001,8 @@ pub fn app() -> Html {
         let feed_flows = feed_flows.clone();
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
@@ -888,10 +1021,22 @@ pub fn app() -> Html {
                 client_seq: 1,
             };
             if is_online {
+                if let Some(mut snap) = (*latest_snapshot).clone() {
+                    snap.f = f_total;
+                    snap.ca0 = ca0;
+                    snap.cb0 = cb0;
+                    snap.t0 = t0;
+                    latest_snapshot.set(Some(snap));
+                }
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -909,12 +1054,17 @@ pub fn app() -> Html {
         let latest_snapshot = latest_snapshot.clone();
         let recent_events = recent_events.clone();
         let speed = speed.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
         Callback::from(move |op: BatchOpDto| {
             let should_auto_play = op == BatchOpDto::StartReaction && *speed == SimSpeed::Paused;
             if is_online {
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 let speed_state = speed.clone();
@@ -935,6 +1085,8 @@ pub fn app() -> Html {
                         )
                         .await;
                     }
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -973,12 +1125,17 @@ pub fn app() -> Html {
         let feed_flows = feed_flows.clone();
         let active_users = active_users.clone();
         let recent_events = recent_events.clone();
+        let pending_commands_ref = pending_commands_ref.clone();
+        let local_edit_seq_ref = local_edit_seq_ref.clone();
         let is_online = *is_online;
         let room_id = (*room_id_state).clone();
         let user_name = user.0.clone();
 
         Callback::from(move |target_s: f64| {
             if is_online {
+                *local_edit_seq_ref.borrow_mut() += 1;
+                *pending_commands_ref.borrow_mut() += 1;
+                let pending_commands_ref = pending_commands_ref.clone();
                 let r_id = room_id.clone();
                 let u_name = user_name.clone();
                 let cmd = CommandPayload::Rewind {
@@ -986,6 +1143,8 @@ pub fn app() -> Html {
                 };
                 spawn_local(async move {
                     let _ = send_command_with_user(api_base_url(), &r_id, &u_name, &cmd).await;
+                    let mut p = pending_commands_ref.borrow_mut();
+                    *p = p.saturating_sub(1);
                 });
             } else {
                 let mut s = sala.borrow_mut();
@@ -1012,8 +1171,7 @@ pub fn app() -> Html {
                 pid_sp.set(snap.pid_sp_k);
                 pid_params.set((snap.kp, snap.ti, snap.td));
                 manual_valve.set(snap.latest_sample.valve_cmd_pct);
-                let f_half = (snap.f * 0.5).max(0.0);
-                feed_flows.set((f_half, f_half));
+                feed_flows.set(s.feed_flows);
                 active_users.set(snap.active_users.clone());
                 recent_events.set(snap.recent_events.clone());
                 latest_sample.set(Some(snap.latest_sample.clone()));
@@ -1332,7 +1490,13 @@ pub fn app() -> Html {
                                                         tj={latest_sample.as_ref().map(|s| s.tj)}
                                                         pid_auto={*pid_auto}
                                                         pid_sp={*pid_sp}
-                                                        manual_valve_pct={latest_sample.as_ref().map_or(*manual_valve, |s| s.valve_cmd_pct)}
+                                                        manual_valve_pct={
+                                                            if *pid_auto {
+                                                                latest_sample.as_ref().map_or(*manual_valve, |s| s.valve_cmd_pct)
+                                                            } else {
+                                                                *manual_valve
+                                                            }
+                                                        }
                                                         kp={pid_params.0}
                                                         ti={pid_params.1}
                                                         td={pid_params.2}

@@ -1,7 +1,7 @@
 use common::protocol::dto::{
     ActiveUserDto, BatchOpRequest, CreateRoomRequest, CreateRoomResponse, JoinRoomRequest,
-    JoinRoomResponse, ReactorType, RoomEvent, RoomSnapshot, SimSpeed, TelemetryResponse,
-    TelemetrySample,
+    JoinRoomResponse, ReactorType, RoomControlState, RoomEvent, RoomSnapshot, SimSpeed,
+    TelemetryResponse, TelemetrySample,
 };
 
 pub const MAX_HISTORY_SAMPLES: usize = 3000;
@@ -212,6 +212,7 @@ pub struct ClientState {
     pub speed: SimSpeed,
     pub history: Vec<TelemetrySample>,
     pub snapshot: Option<RoomSnapshot>,
+    pub control_state: Option<RoomControlState>,
     pub active_users: Vec<ActiveUserDto>,
     pub recent_events: Vec<RoomEvent>,
 }
@@ -227,6 +228,7 @@ impl ClientState {
             speed: SimSpeed::X1,
             history: Vec::with_capacity(MAX_HISTORY_SAMPLES),
             snapshot: None,
+            control_state: None,
             active_users: Vec::new(),
             recent_events: Vec::new(),
         }
@@ -270,6 +272,31 @@ impl ClientState {
         }
 
         self.speed = response.speed;
+        self.control_state = response.control_state.clone();
+        if let (Some(snap), Some(ctrl)) = (self.snapshot.as_mut(), response.control_state.as_ref())
+        {
+            snap.speed = response.speed;
+            snap.pid_auto = ctrl.pid_auto;
+            snap.pid_sp_k = ctrl.pid_sp_k;
+            snap.kp = ctrl.kp;
+            snap.ti = ctrl.ti;
+            snap.td = ctrl.td;
+            snap.f = ctrl.f;
+            snap.ca0 = ctrl.ca0;
+            snap.cb0 = ctrl.cb0;
+            snap.t0 = ctrl.t0;
+            snap.tj0 = ctrl.tj0;
+            snap.batch_phase = ctrl.batch_phase;
+            snap.latest_sample.ca = ctrl.ca;
+            snap.latest_sample.cb = ctrl.cb;
+            snap.latest_sample.t_real = ctrl.t_real;
+            snap.latest_sample.t_measured = ctrl.t_measured;
+            snap.latest_sample.tj = ctrl.tj;
+            snap.latest_sample.valve_cmd_pct = ctrl.valve_cmd_pct;
+            snap.latest_sample.pid_sp = ctrl.pid_sp_k;
+            snap.latest_sample.stiffness_warning = ctrl.stiffness_warning;
+            snap.latest_sample.batch_phase = ctrl.batch_phase;
+        }
         self.active_users = response.active_users;
         if !response.recent_events.is_empty() {
             self.recent_events = response.recent_events;
@@ -308,5 +335,92 @@ mod tests {
             build_api_url("/", "/api/rooms/A1B2/command"),
             "/api/rooms/A1B2/command"
         );
+    }
+
+    #[test]
+    fn test_apply_telemetry_response_updates_snapshot_from_control_state_when_paused() {
+        let mut client = ClientState::new("RX-1000".to_string(), ReactorType::Cstr);
+        let initial_sample = TelemetrySample {
+            seq_id: 0,
+            epoch: 1,
+            sim_time_s: 0.0,
+            ca: 1800.0,
+            cb: 1800.0,
+            t_real: 310.0,
+            t_measured: 310.0,
+            tj: 298.0,
+            valve_cmd_pct: 50.0,
+            pid_sp: 310.0,
+            stiffness_warning: false,
+            batch_phase: None,
+            axial_ca: None,
+            axial_t: None,
+        };
+        client.apply_snapshot(RoomSnapshot {
+            room_id: "RX-1000".to_string(),
+            reactor_type: ReactorType::Cstr,
+            batch_phase: None,
+            epoch: 1,
+            latest_seq_id: 0,
+            sim_time_s: 0.0,
+            speed: SimSpeed::Paused,
+            pid_auto: false,
+            pid_sp_k: 310.0,
+            kp: 2.0,
+            ti: 50.0,
+            td: 0.0,
+            f: 0.01,
+            ca0: 2000.0,
+            cb0: 2000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            latest_sample: initial_sample,
+            active_users: Vec::new(),
+            recent_events: Vec::new(),
+        });
+
+        let ctrl = RoomControlState {
+            pid_auto: true,
+            pid_sp_k: 345.0,
+            valve_cmd_pct: 72.0,
+            kp: 4.0,
+            ti: 25.0,
+            td: 2.0,
+            flow_a: 0.015,
+            flow_b: 0.005,
+            f: 0.020,
+            ca0: 3000.0,
+            cb0: 1000.0,
+            t0: 300.0,
+            tj0: 290.0,
+            batch_phase: None,
+            t_real: 310.0,
+            t_measured: 310.0,
+            ca: 1800.0,
+            cb: 1800.0,
+            tj: 298.0,
+            stiffness_warning: false,
+        };
+
+        client.apply_telemetry_response(TelemetryResponse {
+            epoch: 1,
+            speed: SimSpeed::Paused,
+            rewound_to_sim_time_s: None,
+            samples: Vec::new(),
+            snapshot: None,
+            control_state: Some(ctrl.clone()),
+            active_users: Vec::new(),
+            recent_events: Vec::new(),
+        });
+
+        assert_eq!(client.control_state, Some(ctrl));
+        let snap = client.snapshot.expect("snapshot presente");
+        assert!(snap.pid_auto);
+        assert_eq!(snap.pid_sp_k, 345.0);
+        assert_eq!((snap.kp, snap.ti, snap.td), (4.0, 25.0, 2.0));
+        assert_eq!(snap.f, 0.020);
+        assert_eq!(snap.ca0, 3000.0);
+        assert_eq!(snap.cb0, 1000.0);
+        assert_eq!(snap.latest_sample.valve_cmd_pct, 72.0);
     }
 }

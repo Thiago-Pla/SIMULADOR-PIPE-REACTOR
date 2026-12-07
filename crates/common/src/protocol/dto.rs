@@ -905,12 +905,127 @@ impl FromJson for JoinRoomResponse {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct RoomControlState {
+    pub pid_auto: bool,
+    pub pid_sp_k: f64,
+    pub valve_cmd_pct: f64,
+    pub kp: f64,
+    pub ti: f64,
+    pub td: f64,
+    pub flow_a: f64,
+    pub flow_b: f64,
+    pub f: f64,
+    pub ca0: f64,
+    pub cb0: f64,
+    pub t0: f64,
+    pub tj0: f64,
+    pub batch_phase: Option<BatchPhaseDto>,
+    pub t_real: f64,
+    pub t_measured: f64,
+    pub ca: f64,
+    pub cb: f64,
+    pub tj: f64,
+    pub stiffness_warning: bool,
+}
+
+impl ToJson for RoomControlState {
+    fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("pid_auto".to_string(), Json::Bool(self.pid_auto)),
+            ("pid_sp_k".to_string(), Json::from_f64(self.pid_sp_k)),
+            (
+                "valve_cmd_pct".to_string(),
+                Json::from_f64(self.valve_cmd_pct),
+            ),
+            ("kp".to_string(), Json::from_f64(self.kp)),
+            ("ti".to_string(), Json::from_f64(self.ti)),
+            ("td".to_string(), Json::from_f64(self.td)),
+            ("flow_a".to_string(), Json::from_f64(self.flow_a)),
+            ("flow_b".to_string(), Json::from_f64(self.flow_b)),
+            ("f".to_string(), Json::from_f64(self.f)),
+            ("ca0".to_string(), Json::from_f64(self.ca0)),
+            ("cb0".to_string(), Json::from_f64(self.cb0)),
+            ("t0".to_string(), Json::from_f64(self.t0)),
+            ("tj0".to_string(), Json::from_f64(self.tj0)),
+            (
+                "batch_phase".to_string(),
+                self.batch_phase
+                    .as_ref()
+                    .map_or(Json::Null, |p| p.to_json()),
+            ),
+            ("t_real".to_string(), Json::from_f64(self.t_real)),
+            ("t_measured".to_string(), Json::from_f64(self.t_measured)),
+            ("ca".to_string(), Json::from_f64(self.ca)),
+            ("cb".to_string(), Json::from_f64(self.cb)),
+            ("tj".to_string(), Json::from_f64(self.tj)),
+            (
+                "stiffness_warning".to_string(),
+                Json::Bool(self.stiffness_warning),
+            ),
+        ])
+    }
+}
+
+impl FromJson for RoomControlState {
+    fn from_json(json: &Json) -> Result<Self, ProtocolError> {
+        let obj = as_object(json)?;
+        let pid_auto = get_bool(obj, "pid_auto")?;
+        let pid_sp_k = get_f64(obj, "pid_sp_k")?;
+        let valve_cmd_pct = get_f64(obj, "valve_cmd_pct")?;
+        let kp = get_f64(obj, "kp")?;
+        let ti = get_f64(obj, "ti")?;
+        let td = get_f64(obj, "td")?;
+        let flow_a = get_f64(obj, "flow_a")?;
+        let flow_b = get_f64(obj, "flow_b")?;
+        let f = get_f64(obj, "f")?;
+        let ca0 = get_f64(obj, "ca0")?;
+        let cb0 = get_f64(obj, "cb0")?;
+        let t0 = get_f64(obj, "t0")?;
+        let tj0 = get_f64(obj, "tj0")?;
+        let batch_phase = match opt_field(obj, "batch_phase") {
+            None | Some(Json::Null) => None,
+            Some(j) => Some(BatchPhaseDto::from_json(j)?),
+        };
+        let t_real = get_f64(obj, "t_real")?;
+        let t_measured = get_f64(obj, "t_measured")?;
+        let ca = get_f64(obj, "ca")?;
+        let cb = get_f64(obj, "cb")?;
+        let tj = get_f64(obj, "tj")?;
+        let stiffness_warning = get_bool(obj, "stiffness_warning")?;
+
+        Ok(RoomControlState {
+            pid_auto,
+            pid_sp_k,
+            valve_cmd_pct,
+            kp,
+            ti,
+            td,
+            flow_a,
+            flow_b,
+            f,
+            ca0,
+            cb0,
+            t0,
+            tj0,
+            batch_phase,
+            t_real,
+            t_measured,
+            ca,
+            cb,
+            tj,
+            stiffness_warning,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct TelemetryResponse {
     pub epoch: u64,
     pub speed: SimSpeed,
     pub rewound_to_sim_time_s: Option<f64>,
     pub samples: Vec<TelemetrySample>,
     pub snapshot: Option<RoomSnapshot>,
+    pub control_state: Option<RoomControlState>,
     pub active_users: Vec<ActiveUserDto>,
     pub recent_events: Vec<RoomEvent>,
 }
@@ -933,6 +1048,12 @@ impl ToJson for TelemetryResponse {
             (
                 "snapshot".to_string(),
                 self.snapshot.as_ref().map_or(Json::Null, |s| s.to_json()),
+            ),
+            (
+                "control_state".to_string(),
+                self.control_state
+                    .as_ref()
+                    .map_or(Json::Null, |c| c.to_json()),
             ),
             ("active_users".to_string(), users_arr),
             ("recent_events".to_string(), events_arr),
@@ -964,6 +1085,11 @@ impl FromJson for TelemetryResponse {
         let snapshot = match opt_field(obj, "snapshot") {
             None | Some(Json::Null) => None,
             Some(j) => Some(RoomSnapshot::from_json(j)?),
+        };
+
+        let control_state = match opt_field(obj, "control_state") {
+            None | Some(Json::Null) => None,
+            Some(j) => Some(RoomControlState::from_json(j)?),
         };
 
         let active_users = match field(obj, "active_users")? {
@@ -1001,6 +1127,7 @@ impl FromJson for TelemetryResponse {
             rewound_to_sim_time_s,
             samples,
             snapshot,
+            control_state,
             active_users,
             recent_events,
         })

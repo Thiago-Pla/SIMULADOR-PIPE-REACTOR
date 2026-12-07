@@ -3,8 +3,8 @@ use std::collections::VecDeque;
 use common::csv::to_csv;
 use common::protocol::dto::{
     ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload, CreateRoomRequest,
-    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, Role, RoomEvent,
-    RoomSnapshot, ScenarioKind, SimSpeed, TelemetryResponse, TelemetrySample,
+    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, Role, RoomControlState,
+    RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed, TelemetryResponse, TelemetrySample,
 };
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
@@ -490,10 +490,27 @@ fn to_batch_phase_dto(phase: BatchPhase) -> BatchPhaseDto {
     }
 }
 
+#[must_use]
+pub fn flows_from_feed(f: f64, ca0: f64, cb0: f64) -> (f64, f64) {
+    let f_clean = if f.is_finite() { f.max(0.0) } else { 0.0 };
+    let ca_clean = if ca0.is_finite() { ca0.max(0.0) } else { 0.0 };
+    let cb_clean = if cb0.is_finite() { cb0.max(0.0) } else { 0.0 };
+    let conc_sum = ca_clean + cb_clean;
+    if conc_sum > 1e-9 {
+        (
+            f_clean * (ca_clean / conc_sum),
+            f_clean * (cb_clean / conc_sum),
+        )
+    } else {
+        (f_clean * 0.5, f_clean * 0.5)
+    }
+}
+
 pub struct Sala {
     pub room_id: String,
     pub reactor_type: ReactorType,
     pub reactor: RoomReactor,
+    pub feed_flows: (f64, f64),
     pub log: TelemetryLog,
     pub speed: SimSpeed,
     pub users: Vec<ActiveUserDto>,
@@ -505,11 +522,14 @@ pub struct Sala {
 impl Sala {
     pub fn new(room_id: String, req: CreateRoomRequest) -> Self {
         let reactor = RoomReactor::new(req.reactor_type, req.seed);
+        let inp = reactor.inputs();
+        let feed_flows = flows_from_feed(inp.f, inp.ca0, inp.cb0);
 
         Self {
             room_id,
             reactor_type: req.reactor_type,
             reactor,
+            feed_flows,
             log: TelemetryLog::new(DEFAULT_TELEMETRY_CAPACITY),
             speed: SimSpeed::X1,
             users: Vec::new(),
@@ -687,6 +707,10 @@ impl Sala {
 
     pub fn rewind_to_by(&mut self, user_name: Option<&str>, target_sim_time_s: f64) -> f64 {
         let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
+        if self.reactor_type != ReactorType::Batch {
+            let inp = self.reactor.inputs();
+            self.feed_flows = flows_from_feed(inp.f, inp.ca0, inp.cb0);
+        }
         self.log.rewind_to(restored_t);
         self.rewound_to_sim_time_s = Some(restored_t);
         let role_override = if user_name.is_none() {
@@ -793,6 +817,7 @@ impl Sala {
                 if !t0.is_finite() || t0 <= 0.0 || t0 > 1000.0 {
                     return Err(format!("Temperatura T0 invalida: {} K", t0));
                 }
+                self.feed_flows = flows_from_feed(f, ca0, cb0);
                 self.reactor.set_feed(f, ca0, cb0, t0);
                 self.push_event(
                     user_name,
@@ -807,6 +832,20 @@ impl Sala {
             }
             CommandPayload::InjectPerturbation { kind, .. } => {
                 self.reactor.apply_perturbation(&kind);
+                if self.reactor_type != ReactorType::Batch {
+                    let inp = self.reactor.inputs();
+                    self.feed_flows = flows_from_feed(inp.f, inp.ca0, inp.cb0);
+                } else {
+                    let inp = self.reactor.inputs();
+                    let current_total = self.feed_flows.0 + self.feed_flows.1;
+                    let new_total = match &kind {
+                        PerturbationKind::FeedFlowStep { delta_f } => {
+                            (current_total + delta_f).max(0.0)
+                        }
+                        _ => current_total,
+                    };
+                    self.feed_flows = flows_from_feed(new_total, inp.ca0, inp.cb0);
+                }
                 let desc = match &kind {
                     PerturbationKind::FeedTempStep { delta_t0_k } => {
                         format!(
@@ -867,6 +906,8 @@ impl Sala {
             }
             CommandPayload::ApplyScenario { scenario, .. } => {
                 self.reactor.apply_scenario(scenario);
+                let inp = self.reactor.inputs();
+                self.feed_flows = flows_from_feed(inp.f, inp.ca0, inp.cb0);
                 let scen_str = match scenario {
                     ScenarioKind::Startup => "Arranque",
                     ScenarioKind::Servo => "Servo",
@@ -905,8 +946,37 @@ impl Sala {
         Ok(to_batch_phase_dto(new_phase))
     }
 
+    #[must_use]
+    pub fn control_state(&self) -> RoomControlState {
+        let (kp, ti, td) = self.reactor.pid_params();
+        let inputs = self.reactor.inputs();
+        RoomControlState {
+            pid_auto: self.reactor.is_pid_auto(),
+            pid_sp_k: self.reactor.pid_setpoint_k(),
+            valve_cmd_pct: self.reactor.valve_opening_percent(),
+            kp,
+            ti,
+            td,
+            flow_a: self.feed_flows.0,
+            flow_b: self.feed_flows.1,
+            f: inputs.f,
+            ca0: inputs.ca0,
+            cb0: inputs.cb0,
+            t0: inputs.t0,
+            tj0: inputs.tj0,
+            batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
+            t_real: self.reactor.real_temperature_k(),
+            t_measured: self.reactor.measured_temperature_k(),
+            ca: self.reactor.ca_concentration(),
+            cb: self.reactor.cb_concentration(),
+            tj: self.reactor.jacket_temperature_k(),
+            stiffness_warning: self.reactor.has_numerical_stiffness_warning(),
+        }
+    }
+
     pub fn telemetry_since(&self, since_seq: u64, client_epoch: u64) -> TelemetryResponse {
         let (axial_ca, axial_t) = self.reactor.axial_profiles();
+        let ctrl = self.control_state();
 
         match self.log.get_since(since_seq, client_epoch) {
             Ok(raw_samples) => {
@@ -938,6 +1008,7 @@ impl Sala {
                     rewound_to_sim_time_s: self.rewound_to_sim_time_s,
                     samples,
                     snapshot: None,
+                    control_state: Some(ctrl),
                     active_users: self.users.clone(),
                     recent_events: self.events.iter().cloned().collect(),
                 }
@@ -948,6 +1019,7 @@ impl Sala {
                 rewound_to_sim_time_s: self.rewound_to_sim_time_s,
                 samples: Vec::new(),
                 snapshot: Some(self.snapshot()),
+                control_state: Some(ctrl),
                 active_users: self.users.clone(),
                 recent_events: self.events.iter().cloned().collect(),
             },
@@ -1727,5 +1799,72 @@ mod tests {
             ca_out > 1800.0 && cb_out < 250.0,
             "PFR asimetrico debe agotar B (<250) y dejar exceso A (>1800): CA_out={ca_out:.1}, CB_out={cb_out:.1}"
         );
+    }
+
+    #[test]
+    fn test_telemetry_control_state_syncs_pid_and_feed_while_paused() {
+        let mut sala = Sala::new(
+            "RX-SYNC".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Cstr,
+                seed: 42,
+            },
+        );
+        sala.speed = SimSpeed::Paused;
+
+        sala.apply_command(
+            Some("Creador"),
+            CommandPayload::SetFeed {
+                f: 0.020,
+                ca0: 3000.0,
+                cb0: 1000.0,
+                t0: 300.0,
+                client_seq: 1,
+            },
+        )
+        .unwrap();
+        sala.apply_command(
+            Some("Creador"),
+            CommandPayload::SetPidParams {
+                kp: 4.5,
+                ti: 22.0,
+                td: 1.8,
+                client_seq: 2,
+            },
+        )
+        .unwrap();
+        sala.apply_command(
+            Some("Creador"),
+            CommandPayload::SetPidMode {
+                auto: true,
+                setpoint_k: 342.5,
+                client_seq: 3,
+            },
+        )
+        .unwrap();
+        sala.apply_command(
+            Some("Creador"),
+            CommandPayload::SetValveManual {
+                opening_pct: 73.0,
+                client_seq: 4,
+            },
+        )
+        .unwrap();
+
+        let resp = sala.telemetry_since(0, 1);
+        assert!(resp.samples.is_empty());
+        assert!(resp.snapshot.is_none());
+        let ctrl = resp
+            .control_state
+            .expect("control_state debe estar presente");
+        assert!(!ctrl.pid_auto);
+        assert!((ctrl.pid_sp_k - 342.5).abs() < 1e-9);
+        assert!((ctrl.valve_cmd_pct - 73.0).abs() < 1e-9);
+        assert_eq!((ctrl.kp, ctrl.ti, ctrl.td), (4.5, 22.0, 1.8));
+        assert!((ctrl.flow_a - 0.015).abs() < 1e-9);
+        assert!((ctrl.flow_b - 0.005).abs() < 1e-9);
+        assert!((ctrl.f - 0.020).abs() < 1e-9);
+        assert!((ctrl.ca0 - 3000.0).abs() < 1e-9);
+        assert!((ctrl.cb0 - 1000.0).abs() < 1e-9);
     }
 }
