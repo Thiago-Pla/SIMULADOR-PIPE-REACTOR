@@ -6,3 +6,4 @@ edition.workspace = true
 [dependencies]
 simulator_core = { package = "core", path = "../core" }
 common = { path = "../common" }
+fnv = "1.0.7"

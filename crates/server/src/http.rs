@@ -236,6 +236,16 @@ impl HttpResponse {
     }
 
     #[must_use]
+    pub fn forbidden(message: &str) -> Self {
+        Self {
+            status_code: 403,
+            reason_phrase: "Forbidden",
+            content_type: "application/json; charset=utf-8",
+            body: format_error_json(message),
+        }
+    }
+
+    #[must_use]
     pub fn not_found(message: &str) -> Self {
         Self {
             status_code: 404,

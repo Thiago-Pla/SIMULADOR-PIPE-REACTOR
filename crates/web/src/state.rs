@@ -1,7 +1,7 @@
 use common::protocol::dto::{
     ActiveUserDto, BatchOpRequest, CreateRoomRequest, CreateRoomResponse, JoinRoomRequest,
-    JoinRoomResponse, ReactorType, RoomEvent, RoomSnapshot, SimSpeed, TelemetryResponse,
-    TelemetrySample,
+    JoinRoomResponse, ReactorType, RoomEvent, RoomInfoResponse, RoomSnapshot, SimSpeed,
+    TelemetryResponse, TelemetrySample,
 };
 
 pub const MAX_HISTORY_SAMPLES: usize = 3000;
@@ -10,6 +10,24 @@ const API_ROOMS_BASE_PATH: &str = "/api/rooms";
 const HEADER_CONTENT_TYPE: &str = "Content-Type";
 const HEADER_USER_NAME: &str = "X-User-Name";
 const MIME_JSON: &str = "application/json";
+
+#[must_use]
+pub fn encode_query_component(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for byte in s.bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(byte as char);
+            }
+            b' ' => out.push_str("%20"),
+            _ => {
+                use core::fmt::Write;
+                let _ = write!(out, "%{byte:02X}");
+            }
+        }
+    }
+    out
+}
 
 #[must_use]
 pub fn build_api_url(base_url: &str, path: &str) -> String {
@@ -67,14 +85,23 @@ impl Transport {
         user_name: Option<&str>,
     ) -> Result<(), String> {
         use common::protocol::ToJson;
-        let path = format!("{API_ROOMS_BASE_PATH}/{room_id}/command");
+        let clean_user = user_name.map(str::trim).filter(|u| !u.is_empty());
+        let path = match clean_user {
+            Some(user) => {
+                let encoded = encode_query_component(user);
+                format!("{API_ROOMS_BASE_PATH}/{room_id}/command?user={encoded}")
+            }
+            None => format!("{API_ROOMS_BASE_PATH}/{room_id}/command"),
+        };
         let url = build_api_url(base_url, &path);
         let body = command.to_json().to_string();
 
         let mut request =
             gloo_net::http::Request::post(&url).header(HEADER_CONTENT_TYPE, MIME_JSON);
 
-        if let Some(user) = user_name {
+        if let Some(user) = clean_user
+            && user.is_ascii()
+        {
             request = request.header(HEADER_USER_NAME, user);
         }
 
@@ -167,6 +194,38 @@ impl Transport {
             .map_err(|err| format!("Failed to decode JoinRoomResponse: {err:?}"))
     }
 
+    pub async fn fetch_room_info_http(
+        base_url: &str,
+        room_id: &str,
+    ) -> Result<RoomInfoResponse, String> {
+        use common::protocol::FromJson;
+        let encoded_room = encode_query_component(room_id);
+        let path = format!("{API_ROOMS_BASE_PATH}/{encoded_room}/info");
+        let url = build_api_url(base_url, &path);
+        let response = gloo_net::http::Request::get(&url)
+            .send()
+            .await
+            .map_err(|err| format!("HTTP connection error: {err}"))?;
+
+        if !response.ok() {
+            return Err(format!(
+                "Room info request failed with status: {}",
+                response.status()
+            ));
+        }
+
+        let body_text = response
+            .text()
+            .await
+            .map_err(|err| format!("Failed to read room info response body: {err}"))?;
+
+        let json = common::json::Json::parse(&body_text)
+            .map_err(|err| format!("Failed to parse room info JSON: {err:?}"))?;
+
+        RoomInfoResponse::from_json(&json)
+            .map_err(|err| format!("Failed to decode RoomInfoResponse: {err:?}"))
+    }
+
     pub async fn send_batch_op_with_user_http(
         base_url: &str,
         room_id: &str,
@@ -174,14 +233,23 @@ impl Transport {
         user_name: Option<&str>,
     ) -> Result<(), String> {
         use common::protocol::ToJson;
-        let path = format!("{API_ROOMS_BASE_PATH}/{room_id}/batch_op");
+        let clean_user = user_name.map(str::trim).filter(|u| !u.is_empty());
+        let path = match clean_user {
+            Some(user) => {
+                let encoded = encode_query_component(user);
+                format!("{API_ROOMS_BASE_PATH}/{room_id}/batch_op?user={encoded}")
+            }
+            None => format!("{API_ROOMS_BASE_PATH}/{room_id}/batch_op"),
+        };
         let url = build_api_url(base_url, &path);
         let body = request_payload.to_json().to_string();
 
         let mut request =
             gloo_net::http::Request::post(&url).header(HEADER_CONTENT_TYPE, MIME_JSON);
 
-        if let Some(user) = user_name {
+        if let Some(user) = clean_user
+            && user.is_ascii()
+        {
             request = request.header(HEADER_USER_NAME, user);
         }
 
@@ -308,5 +376,12 @@ mod tests {
             build_api_url("/", "/api/rooms/A1B2/command"),
             "/api/rooms/A1B2/command"
         );
+    }
+
+    #[test]
+    fn test_encode_query_component_handles_spaces_and_utf8() {
+        assert_eq!(encode_query_component("Operador 1"), "Operador%201");
+        assert_eq!(encode_query_component("Tomás"), "Tom%C3%A1s");
+        assert_eq!(encode_query_component("RX-4829"), "RX-4829");
     }
 }
