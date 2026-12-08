@@ -175,7 +175,6 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                         <span class="truncate">{ "EVOLUCIÓN TÉRMICA" }</span>
                         <div class="flex items-center gap-1 flex-shrink-0">
                             <span class="jf-tag !text-[9px] xl:!text-[9.5px] !px-1 xl:!px-1.5 tabular-nums whitespace-nowrap">{ format!("SP: {:.1} K", sp_val) }</span>
-                            <small>{ "08" }</small>
                         </div>
                     </div>
 
@@ -186,11 +185,10 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                             "flex", "flex-col", "items-center", "justify-center",
                             "bg-[#091018]/90", "shadow-xs", "flex-shrink-0"
                         )}>
-                            <span class="font-display text-[11px] xl:text-base font-bold text-[var(--ink)] tabular-nums leading-none tracking-tight">
-                                { format!("{:.1}", t_real_val) }
+                            <span class="font-display text-[10px] xl:text-[13px] font-bold text-[var(--ink)] tabular-nums leading-none tracking-tight whitespace-nowrap">
+                                { format!("{:.1} K", t_real_val) }
                             </span>
-                            <span class="font-mono text-[8px] xl:text-[9px] text-[var(--teal)] font-semibold tracking-wider mt-0.5">{ "K" }</span>
-                            <span class="hidden xl:block font-mono text-[9px] text-[var(--mid)] font-medium tabular-nums">{ format!("{:.1} °C", t_c_val) }</span>
+                            <span class="hidden xl:block font-mono text-[8.5px] text-[var(--mid)] font-medium tabular-nums mt-0.5">{ format!("{:.1} °C", t_c_val) }</span>
                         </div>
 
                         <div class="flex-1 min-w-0 overflow-hidden">
@@ -229,7 +227,6 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                             <span class="jf-tag hot !text-[9px] xl:!text-[9.5px] !px-1 xl:!px-1.5 tabular-nums whitespace-nowrap">
                                 { format!("CA: {:.2} M", ca_val) }
                             </span>
-                            <small>{ "09" }</small>
                         </div>
                     </div>
 
@@ -267,7 +264,6 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                         <span class="truncate">{ "APERTURA DE VÁLVULA" }</span>
                         <div class="flex items-center gap-1 flex-shrink-0">
                             <span class="jf-dot" />
-                            <small>{ "10" }</small>
                         </div>
                     </div>
 
@@ -280,7 +276,7 @@ pub fn telemetry_charts(props: &TelemetryChartsProps) -> Html {
                                 { "APERTURA" }
                             </span>
                             <span class="hidden xl:inline jf-tiny mt-0.5">
-                                { "LAZO EN VIVO" }
+                                { "CONTROL EN VIVO" }
                             </span>
                         </div>
 

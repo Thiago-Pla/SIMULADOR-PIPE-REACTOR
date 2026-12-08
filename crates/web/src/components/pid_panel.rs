@@ -22,6 +22,23 @@ pub fn diluted_concentrations(fa: f64, fb: f64, ca_tank: f64, cb_tank: f64) -> (
     (inputs.ca0, inputs.cb0)
 }
 
+#[must_use]
+pub fn flows_from_feed(f: f64, ca0: f64, cb0: f64) -> (f64, f64) {
+    let f_clean = if f.is_finite() { f.max(0.0) } else { 0.0 };
+    let ca_clean = if ca0.is_finite() { ca0.max(0.0) } else { 0.0 };
+    let cb_clean = if cb0.is_finite() { cb0.max(0.0) } else { 0.0 };
+    let c_sum = ca_clean + cb_clean;
+    if c_sum > 1e-9 {
+        let ratio_a = (ca_clean / c_sum).clamp(0.0, 1.0);
+        let fa = f_clean * ratio_a;
+        let fb = (f_clean - fa).max(0.0);
+        (fa, fb)
+    } else {
+        let half = f_clean * 0.5;
+        (half, half)
+    }
+}
+
 #[derive(Properties, PartialEq, Clone)]
 pub struct PidPanelProps {
     #[prop_or(true)]
@@ -86,6 +103,11 @@ pub fn updated_params(
 
 #[function_component(PidPanel)]
 pub fn pid_panel(props: &PidPanelProps) -> Html {
+    let kp_text = use_state(|| format!("{:.2}", props.kp));
+    let ti_text = use_state(|| format!("{:.1}", props.ti));
+    let td_text = use_state(|| format!("{:.1}", props.td));
+    let focused_field = use_state(|| None::<PidField>);
+
     let is_auto = props.auto;
     let is_read_only = props.read_only;
     let temp_c = props.setpoint_k - 273.15;
@@ -104,11 +126,10 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
                     <span>{ "CONTROLADOR PID" }</span>
-                    <small>{ "05" }</small>
                 </div>
 
                 <div class="flex items-center justify-between">
-                    <span class="jf-tiny">{ "Modo Lazo Térmico" }</span>
+                    <span class="jf-tiny">{ "Modo de Control Térmico" }</span>
                     <button
                         disabled={is_read_only}
                         onclick={
@@ -231,9 +252,37 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 min="0.1"
                                 max="30"
                                 disabled={is_read_only}
-                                value={format!("{:.2}", props.kp)}
+                                value={
+                                    if *focused_field == Some(PidField::Kp) {
+                                        (*kp_text).clone()
+                                    } else {
+                                        format!("{:.2}", props.kp)
+                                    }
+                                }
+                                onfocus={
+                                    let focused_field = focused_field.clone();
+                                    let kp_text = kp_text.clone();
+                                    let current_kp = props.kp;
+                                    move |_| {
+                                        kp_text.set(format!("{:.2}", current_kp));
+                                        focused_field.set(Some(PidField::Kp));
+                                    }
+                                }
+                                onblur={
+                                    let focused_field = focused_field.clone();
+                                    let kp_text = kp_text.clone();
+                                    let current_kp = props.kp;
+                                    move |_| {
+                                        if *focused_field == Some(PidField::Kp) {
+                                            focused_field.set(None);
+                                        }
+                                        kp_text.set(format!("{:.2}", current_kp));
+                                    }
+                                }
                                 oninput={
                                     let cb = props.on_params_change.clone();
+                                    let kp_text = kp_text.clone();
+                                    let focused_field = focused_field.clone();
                                     let params = (props.kp, props.ti, props.td);
                                     move |e: InputEvent| {
                                         if is_read_only {
@@ -241,7 +290,10 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                         }
                                         let Some(target) = e.target() else { return };
                                         let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                        if let Ok(val) = input.value().parse::<f64>()
+                                        let raw = input.value();
+                                        focused_field.set(Some(PidField::Kp));
+                                        kp_text.set(raw.clone());
+                                        if let Ok(val) = raw.parse::<f64>()
                                             && let Some(new_params) = updated_params(params, PidField::Kp, val)
                                         {
                                             cb.emit(new_params);
@@ -260,9 +312,37 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 min="1"
                                 max="300"
                                 disabled={is_read_only}
-                                value={format!("{:.1}", props.ti)}
+                                value={
+                                    if *focused_field == Some(PidField::Ti) {
+                                        (*ti_text).clone()
+                                    } else {
+                                        format!("{:.1}", props.ti)
+                                    }
+                                }
+                                onfocus={
+                                    let focused_field = focused_field.clone();
+                                    let ti_text = ti_text.clone();
+                                    let current_ti = props.ti;
+                                    move |_| {
+                                        ti_text.set(format!("{:.1}", current_ti));
+                                        focused_field.set(Some(PidField::Ti));
+                                    }
+                                }
+                                onblur={
+                                    let focused_field = focused_field.clone();
+                                    let ti_text = ti_text.clone();
+                                    let current_ti = props.ti;
+                                    move |_| {
+                                        if *focused_field == Some(PidField::Ti) {
+                                            focused_field.set(None);
+                                        }
+                                        ti_text.set(format!("{:.1}", current_ti));
+                                    }
+                                }
                                 oninput={
                                     let cb = props.on_params_change.clone();
+                                    let ti_text = ti_text.clone();
+                                    let focused_field = focused_field.clone();
                                     let params = (props.kp, props.ti, props.td);
                                     move |e: InputEvent| {
                                         if is_read_only {
@@ -270,7 +350,10 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                         }
                                         let Some(target) = e.target() else { return };
                                         let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                        if let Ok(val) = input.value().parse::<f64>()
+                                        let raw = input.value();
+                                        focused_field.set(Some(PidField::Ti));
+                                        ti_text.set(raw.clone());
+                                        if let Ok(val) = raw.parse::<f64>()
                                             && let Some(new_params) = updated_params(params, PidField::Ti, val)
                                         {
                                             cb.emit(new_params);
@@ -289,9 +372,37 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 min="0"
                                 max="60"
                                 disabled={is_read_only}
-                                value={format!("{:.1}", props.td)}
+                                value={
+                                    if *focused_field == Some(PidField::Td) {
+                                        (*td_text).clone()
+                                    } else {
+                                        format!("{:.1}", props.td)
+                                    }
+                                }
+                                onfocus={
+                                    let focused_field = focused_field.clone();
+                                    let td_text = td_text.clone();
+                                    let current_td = props.td;
+                                    move |_| {
+                                        td_text.set(format!("{:.1}", current_td));
+                                        focused_field.set(Some(PidField::Td));
+                                    }
+                                }
+                                onblur={
+                                    let focused_field = focused_field.clone();
+                                    let td_text = td_text.clone();
+                                    let current_td = props.td;
+                                    move |_| {
+                                        if *focused_field == Some(PidField::Td) {
+                                            focused_field.set(None);
+                                        }
+                                        td_text.set(format!("{:.1}", current_td));
+                                    }
+                                }
                                 oninput={
                                     let cb = props.on_params_change.clone();
+                                    let td_text = td_text.clone();
+                                    let focused_field = focused_field.clone();
                                     let params = (props.kp, props.ti, props.td);
                                     move |e: InputEvent| {
                                         if is_read_only {
@@ -299,7 +410,10 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                         }
                                         let Some(target) = e.target() else { return };
                                         let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
-                                        if let Ok(val) = input.value().parse::<f64>()
+                                        let raw = input.value();
+                                        focused_field.set(Some(PidField::Td));
+                                        td_text.set(raw.clone());
+                                        if let Ok(val) = raw.parse::<f64>()
                                             && let Some(new_params) = updated_params(params, PidField::Td, val)
                                         {
                                             cb.emit(new_params);
@@ -316,7 +430,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "CORRIENTES DE ENTRADA A/B" }</span>
-                    <small>{ "06" }</small>
                 </div>
 
                 <div class="flex flex-col gap-1">
@@ -484,5 +597,27 @@ mod tests {
         let (ca0, cb0) = diluted_concentrations(0.0, 0.0, 2000.0, 1500.0);
         assert_eq!(ca0, 2000.0);
         assert_eq!(cb0, 1500.0);
+    }
+
+    #[test]
+    fn test_flows_from_feed_reconstructs_symmetric_and_asymmetric_streams() {
+        let (fa_eq, fb_eq) = flows_from_feed(0.010, 2000.0, 2000.0);
+        assert!((fa_eq - 0.005).abs() < 1e-12);
+        assert!((fb_eq - 0.005).abs() < 1e-12);
+
+        let (ca0, cb0) = diluted_concentrations(0.015, 0.005, 4000.0, 4000.0);
+        let (fa_asym, fb_asym) = flows_from_feed(0.020, ca0, cb0);
+        assert!((fa_asym - 0.015).abs() < 1e-12);
+        assert!((fb_asym - 0.005).abs() < 1e-12);
+
+        let (fa_only_a, fb_only_a) = flows_from_feed(0.008, 4000.0, 0.0);
+        assert!((fa_only_a - 0.008).abs() < 1e-12);
+        assert!((fb_only_a - 0.0).abs() < 1e-12);
+
+        let (fa_zero, fb_zero) = flows_from_feed(0.0, 0.0, 0.0);
+        assert_eq!((fa_zero, fb_zero), (0.0, 0.0));
+
+        let (fa_nan, fb_nan) = flows_from_feed(f64::NAN, f64::NAN, -10.0);
+        assert_eq!((fa_nan, fb_nan), (0.0, 0.0));
     }
 }

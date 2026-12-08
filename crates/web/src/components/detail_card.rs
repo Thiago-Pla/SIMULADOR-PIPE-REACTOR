@@ -1,7 +1,6 @@
-use common::protocol::dto::{BatchOpDto, BatchPhaseDto, ReactorType};
+use common::protocol::dto::ReactorType;
 use yew::prelude::*;
 
-use crate::components::batch_panel::BatchPanel;
 use crate::components::pid_panel::PidPanel;
 
 #[derive(Properties, PartialEq, Clone)]
@@ -29,8 +28,6 @@ pub struct DetailCardProps {
     pub td: f64,
     #[prop_or_default]
     pub stiffness_warning: bool,
-    #[prop_or_default]
-    pub batch_phase: Option<BatchPhaseDto>,
     #[prop_or(1.0)]
     pub zoom_state: f64,
     #[prop_or(false)]
@@ -61,8 +58,6 @@ pub struct DetailCardProps {
     pub on_toggle_closeup: Callback<()>,
     #[prop_or_default]
     pub on_toggle_cutaway: Callback<()>,
-    #[prop_or_default]
-    pub on_batch_op: Callback<BatchOpDto>,
     #[prop_or_default]
     pub on_close_drawer: Option<Callback<()>>,
 }
@@ -178,7 +173,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
                     <span>{ "CARGA TÉRMICA Y KPIS" }</span>
-                    <small>{ "04" }</small>
                 </div>
 
                 <div class="flex items-center justify-between gap-1.5 flex-wrap">
@@ -201,21 +195,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                             }
                         }
                     </div>
-
-                    <button
-                        onclick={let cb = props.on_toggle_cutaway.clone(); move |_| cb.emit(())}
-                        class={classes!(
-                            "jf-btn", "flex", "items-center", "gap-1", "!px-2", "!py-1", "!text-[10px]",
-                            if is_cutaway { Some("on") } else { None }
-                        )}
-                        title={if is_cutaway { "Desactivar Visión Interna" } else { "Activar Visión Interna del Reactor" }}
-                    >
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                            <circle cx="12" cy="12" r="3" />
-                        </svg>
-                        <span>{ if is_cutaway { "Corte ON" } else { "Visión Interna" } }</span>
-                    </button>
                 </div>
 
                 <div class="grid grid-cols-2 gap-1.5">
@@ -226,7 +205,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                             "jf-btn", "!py-1.5", "!text-[10.5px]", "text-center",
                             if props.pid_auto { Some("teal-on") } else { None }
                         )}
-                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Modo Automático: el lazo PID modula la válvula" }}
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Modo Automático: el controlador PID modula la válvula" }}
                     >
                         { "PID AUTO" }
                     </button>
@@ -246,7 +225,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 <div class="grid grid-cols-2 gap-2">
                     <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Real Reactor" }</span>
-                        <div class="jf-big !text-2xl mt-1">
+                        <div class="jf-big !text-lg sm:!text-xl whitespace-nowrap mt-1">
                             {
                                 if let Some(t) = props.t_real {
                                     html! { <>{ format!("{:.1}", t) }<small>{ "K" }</small></> }
@@ -268,7 +247,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
 
                     <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Medida RTD" }</span>
-                        <div class="jf-big !text-2xl mt-1">
+                        <div class="jf-big !text-lg sm:!text-xl whitespace-nowrap mt-1">
                             {
                                 if let Some(tm) = props.t_measured {
                                     html! { <>{ format!("{:.1}", tm) }<small>{ "K" }</small></> }
@@ -284,7 +263,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
 
                     <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Conversión de A" }</span>
-                        <div class="jf-big !text-2xl !text-[var(--teal)] mt-1">
+                        <div class="jf-big !text-lg sm:!text-xl whitespace-nowrap !text-[var(--teal)] mt-1">
                             { conversion.trim_end_matches('%') }
                             <small>{ "%" }</small>
                         </div>
@@ -293,7 +272,7 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
 
                     <div class="bg-[#091018]/80 p-2 rounded-xl border border-[var(--line)] flex flex-col justify-between">
                         <span class="jf-tiny !text-[9px]">{ "Temp. Camisa" }</span>
-                        <div class="jf-big !text-2xl mt-1">
+                        <div class="jf-big !text-lg sm:!text-xl whitespace-nowrap mt-1">
                             {
                                 if let Some(tj) = props.tj {
                                     html! { <>{ format!("{:.1}", tj) }<small>{ "K" }</small></> }
@@ -372,20 +351,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                 on_feed_change={props.on_feed_change.clone()}
             />
 
-            {
-                if props.reactor_kind == ReactorType::Batch {
-                    html! {
-                        <BatchPanel
-                            current_phase={props.batch_phase}
-                            read_only={is_read_only}
-                            on_batch_op={props.on_batch_op.clone()}
-                        />
-                    }
-                } else {
-                    html! {}
-                }
-            }
-
             <button
                 onclick={
                     let cb = props.on_toggle_cutaway.clone();
@@ -410,7 +375,6 @@ pub fn detail_card(props: &DetailCardProps) -> Html {
                         </div>
                     </div>
                 </div>
-                <span class="font-bold">{ "→" }</span>
             </button>
         </article>
     }

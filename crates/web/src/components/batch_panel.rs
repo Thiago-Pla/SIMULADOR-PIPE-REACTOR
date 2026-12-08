@@ -51,7 +51,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
     } else if is_charging {
         "El tanque está siendo llenado con reactivo A y catalizador. Al finalizar la carga, presione '2. Reaccionar' para activar la agitación y la cinética térmica."
     } else if is_reacting {
-        "Reacción exotérmica en curso. El lazo PID modula la apertura de la camisa de refrigeración para sostener la temperatura de consigna."
+        "Reacción exotérmica en curso. El controlador PID regula la apertura de la camisa de refrigeración para sostener la temperatura de consigna."
     } else if is_draining {
         "Descarga por gravedad del producto B obtenido en el lote. Al vaciarse, la unidad retornará a estado inactivo."
     } else {
@@ -69,15 +69,14 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
         <section class="jf-card p-3 flex flex-col gap-2.5">
             <div class="jf-ct">
                 <span>{ "SECUENCIADOR POR LOTES" }</span>
-                <small>{ "07" }</small>
             </div>
 
             <div class="flex flex-col">
                 {
                     for phases.iter().map(|&(label, active)| html! {
-                        <div class={classes!("jf-sub", if active { Some("active") } else { None })}>
-                            <span>{ label }</span>
-                            <span class={if active { "jf-tag hot" } else { "jf-tag idle" }}>
+                        <div class={classes!("jf-sub", "gap-1.5", if active { Some("active") } else { None })}>
+                            <span class="truncate min-w-0">{ label }</span>
+                            <span class={if active { "jf-tag hot flex-shrink-0" } else { "jf-tag idle flex-shrink-0" }}>
                                 { if active { "ACTIVO" } else { "EN ESPERA" } }
                             </span>
                         </div>
@@ -85,12 +84,12 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                 }
             </div>
 
-            <div class="grid grid-cols-3 gap-1.5">
+            <div class="flex flex-col gap-1.5">
                 <button
                     disabled={is_read_only}
                     onclick={on_charge}
                     class={classes!(
-                        "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
+                        "jf-btn", "w-full", "!px-2.5", "!py-1.5", "!text-[10.5px]", "!normal-case", "!tracking-normal", "text-center",
                         if is_charging { Some("on") } else if is_idle { Some("teal-on") } else { None }
                     )}
                 >
@@ -100,7 +99,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                     disabled={is_read_only}
                     onclick={on_react}
                     class={classes!(
-                        "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
+                        "jf-btn", "w-full", "!px-2.5", "!py-1.5", "!text-[10.5px]", "!normal-case", "!tracking-normal", "text-center",
                         if is_reacting { Some("on") } else if is_charging { Some("teal-on") } else { None }
                     )}
                 >
@@ -110,7 +109,7 @@ pub fn batch_panel(props: &BatchPanelProps) -> Html {
                     disabled={is_read_only}
                     onclick={on_drain}
                     class={classes!(
-                        "jf-btn", "!px-1.5", "!py-2", "!text-[10px]", "text-center",
+                        "jf-btn", "w-full", "!px-2.5", "!py-1.5", "!text-[10.5px]", "!normal-case", "!tracking-normal", "text-center",
                         if is_draining { Some("on") } else { None }
                     )}
                 >

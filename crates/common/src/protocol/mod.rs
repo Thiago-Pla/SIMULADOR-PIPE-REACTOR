@@ -233,18 +233,49 @@ mod tests {
         let parsed_join = JoinRoomResponse::from_json(&join_res.to_json()).unwrap();
         assert_eq!(join_res, parsed_join);
 
+        let control_state = RoomControlState {
+            pid_auto: false,
+            pid_sp_k: 335.0,
+            valve_cmd_pct: 62.5,
+            kp: 3.2,
+            ti: 24.0,
+            td: 1.5,
+            flow_a: 0.012,
+            flow_b: 0.004,
+            f: 0.016,
+            ca0: 3000.0,
+            cb0: 1000.0,
+            t0: 302.0,
+            tj0: 291.0,
+            batch_phase: Some(BatchPhaseDto::Charging),
+            t_real: 311.0,
+            t_measured: 310.8,
+            ca: 2950.0,
+            cb: 950.0,
+            tj: 296.0,
+            stiffness_warning: false,
+        };
+
         let telemetry_res = TelemetryResponse {
             epoch: 1,
             speed: SimSpeed::X1,
             rewound_to_sim_time_s: None,
             samples: vec![sample],
             snapshot: Some(snapshot),
+            control_state: Some(control_state),
             active_users: vec![active_user],
             recent_events: vec![event],
         };
 
         let parsed_telemetry = TelemetryResponse::from_json(&telemetry_res.to_json()).unwrap();
         assert_eq!(telemetry_res, parsed_telemetry);
+
+        let telemetry_none_ctrl = TelemetryResponse {
+            control_state: None,
+            ..telemetry_res
+        };
+        let parsed_none = TelemetryResponse::from_json(&telemetry_none_ctrl.to_json()).unwrap();
+        assert_eq!(telemetry_none_ctrl, parsed_none);
     }
 
     #[test]

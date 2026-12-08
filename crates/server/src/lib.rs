@@ -81,6 +81,7 @@ pub fn run_server(bind_addr: &str) -> std::io::Result<()> {
 }
 
 pub fn handle_client_connection(mut stream: TcpStream, rooms: &SharedRooms) {
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
@@ -481,6 +482,86 @@ mod tests {
         assert!(wire.contains("Access-Control-Allow-Origin: *\r\n"));
         assert!(wire.contains("Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n"));
         assert!(wire.contains("Access-Control-Allow-Headers: Content-Type, X-User-Name\r\n"));
+    }
+
+    #[test]
+    fn test_online_room_syncs_pid_and_feed_controls_across_clients() {
+        let rooms = new_shared_rooms();
+
+        let create_body = r#"{"reactor_type":"cstr","seed":42}"#;
+        let create_req = parse_raw_req(&format!(
+            "POST /api/rooms HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            create_body.len(),
+            create_body
+        ));
+        let created = CreateRoomResponse::from_json(
+            &Json::parse(&route_request(&create_req, &rooms).body).expect("JSON"),
+        )
+        .expect("CreateRoomResponse");
+
+        let pause_body = r#"{"command":"set_sim_speed","speed":"paused"}"#;
+        let pause_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            pause_body.len(),
+            pause_body
+        ));
+        assert_eq!(route_request(&pause_req, &rooms).status_code, 200);
+
+        let feed_body = r#"{"command":"set_feed","f":0.02,"ca0":3000.0,"cb0":1000.0,"t0":300.0,"client_seq":1}"#;
+        let feed_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            feed_body.len(),
+            feed_body
+        ));
+        assert_eq!(route_request(&feed_req, &rooms).status_code, 200);
+
+        let params_body =
+            r#"{"command":"set_pid_params","kp":5.5,"ti":18.0,"td":2.5,"client_seq":2}"#;
+        let params_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            params_body.len(),
+            params_body
+        ));
+        assert_eq!(route_request(&params_req, &rooms).status_code, 200);
+
+        let sp_body = r#"{"command":"set_pid_mode","auto":true,"setpoint_k":348.0,"client_seq":3}"#;
+        let sp_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            sp_body.len(),
+            sp_body
+        ));
+        assert_eq!(route_request(&sp_req, &rooms).status_code, 200);
+
+        let valve_body = r#"{"command":"set_valve_manual","opening_pct":81.0,"client_seq":4}"#;
+        let valve_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            valve_body.len(),
+            valve_body
+        ));
+        assert_eq!(route_request(&valve_req, &rooms).status_code, 200);
+
+        let tel_req = parse_raw_req(&format!(
+            "GET /api/rooms/{}/telemetry?since=0&epoch=1 HTTP/1.1\r\n\r\n",
+            created.room_id
+        ));
+        let tel_resp = route_request(&tel_req, &rooms);
+        assert_eq!(tel_resp.status_code, 200);
+        let tel_dto =
+            TelemetryResponse::from_json(&Json::parse(&tel_resp.body).expect("JSON")).expect("DTO");
+        let ctrl = tel_dto
+            .control_state
+            .expect("control_state presente en respuesta HTTP");
+        assert!(!ctrl.pid_auto);
+        assert!((ctrl.pid_sp_k - 348.0).abs() < 1e-9);
+        assert!((ctrl.valve_cmd_pct - 81.0).abs() < 1e-9);
+        assert_eq!((ctrl.kp, ctrl.ti, ctrl.td), (5.5, 18.0, 2.5));
+        assert!((ctrl.flow_a - 0.015).abs() < 1e-9);
+        assert!((ctrl.flow_b - 0.005).abs() < 1e-9);
     }
 
     #[test]

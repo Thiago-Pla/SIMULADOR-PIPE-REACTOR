@@ -342,9 +342,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                                             <span class="sm:hidden">{ if is_selected { "● Fijado" } else { "Seleccionar" } }</span>
                                             <span class="hidden sm:inline">{ if is_selected { "● Fijado en centro" } else { "Seleccionar" } }</span>
                                         </span>
-                                        <span class={if is_selected { "text-xs text-[var(--coral)] font-bold flex-shrink-0" } else { "text-xs text-[var(--teal)] font-bold flex-shrink-0" }}>
-                                            { "→" }
-                                        </span>
                                     </div>
                                 </button>
                             }
@@ -504,7 +501,6 @@ pub fn lobby_view(props: &LobbyViewProps) -> Html {
                         class="jf-btn on w-full sm:w-auto !px-4 !py-2 !text-xs flex items-center justify-center gap-1.5 shadow-sm"
                     >
                         <span>{ button_label }</span>
-                        <span>{ "→" }</span>
                     </button>
                 </div>
             </footer>
