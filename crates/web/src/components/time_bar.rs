@@ -122,11 +122,6 @@ pub fn transport_badge_info(is_online: bool) -> (&'static str, &'static str, &'s
 #[function_component(TimeBar)]
 pub fn time_bar(props: &TimeBarProps) -> Html {
     let (reactor_label, _reactor_color) = reactor_badge_info(props.selected_reactor);
-    let unit_id = match props.selected_reactor {
-        ReactorType::Cstr => "CSTR-01",
-        ReactorType::Batch => "BATCH-02",
-        ReactorType::Pfr => "PFR-20",
-    };
     let is_paused = props.speed == SimSpeed::Paused;
     let is_online = props.is_online;
 
@@ -278,7 +273,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         class="jf-btn on flex items-center gap-1 sm:gap-1.5 !px-2 sm:!px-3 !py-1 sm:!py-1.5 !text-[10px] sm:!text-[11px]"
                         title="Salir al Menú Principal / Galería 3D"
                     >
-                        <span>{ "← INICIO" }</span>
+                        <span>{ "INICIO" }</span>
                     </button>
 
                     <button
@@ -300,7 +295,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                         <span class={if props.has_alarm { "jf-dot hot" } else { "jf-dot" }} />
                         <span class="text-[10.5px] font-semibold tracking-[0.12em] uppercase text-[var(--ink)]">
                             <span class="md:hidden">{ reactor_label }</span>
-                            <span class="hidden md:inline">{ format!("UNIDAD: {unit_id}") }</span>
+                            <span class="hidden md:inline">{ format!("UNIDAD: {reactor_label}") }</span>
                         </span>
                     </div>
                 </div>
@@ -504,7 +499,7 @@ pub fn time_bar(props: &TimeBarProps) -> Html {
                                 "jf-btn", "!p-1", "sm:!p-1.5",
                                 if props.focus_mode { Some("on") } else { None }
                             )}
-                            title="Modo Focus (pantalla 3D completa)"
+                            title={if props.focus_mode { "Restaurar paneles de control" } else { "Vista 3D expandida" }}
                         >
                             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                                 <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3" />

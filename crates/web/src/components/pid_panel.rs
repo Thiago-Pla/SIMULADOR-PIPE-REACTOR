@@ -123,11 +123,10 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
             <section class="jf-card p-3 flex flex-col gap-2.5">
                 <div class="jf-ct">
                     <span>{ "CONTROLADOR PID" }</span>
-                    <small>{ "05" }</small>
                 </div>
 
                 <div class="flex items-center justify-between">
-                    <span class="jf-tiny">{ "Modo Lazo Térmico" }</span>
+                    <span class="jf-tiny">{ "Modo de Control Térmico" }</span>
                     <button
                         onclick={
                             let cb = props.on_toggle_mode.clone();
@@ -407,7 +406,6 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "CORRIENTES DE ENTRADA A/B" }</span>
-                    <small>{ "06" }</small>
                 </div>
 
                 <div class="flex flex-col gap-1">

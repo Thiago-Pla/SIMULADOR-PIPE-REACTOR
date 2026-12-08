@@ -80,6 +80,7 @@ pub fn run_server(bind_addr: &str) -> std::io::Result<()> {
 }
 
 pub fn handle_client_connection(mut stream: TcpStream, rooms: &SharedRooms) {
+    let _ = stream.set_nodelay(true);
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 

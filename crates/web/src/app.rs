@@ -11,7 +11,7 @@ use yew::prelude::*;
 use crate::components::detail_card::DetailCard;
 use crate::components::github_team_modal::GithubTeamModal;
 use crate::components::lobby::{LobbyEnterRequest, LobbyEntryMode, LobbyView};
-use crate::components::pfr_axial_chart::PfrAxialChart;
+use crate::components::pfr_axial_chart::PfrAxialModal;
 use crate::components::pid_panel::{diluted_concentrations, flows_from_feed};
 use crate::components::reactor_stage_3d::ReactorStage3D;
 use crate::components::room_activity_stack::RoomActivityStack;
@@ -22,6 +22,7 @@ use crate::components::van_heerden_modal::VanHeerdenModal;
 use crate::state::{ClientState, Transport};
 
 const FALLBACK_SERVER_URL: &str = "http://localhost:3000";
+const CHART_HISTORY_WINDOW: usize = 120;
 
 #[must_use]
 pub fn resolve_api_base_url(configured: Option<&str>) -> &str {
@@ -149,6 +150,7 @@ pub fn app() -> Html {
     let show_charts = use_state(|| true);
     let last_compact_ref = use_mut_ref(|| initial_compact);
     let show_van_heerden = use_state(|| false);
+    let show_pfr_axial = use_state(|| false);
     let show_activity_panel = use_state(|| false);
     let user = use_state(|| ("Operador 1".to_string(), Role::Student));
 
@@ -322,8 +324,14 @@ pub fn app() -> Html {
             let mut interval_holder = None;
             if m == ModoVista::Operando {
                 let r_id_owned = r_id.clone();
+                let poll_in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
                 let interval = gloo_timers::callback::Interval::new(200, move || {
                     if is_http {
+                        if poll_in_flight.get() {
+                            return;
+                        }
+                        poll_in_flight.set(true);
+                        let poll_flag = poll_in_flight.clone();
                         let (since, ep) = {
                             let client = client_state_ref.borrow();
                             (client.latest_seq_id, client.epoch)
@@ -348,19 +356,23 @@ pub fn app() -> Html {
                         let manual_valve_state = manual_valve_state.clone();
 
                         spawn_local(async move {
-                            if let Ok(resp) = Transport::fetch_telemetry_http(
+                            let fetch_result = Transport::fetch_telemetry_http(
                                 api_base_url(),
                                 &r_id_req,
                                 since,
                                 ep,
                             )
-                            .await
-                            {
+                            .await;
+                            poll_flag.set(false);
+                            if let Ok(resp) = fetch_result {
+                                let mut client = client_state_ref.borrow_mut();
+                                if resp.epoch < client.epoch {
+                                    return;
+                                }
                                 let had_snapshot = resp.snapshot.clone();
                                 let had_control = resp.control_state.clone();
                                 let had_new_samples = !resp.samples.is_empty();
 
-                                let mut client = client_state_ref.borrow_mut();
                                 client.apply_telemetry_response(resp);
 
                                 let can_sync_controls = pending_before == 0
@@ -422,7 +434,7 @@ pub fn app() -> Html {
                                     }
                                 }
 
-                                history_state.set(client.history.clone());
+                                history_state.set(client.recent_history(CHART_HISTORY_WINDOW));
                             }
                         });
                     } else {
@@ -437,20 +449,31 @@ pub fn app() -> Html {
                             (client.latest_seq_id, client.epoch)
                         };
                         let resp = s.telemetry_since(since, ep);
-                        if !resp.samples.is_empty() {
-                            if let Some(last) = resp.samples.last().cloned() {
+                        if !resp.samples.is_empty() || resp.snapshot.is_some() {
+                            let had_snapshot = resp.snapshot.clone();
+                            let mut client = client_state_ref.borrow_mut();
+                            client.apply_telemetry_response(resp);
+                            if let Some(snap) = had_snapshot {
+                                pid_auto_state.set(snap.pid_auto);
+                                pid_sp_state.set(snap.pid_sp_k);
+                                pid_params_state.set((snap.kp, snap.ti, snap.td));
+                                manual_valve_state.set(snap.latest_sample.valve_cmd_pct);
+                                feed_flows.set(s.feed_flows);
+                                active_users.set(snap.active_users.clone());
+                                recent_events.set(snap.recent_events.clone());
+                                latest_sample.set(Some(snap.latest_sample.clone()));
+                                latest_snapshot.set(Some(snap));
+                            } else if let Some(last) = client.latest_sample().cloned() {
                                 if *pid_auto_state {
                                     manual_valve_state.set(last.valve_cmd_pct);
                                 }
                                 latest_sample.set(Some(last));
+                                let snap = s.snapshot();
+                                active_users.set(snap.active_users.clone());
+                                recent_events.set(snap.recent_events.clone());
+                                latest_snapshot.set(Some(snap));
                             }
-                            let mut client = client_state_ref.borrow_mut();
-                            client.apply_telemetry_response(resp);
-                            history_state.set(client.history.clone());
-                            let snap = s.snapshot();
-                            active_users.set(snap.active_users.clone());
-                            recent_events.set(snap.recent_events.clone());
-                            latest_snapshot.set(Some(snap));
+                            history_state.set(client.recent_history(CHART_HISTORY_WINDOW));
                         }
                     }
                 });
@@ -1159,13 +1182,16 @@ pub fn app() -> Html {
                 sim_time.set(restored);
 
                 let mut client = client_state_ref.borrow_mut();
+                client.epoch = snap.epoch;
+                client.latest_seq_id = client.latest_seq_id.max(snap.latest_seq_id);
                 client
                     .history
-                    .retain(|sample| sample.sim_time_s <= restored);
+                    .retain(|sample| sample.sim_time_s <= restored + 1e-9);
                 if client.history.is_empty() {
                     client.history.push(snap.latest_sample.clone());
                 }
-                history_state.set(client.history.clone());
+                client.snapshot = Some(snap.clone());
+                history_state.set(client.recent_history(CHART_HISTORY_WINDOW));
 
                 pid_auto.set(snap.pid_auto);
                 pid_sp.set(snap.pid_sp_k);
@@ -1181,10 +1207,14 @@ pub fn app() -> Html {
     };
 
     let on_export_csv = {
-        let history_state = history_state.clone();
+        let client_state_ref = client_state_ref.clone();
         let selected_reactor = *selected_reactor;
         Callback::from(move |()| {
-            let csv = common::csv::to_csv(&history_state);
+            let client = client_state_ref.borrow();
+            if client.history.is_empty() {
+                return;
+            }
+            let csv = common::csv::to_csv(&client.history);
             let filename =
                 format!("pipesplash_{:?}_telemetria.csv", selected_reactor).to_lowercase();
             let _ = crate::components::export_btn::descargar_csv(&filename, &csv);
@@ -1265,6 +1295,25 @@ pub fn app() -> Html {
         })
     };
 
+    let on_open_pfr_axial = {
+        let show_pfr_axial = show_pfr_axial.clone();
+        let show_left_panel = show_left_panel.clone();
+        let compact = *is_compact_viewport;
+        Callback::from(move |()| {
+            if compact {
+                show_left_panel.set(false);
+            }
+            show_pfr_axial.set(true);
+        })
+    };
+
+    let on_close_pfr_axial = {
+        let show_pfr_axial = show_pfr_axial.clone();
+        Callback::from(move |()| {
+            show_pfr_axial.set(false);
+        })
+    };
+
     let on_toggle_activity = {
         let show_activity_panel = show_activity_panel.clone();
         Callback::from(move |_| {
@@ -1338,7 +1387,7 @@ pub fn app() -> Html {
                                     on_speed_change={on_speed_change}
                                     sim_time={*sim_time}
                                     on_rewind={on_rewind}
-                                    on_export_csv={on_export_csv}
+                                    on_export_csv={on_export_csv.clone()}
                                     focus_mode={*focus_mode}
                                     on_toggle_focus={on_toggle_focus}
                                     show_left_panel={*show_left_panel}
@@ -1351,8 +1400,9 @@ pub fn app() -> Html {
                                     has_alarm={has_alarm}
                                 >
                                     <crate::components::export_btn::ExportBtn
-                                        samples={(*history_state).clone()}
+                                        has_data={!history_state.is_empty()}
                                         reactor_name={Some(format!("{:?}", *selected_reactor).to_lowercase())}
+                                        on_custom_export={Some(on_export_csv)}
                                     />
                                 </TimeBar>
                                 <div class="flex-1 flex overflow-hidden p-1.5 sm:p-2.5 lg:p-3 gap-2 lg:gap-2.5 relative min-h-0">
@@ -1384,7 +1434,10 @@ pub fn app() -> Html {
                                                         on_apply_scenario={on_apply_scenario}
                                                         on_apply_disturbance={on_apply_disturbance}
                                                         on_open_van_heerden={on_open_van_heerden.clone()}
+                                                        on_open_pfr_axial={on_open_pfr_axial.clone()}
                                                         on_go_to_lobby={on_go_to_lobby.clone()}
+                                                        batch_phase={latest_sample.as_ref().and_then(|s| s.batch_phase)}
+                                                        on_batch_op={on_batch_op}
                                                         is_lobby={false}
                                                         on_close_drawer={Some(Callback::from(move |()| show_left_close.set(false)))}
                                                     />
@@ -1456,18 +1509,6 @@ pub fn app() -> Html {
                                                                     history={(*history_state).clone()}
                                                                     current={(*latest_sample).clone()}
                                                                 />
-                                                                {
-                                                                    if *selected_reactor == ReactorType::Pfr {
-                                                                        html! {
-                                                                            <PfrAxialChart
-                                                                                axial_ca={pfr_axial_ca}
-                                                                                axial_t={pfr_axial_t}
-                                                                            />
-                                                                        }
-                                                                    } else {
-                                                                        html! {}
-                                                                    }
-                                                                }
                                                             </div>
                                                         }
                                                     </div>
@@ -1503,7 +1544,6 @@ pub fn app() -> Html {
                                                         flow_a={feed_flows.0}
                                                         flow_b={feed_flows.1}
                                                         stiffness_warning={latest_sample.as_ref().is_some_and(|s| s.stiffness_warning)}
-                                                        batch_phase={latest_sample.as_ref().and_then(|s| s.batch_phase)}
                                                         zoom_state={*zoom_state}
                                                         cutaway_active={*cutaway_state}
                                                         on_toggle_pid_mode={on_toggle_pid_mode}
@@ -1513,7 +1553,6 @@ pub fn app() -> Html {
                                                         on_feed_change={on_feed_change}
                                                         on_toggle_closeup={on_toggle_closeup}
                                                         on_toggle_cutaway={on_toggle_cutaway}
-                                                        on_batch_op={on_batch_op}
                                                         on_close_drawer={Some(Callback::from(move |()| show_right_close.set(false)))}
                                                     />
                                                 </div>
@@ -1550,6 +1589,20 @@ pub fn app() -> Html {
                             cb_live={sample_ref.map(|s| s.cb)}
                             pid_sp={Some(*pid_sp)}
                             is_batch={*selected_reactor == ReactorType::Batch}
+                        />
+                    }
+                } else {
+                    html! {}
+                }
+            }
+
+            {
+                if *show_pfr_axial && *selected_reactor == ReactorType::Pfr {
+                    html! {
+                        <PfrAxialModal
+                            on_close={on_close_pfr_axial}
+                            axial_ca={pfr_axial_ca}
+                            axial_t={pfr_axial_t}
                         />
                     }
                 } else {

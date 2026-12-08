@@ -246,6 +246,10 @@ impl<S: StateVector, D: Dynamics<S>> RoomSimulator<S, D> {
         self.last_cmd = clamped_v;
         self.inputs.fj = self.valve.flow();
         self.pid.reset_at(t_now, self.pid_sp, clamped_v);
+        if self.checkpoints.back().is_some_and(|c| c.ticks == self.ticks) {
+            self.checkpoints.pop_back();
+            self.push_checkpoint();
+        }
     }
 
     #[allow(clippy::too_many_arguments)]

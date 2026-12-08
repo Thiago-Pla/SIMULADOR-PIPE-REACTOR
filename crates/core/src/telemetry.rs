@@ -45,7 +45,7 @@ impl TelemetryLog {
             capacity: cap,
             current_epoch: 1,
             next_seq_id: 1,
-            buffer: VecDeque::with_capacity(cap),
+            buffer: VecDeque::with_capacity(cap.min(4_096)),
         }
     }
 
@@ -112,6 +112,11 @@ impl TelemetryLog {
     #[must_use]
     pub fn current_epoch(&self) -> u64 {
         self.current_epoch
+    }
+
+    #[must_use]
+    pub fn last_assigned_seq_id(&self) -> u64 {
+        self.next_seq_id.saturating_sub(1)
     }
 
     #[must_use]

@@ -51,23 +51,33 @@ pub fn generar_nombre_archivo(reactor_name: Option<&str>) -> String {
 
 #[derive(Properties, PartialEq, Clone)]
 pub struct ExportBtnProps {
+    #[prop_or_default]
     pub samples: Vec<TelemetrySample>,
+    #[prop_or(false)]
+    pub has_data: bool,
     #[prop_or_default]
     pub reactor_name: Option<String>,
     #[prop_or_default]
     pub on_export: Option<Callback<()>>,
+    #[prop_or_default]
+    pub on_custom_export: Option<Callback<()>>,
 }
 
 #[function_component(ExportBtn)]
 pub fn export_btn(props: &ExportBtnProps) -> Html {
-    let is_disabled = props.samples.is_empty();
+    let is_disabled = props.samples.is_empty() && !props.has_data;
 
     let samples = props.samples.clone();
     let reactor_name = props.reactor_name.clone();
     let on_export = props.on_export.clone();
+    let on_custom_export = props.on_custom_export.clone();
 
     let onclick = Callback::from(move |e: MouseEvent| {
         e.prevent_default();
+        if let Some(custom_cb) = &on_custom_export {
+            custom_cb.emit(());
+            return;
+        }
         if samples.is_empty() {
             return;
         }

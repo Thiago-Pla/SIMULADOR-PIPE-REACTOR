@@ -1,6 +1,7 @@
-use common::protocol::dto::{PerturbationKind, ReactorType, ScenarioKind};
+use common::protocol::dto::{BatchOpDto, BatchPhaseDto, PerturbationKind, ReactorType, ScenarioKind};
 use yew::prelude::*;
 
+use crate::components::batch_panel::BatchPanel;
 use crate::components::fiuba_medallion::FiubaMedallion;
 
 #[derive(Properties, PartialEq)]
@@ -13,7 +14,13 @@ pub struct ScenariosPanelProps {
     #[prop_or_default]
     pub on_apply_disturbance: Callback<PerturbationKind>,
     pub on_open_van_heerden: Callback<()>,
+    #[prop_or_default]
+    pub on_open_pfr_axial: Callback<()>,
     pub on_go_to_lobby: Callback<()>,
+    #[prop_or_default]
+    pub batch_phase: Option<BatchPhaseDto>,
+    #[prop_or_default]
+    pub on_batch_op: Callback<BatchOpDto>,
     #[prop_or_default]
     pub is_lobby: bool,
     #[prop_or_default]
@@ -24,20 +31,9 @@ pub struct ScenariosPanelProps {
 pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
     let _on_go_to_lobby = props.on_go_to_lobby.clone();
     let on_open_van_heerden = props.on_open_van_heerden.clone();
+    let on_open_pfr_axial = props.on_open_pfr_axial.clone();
     let on_apply_scenario = props.on_apply_scenario.clone();
     let on_apply_disturbance = props.on_apply_disturbance.clone();
-
-    let reactor_name_str = match props.current_reactor {
-        ReactorType::Cstr => "CSTR (Tanque)",
-        ReactorType::Batch => "BATCH (Lotes)",
-        ReactorType::Pfr => "PFR (Tubular)",
-    };
-
-    let volume_str = match props.current_reactor {
-        ReactorType::Cstr => "1000.0 L (1.0 m³)",
-        ReactorType::Batch => "1000.0 L (V_max)",
-        ReactorType::Pfr => "19 Tubos · 20 Cel.",
-    };
 
     html! {
         <aside class="w-full h-full flex flex-col gap-2.5 p-2.5 sm:p-3 bg-[#080d14]/70 backdrop-blur-md text-xs text-[var(--ink)] select-none overflow-y-auto">
@@ -72,35 +68,22 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
             </div>
 
-            <section class="jf-card p-3 flex flex-col gap-2">
-                <div class="jf-ct">
-                    <span>{ "ESPECIFICACIONES" }</span>
-                    <small>{ "01" }</small>
-                </div>
-                <div class="flex flex-col text-[11px]">
-                    <div class="flex items-center justify-between py-1.5 border-b border-[var(--line)]">
-                        <span class="text-[var(--mid)] font-medium">{ "Unidad" }</span>
-                        <span class="font-semibold text-[var(--ink)]">{ reactor_name_str }</span>
-                    </div>
-                    <div class="flex items-center justify-between py-1.5 border-b border-[var(--line)]">
-                        <span class="text-[var(--mid)] font-medium">{ "Volumen" }</span>
-                        <span class="font-semibold text-[var(--ink)]">{ volume_str }</span>
-                    </div>
-                    <div class="flex items-center justify-between py-1.5 border-b border-[var(--line)]">
-                        <span class="text-[var(--mid)] font-medium">{ "Solver ODE" }</span>
-                        <span class="font-semibold text-[var(--teal)]">{ "Dopri5 + BDF1" }</span>
-                    </div>
-                    <div class="flex items-center justify-between pt-1.5">
-                        <span class="text-[var(--mid)] font-medium">{ "Régimen" }</span>
-                        <span class="font-semibold text-[var(--ink)]">{ "RK45 Adapt." }</span>
-                    </div>
-                </div>
-            </section>
+            {
+                if props.current_reactor == ReactorType::Batch {
+                    html! {
+                        <BatchPanel
+                            current_phase={props.batch_phase}
+                            on_batch_op={props.on_batch_op.clone()}
+                        />
+                    }
+                } else {
+                    html! {}
+                }
+            }
 
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "ESCENARIOS" }</span>
-                    <small>{ "02" }</small>
                 </div>
                 <div class="flex flex-col gap-1.5">
                     <button
@@ -141,8 +124,8 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
 
                 {
-                    if props.current_reactor == ReactorType::Cstr {
-                        html! {
+                    match props.current_reactor {
+                        ReactorType::Cstr => html! {
                             <button
                                 onclick={Callback::from(move |_| on_open_van_heerden.emit(()))}
                                 class="jf-btn w-full flex items-center justify-between !border-[var(--teal)] hover:!border-[var(--coral)] !bg-[#101c28]/90 !py-2 mt-1"
@@ -154,11 +137,23 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                                     </svg>
                                     <span class="font-semibold text-[var(--ink)]">{ "Curvas van Heerden" }</span>
                                 </div>
-                                <span class="text-[var(--coral)] font-bold">{ "→" }</span>
                             </button>
-                        }
-                    } else {
-                        html! {}
+                        },
+                        ReactorType::Pfr => html! {
+                            <button
+                                onclick={Callback::from(move |_| on_open_pfr_axial.emit(()))}
+                                class="jf-btn w-full flex items-center justify-between !border-[var(--teal)] hover:!border-[var(--coral)] !bg-[#101c28]/90 !py-2 mt-1"
+                            >
+                                <div class="flex items-center gap-2">
+                                    <svg class="w-4 h-4 text-[var(--coral)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                                        <path d="M3 3v18h18" />
+                                        <path d="M5 15l4-6 4 3 6-7" />
+                                    </svg>
+                                    <span class="font-semibold text-[var(--ink)]">{ "Perfil Axial (Hot Spot)" }</span>
+                                </div>
+                            </button>
+                        },
+                        ReactorType::Batch => html! {},
                     }
                 }
             </section>
@@ -166,7 +161,6 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
             <section class="jf-card p-3 flex flex-col gap-2">
                 <div class="jf-ct">
                     <span>{ "PERTURBACIONES" }</span>
-                    <small>{ "03" }</small>
                 </div>
                 <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">
                     <button

@@ -141,7 +141,7 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                                                 </div>
                                             </div>
                                             <div class="text-[var(--ink)] font-normal break-words mt-0.5">
-                                                { format!("→ {}", evt.description) }
+                                                { &evt.description }
                                             </div>
                                         </div>
                                     }

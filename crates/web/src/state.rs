@@ -4,7 +4,8 @@ use common::protocol::dto::{
     TelemetryResponse, TelemetrySample,
 };
 
-pub const MAX_HISTORY_SAMPLES: usize = 3000;
+pub const MAX_HISTORY_SAMPLES: usize = 100_000;
+const INITIAL_HISTORY_CAPACITY: usize = 1_024;
 
 const API_ROOMS_BASE_PATH: &str = "/api/rooms";
 const HEADER_CONTENT_TYPE: &str = "Content-Type";
@@ -226,7 +227,7 @@ impl ClientState {
             epoch: 1,
             latest_seq_id: 0,
             speed: SimSpeed::X1,
-            history: Vec::with_capacity(MAX_HISTORY_SAMPLES),
+            history: Vec::with_capacity(INITIAL_HISTORY_CAPACITY),
             snapshot: None,
             control_state: None,
             active_users: Vec::new(),
@@ -244,11 +245,15 @@ impl ClientState {
     }
 
     pub fn apply_telemetry_response(&mut self, response: TelemetryResponse) {
-        if response.epoch != self.epoch {
+        if response.epoch < self.epoch {
+            return;
+        }
+
+        if response.epoch > self.epoch {
             match response.rewound_to_sim_time_s {
                 Some(target_sim_time) => {
                     self.history
-                        .retain(|sample| sample.sim_time_s <= target_sim_time);
+                        .retain(|sample| sample.sim_time_s <= target_sim_time + 1e-9);
                 }
                 None => self.history.clear(),
             }
@@ -256,12 +261,26 @@ impl ClientState {
         }
 
         if let Some(snapshot) = response.snapshot {
+            let snap_sample = snapshot.latest_sample.clone();
             self.apply_snapshot(snapshot);
+            let should_push = self.history.is_empty()
+                || (snap_sample.seq_id > 0
+                    && self
+                        .history
+                        .last()
+                        .is_none_or(|last| snap_sample.seq_id > last.seq_id));
+            if should_push {
+                self.history.push(snap_sample);
+            }
         }
 
         for sample in response.samples {
             if sample.seq_id > self.latest_seq_id {
                 self.latest_seq_id = sample.seq_id;
+                if let Some(prev) = self.history.last_mut() {
+                    prev.axial_ca = None;
+                    prev.axial_t = None;
+                }
                 self.history.push(sample);
             }
         }
@@ -306,6 +325,12 @@ impl ClientState {
     #[must_use]
     pub fn latest_sample(&self) -> Option<&TelemetrySample> {
         self.history.last()
+    }
+
+    #[must_use]
+    pub fn recent_history(&self, max_len: usize) -> Vec<TelemetrySample> {
+        let start = self.history.len().saturating_sub(max_len);
+        self.history[start..].to_vec()
     }
 }
 
@@ -422,5 +447,86 @@ mod tests {
         assert_eq!(snap.ca0, 3000.0);
         assert_eq!(snap.cb0, 1000.0);
         assert_eq!(snap.latest_sample.valve_cmd_pct, 72.0);
+    }
+
+    #[test]
+    fn test_client_state_rewind_and_stale_epoch_handling() {
+        use common::protocol::dto::CreateRoomRequest;
+        use room::Sala;
+
+        let mut sala = Sala::new(
+            "TEST".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Cstr,
+                seed: 42,
+            },
+        );
+        sala.speed = SimSpeed::X10;
+
+        let mut client = ClientState::new("TEST".to_string(), ReactorType::Cstr);
+        let init_snap = sala.snapshot();
+        client.epoch = init_snap.epoch;
+        client.latest_seq_id = init_snap.latest_seq_id;
+        client.history.push(init_snap.latest_sample.clone());
+
+        for _ in 0..5 {
+            sala.tick();
+            let resp = sala.telemetry_since(client.latest_seq_id, client.epoch);
+            client.apply_telemetry_response(resp);
+        }
+        assert_eq!(client.epoch, 1);
+        assert!((client.latest_sample().unwrap().sim_time_s - 5.0).abs() < 1e-6);
+
+        let stale_resp = TelemetryResponse {
+            epoch: 1,
+            speed: SimSpeed::X10,
+            rewound_to_sim_time_s: None,
+            samples: Vec::new(),
+            snapshot: None,
+            control_state: None,
+            active_users: Vec::new(),
+            recent_events: Vec::new(),
+        };
+
+        let restored = sala.rewind_to(2.0);
+        assert!((restored - 2.0).abs() < 1e-6);
+
+        let rewind_resp = sala.telemetry_since(client.latest_seq_id, client.epoch);
+        assert_eq!(rewind_resp.epoch, 2);
+        assert!(rewind_resp.snapshot.is_some());
+        client.apply_telemetry_response(rewind_resp);
+        assert_eq!(client.epoch, 2);
+        assert!(
+            client
+                .history
+                .iter()
+                .all(|s| s.sim_time_s <= 2.0 + 1e-9)
+        );
+
+        let history_len_before_stale = client.history.len();
+        client.apply_telemetry_response(stale_resp);
+        assert_eq!(client.epoch, 2);
+        assert_eq!(client.history.len(), history_len_before_stale);
+
+        sala.tick();
+        let next_resp = sala.telemetry_since(client.latest_seq_id, client.epoch);
+        assert!(next_resp.snapshot.is_none());
+        assert_eq!(next_resp.samples.len(), 10);
+        client.apply_telemetry_response(next_resp);
+        assert!((client.latest_sample().unwrap().sim_time_s - 3.0).abs() < 1e-6);
+
+        sala.rewind_to(0.0);
+        let zero_resp = sala.telemetry_since(client.latest_seq_id, client.epoch);
+        assert_eq!(zero_resp.epoch, 3);
+        client.apply_telemetry_response(zero_resp);
+        assert_eq!(client.epoch, 3);
+        assert!(!client.history.is_empty());
+
+        sala.tick();
+        let after_zero_resp = sala.telemetry_since(client.latest_seq_id, client.epoch);
+        assert!(after_zero_resp.snapshot.is_none());
+        assert_eq!(after_zero_resp.samples.len(), 10);
+        client.apply_telemetry_response(after_zero_resp);
+        assert!((client.latest_sample().unwrap().sim_time_s - 1.0).abs() < 1e-6);
     }
 }

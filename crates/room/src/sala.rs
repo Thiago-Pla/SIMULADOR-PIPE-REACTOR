@@ -13,7 +13,7 @@ use simulator_core::sim::RoomSimulator;
 use simulator_core::telemetry::{TelemetryData, TelemetryLog};
 use simulator_core::types::{BatchOp, BatchPhase, Inputs, PFR_CELLS, PfrState, State};
 
-pub const DEFAULT_TELEMETRY_CAPACITY: usize = 10_000;
+pub const DEFAULT_TELEMETRY_CAPACITY: usize = 100_000;
 pub const MAX_ROOM_EVENTS: usize = 50;
 
 pub enum RoomReactor {
@@ -131,6 +131,14 @@ impl RoomReactor {
             RoomReactor::Cstr { simulator } => simulator.sim_time_s(),
             RoomReactor::Batch { simulator, .. } => simulator.sim_time_s(),
             RoomReactor::Pfr { simulator } => simulator.sim_time_s(),
+        }
+    }
+
+    pub fn epoch(&self) -> u64 {
+        match self {
+            RoomReactor::Cstr { simulator } => simulator.epoch(),
+            RoomReactor::Batch { simulator, .. } => simulator.epoch(),
+            RoomReactor::Pfr { simulator } => simulator.epoch(),
         }
     }
 
@@ -615,7 +623,7 @@ impl Sala {
             reactor_type: self.reactor_type,
             batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
             epoch: self.log.current_epoch(),
-            latest_seq_id: latest_sample.seq_id,
+            latest_seq_id: self.log.last_assigned_seq_id(),
             sim_time_s: self.reactor.simulation_time_seconds(),
             speed: self.speed,
             pid_auto: self.reactor.is_pid_auto(),
@@ -661,10 +669,14 @@ impl Sala {
         let steps = steps_for_speed(self.speed);
         let mut samples = Vec::with_capacity(steps);
 
-        for _ in 0..steps {
+        for idx in 0..steps {
             self.reactor.step();
 
-            let (axial_ca, axial_t) = self.reactor.axial_profiles();
+            let (axial_ca, axial_t) = if idx + 1 == steps {
+                self.reactor.axial_profiles()
+            } else {
+                (None, None)
+            };
             let data = TelemetryData {
                 t_sim: self.reactor.simulation_time_seconds(),
                 temp_real: self.reactor.real_temperature_k(),
@@ -706,7 +718,11 @@ impl Sala {
     }
 
     pub fn rewind_to_by(&mut self, user_name: Option<&str>, target_sim_time_s: f64) -> f64 {
-        let (_, restored_t) = self.reactor.rewind_to(target_sim_time_s);
+        let prev_epoch = self.reactor.epoch();
+        let (new_epoch, restored_t) = self.reactor.rewind_to(target_sim_time_s);
+        if new_epoch == prev_epoch {
+            return restored_t;
+        }
         if self.reactor_type != ReactorType::Batch {
             let inp = self.reactor.inputs();
             self.feed_flows = flows_from_feed(inp.f, inp.ca0, inp.cb0);
@@ -975,14 +991,21 @@ impl Sala {
     }
 
     pub fn telemetry_since(&self, since_seq: u64, client_epoch: u64) -> TelemetryResponse {
-        let (axial_ca, axial_t) = self.reactor.axial_profiles();
         let ctrl = self.control_state();
 
         match self.log.get_since(since_seq, client_epoch) {
             Ok(raw_samples) => {
+                let len = raw_samples.len();
+                let (mut axial_ca, mut axial_t) = if len > 0 {
+                    self.reactor.axial_profiles()
+                } else {
+                    (None, None)
+                };
                 let samples = raw_samples
                     .into_iter()
-                    .map(|s| -> TelemetrySample {
+                    .enumerate()
+                    .map(|(idx, s)| -> TelemetrySample {
+                        let is_last = idx + 1 == len;
                         TelemetrySample {
                             seq_id: s.seq_id,
                             epoch: s.epoch,
@@ -996,8 +1019,8 @@ impl Sala {
                             pid_sp: s.data.consigna,
                             stiffness_warning: s.data.rigidez,
                             batch_phase: s.data.fase_lote.map(to_batch_phase_dto),
-                            axial_ca: axial_ca.clone(),
-                            axial_t: axial_t.clone(),
+                            axial_ca: if is_last { axial_ca.take() } else { None },
+                            axial_t: if is_last { axial_t.take() } else { None },
                         }
                     })
                     .collect();
@@ -1027,7 +1050,6 @@ impl Sala {
     }
 
     pub fn export_csv(&self) -> String {
-        let (axial_ca, axial_t) = self.reactor.axial_profiles();
         let samples: Vec<TelemetrySample> = self
             .log
             .all_samples()
@@ -1046,8 +1068,8 @@ impl Sala {
                     pid_sp: s.data.consigna,
                     stiffness_warning: s.data.rigidez,
                     batch_phase: s.data.fase_lote.map(to_batch_phase_dto),
-                    axial_ca: axial_ca.clone(),
-                    axial_t: axial_t.clone(),
+                    axial_ca: None,
+                    axial_t: None,
                 }
             })
             .collect();
@@ -1866,5 +1888,58 @@ mod tests {
         assert!((ctrl.f - 0.020).abs() < 1e-9);
         assert!((ctrl.ca0 - 3000.0).abs() < 1e-9);
         assert!((ctrl.cb0 - 1000.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_rewind_to_zero_and_consecutive_rewinds_preserve_seq_continuity() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 42,
+        };
+        let mut sala = Sala::new("sala-rewind-seq".to_string(), req);
+        sala.speed = SimSpeed::X10;
+
+        for _ in 0..3 {
+            sala.tick();
+        }
+        assert_eq!(sala.log.last_assigned_seq_id(), 30);
+
+        let t1 = sala.rewind_to(1.0);
+        assert!((t1 - 1.0).abs() < 1e-9);
+        assert_eq!(sala.log.current_epoch(), 2);
+        sala.tick();
+        assert_eq!(sala.log.last_assigned_seq_id(), 40);
+
+        let t0 = sala.rewind_to(0.0);
+        assert!((t0 - 0.0).abs() < 1e-9);
+        assert_eq!(sala.log.current_epoch(), 3);
+        let snap = sala.snapshot();
+        assert_eq!(snap.latest_seq_id, 40);
+
+        sala.tick();
+        let resp = sala.telemetry_since(snap.latest_seq_id, snap.epoch);
+        assert!(resp.snapshot.is_none());
+        assert_eq!(resp.samples.len(), 10);
+        assert_eq!(resp.samples[0].seq_id, 41);
+        assert!((resp.samples[9].sim_time_s - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_rewind_to_future_is_noop_for_epoch_and_events() {
+        let req = CreateRoomRequest {
+            reactor_type: ReactorType::Cstr,
+            seed: 42,
+        };
+        let mut sala = Sala::new("sala-future".to_string(), req);
+        sala.speed = SimSpeed::X10;
+        sala.tick();
+
+        let epoch_before = sala.log.current_epoch();
+        let events_before = sala.events.len();
+        let restored = sala.rewind_to(5.0);
+
+        assert!((restored - 1.0).abs() < 1e-9);
+        assert_eq!(sala.log.current_epoch(), epoch_before);
+        assert_eq!(sala.events.len(), events_before);
     }
 }

@@ -118,16 +118,23 @@ export class ReactorScene {
     this._tmpCol2 = new THREE.Color();
     this._tmpCol3 = new THREE.Color();
 
+    // Detección adaptativa de capacidad de dispositivo (móviles / gama baja)
+    const initW = container.clientWidth || window.innerWidth || 800;
+    const initH = container.clientHeight || window.innerHeight || 600;
+    const hwCores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 8) : 8;
+    const devMem = typeof navigator !== 'undefined' ? (navigator.deviceMemory || 8) : 8;
+    this._isLowPower = initW < 768 || hwCores <= 4 || devMem <= 4;
+    const maxDpr = this._isLowPower ? 1.0 : 1.5;
+    this._currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+
     // Inicializar WebGL Renderer
     const renderer = (this.renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
-      antialias: true,
-      powerPreference: 'high-performance',
+      antialias: !this._isLowPower,
+      powerPreference: this._isLowPower ? 'default' : 'high-performance',
     }));
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    const initW = container.clientWidth || window.innerWidth || 800;
-    const initH = container.clientHeight || window.innerHeight || 600;
+    renderer.setPixelRatio(this._currentDpr);
     this.viewportW = initW;
     this.viewportH = initH;
     this.aspect = initW / Math.max(initH, 1);
@@ -171,10 +178,58 @@ export class ReactorScene {
     this._initInteractions();
 
     this.clock = new THREE.Clock();
+    this._disposed = false;
+    this._pausedByVisibility = false;
+    this._avgFrameMs = 16.6;
+    this._slowFrames = 0;
+
     this._loop = (now) => {
+      if (this._disposed || this._pausedByVisibility) {
+        this.animId = 0;
+        return;
+      }
       this.animId = requestAnimationFrame(this._loop);
-      this._tick(Math.min(this.clock.getDelta(), 0.08), now);
+      const rawDt = this.clock.getDelta();
+      const frameMs = rawDt * 1000.0;
+      if (frameMs > 1.0 && frameMs < 250.0) {
+        this._avgFrameMs = this._avgFrameMs * 0.92 + frameMs * 0.08;
+        if (this._avgFrameMs > 40.0) {
+          this._slowFrames += 1;
+          if (this._slowFrames >= 90 && this._currentDpr > 0.75) {
+            this._currentDpr = Math.max(0.75, +(this._currentDpr - 0.25).toFixed(2));
+            this.renderer.setPixelRatio(this._currentDpr);
+            this._slowFrames = 0;
+          }
+        } else {
+          this._slowFrames = 0;
+        }
+      }
+      this._tick(Math.min(rawDt, 0.08), now);
     };
+
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (this._disposed) return;
+          if (document.hidden) {
+            this._pausedByVisibility = true;
+            if (this.animId) {
+              cancelAnimationFrame(this.animId);
+              this.animId = 0;
+            }
+          } else {
+            this._pausedByVisibility = false;
+            this.clock.getDelta();
+            if (!this.animId) {
+              this.animId = requestAnimationFrame(this._loop);
+            }
+          }
+        },
+        { signal: this.abortCtrl.signal }
+      );
+    }
+
     this.animId = requestAnimationFrame(this._loop);
 
     this.ro = new ResizeObserver(() => this._resize());
@@ -198,11 +253,11 @@ export class ReactorScene {
       }),
       darkSteel: m('#475569', 0.60, 0.40, { clippingPlanes: clip, side: THREE.DoubleSide }),
       copper: m('#d97706', 0.80, 0.30, { clippingPlanes: clip }),
-      motor: m('#f59e0b', 0.40, 0.45),
-      shaft: m('#2563eb', 0.55, 0.35),
-      blade: m('#f59e0b', 0.45, 0.40),
-      valveBody: m('#1e40af', 0.55, 0.35),
-      valveWheel: m('#f59e0b', 0.50, 0.35),
+      motor: m('#94a3b8', 0.72, 0.30),
+      shaft: m('#e2e8f0', 0.80, 0.22),
+      blade: m('#cbd5e1', 0.75, 0.28),
+      valveBody: m('#94a3b8', 0.72, 0.32),
+      valveWheel: m('#e2e8f0', 0.78, 0.24),
       led: new THREE.MeshStandardMaterial({
         color: 0x22c55e,
         emissive: 0x22c55e,
@@ -1231,7 +1286,9 @@ export class ReactorScene {
   }
 
   dispose() {
+    this._disposed = true;
     cancelAnimationFrame(this.animId);
+    this.animId = 0;
     if (this.ro) this.ro.disconnect();
     this.abortCtrl.abort();
 

@@ -81,6 +81,64 @@ pub struct PfrAxialChartProps {
     pub axial_ca: Vec<f64>,
     #[prop_or_default]
     pub axial_t: Vec<f64>,
+    #[prop_or(false)]
+    pub in_modal: bool,
+}
+
+#[derive(Properties, PartialEq, Clone)]
+pub struct PfrAxialModalProps {
+    pub on_close: Callback<()>,
+    #[prop_or_default]
+    pub axial_ca: Vec<f64>,
+    #[prop_or_default]
+    pub axial_t: Vec<f64>,
+}
+
+#[function_component(PfrAxialModal)]
+pub fn pfr_axial_modal(props: &PfrAxialModalProps) -> Html {
+    let on_close_click = {
+        let cb = props.on_close.clone();
+        Callback::from(move |_| cb.emit(()))
+    };
+
+    html! {
+        <div
+            onclick={on_close_click.clone()}
+            class="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-xs p-2 sm:p-4 select-none"
+        >
+            <div
+                onclick={Callback::from(|e: MouseEvent| e.stop_propagation())}
+                class="jf-card !bg-[#0c141d]/95 border border-[var(--line)] rounded-2xl shadow-2xl max-w-3xl w-full p-3 sm:p-6 text-xs text-[var(--ink)] max-h-[92dvh] overflow-y-auto"
+            >
+                <div class="jf-ct !mb-2">
+                    <span>{ "PERFIL AXIAL PFR (20 CELDAS)" }</span>
+                </div>
+                <div class="flex items-start justify-between gap-3 mb-3 border-b border-[var(--line)] pb-2.5">
+                    <div>
+                        <h2 class="font-display text-lg sm:text-xl font-bold tracking-tight text-[var(--ink)]">
+                            { "Perfil Axial de Temperatura y Punto Caliente (Hot Spot)" }
+                        </h2>
+                        <p class="font-mono text-[10.5px] sm:text-[11px] text-[var(--mid)] mt-0.5">
+                            { "Distribución espacial de temperatura a lo largo del reactor tubular PFR (z = 0.0 L a 1.0 L)." }
+                        </p>
+                    </div>
+                    <button
+                        onclick={on_close_click}
+                        class="jf-btn !w-8 !h-8 !p-0 !rounded-full flex items-center justify-center text-sm flex-shrink-0"
+                        title="Cerrar perfil axial"
+                    >
+                        { "✕" }
+                    </button>
+                </div>
+
+                <PfrAxialChart
+                    axial_ca={props.axial_ca.clone()}
+                    axial_t={props.axial_t.clone()}
+                    in_modal={true}
+                />
+            </div>
+        </div>
+    }
 }
 
 #[function_component(PfrAxialChart)]
@@ -119,30 +177,50 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
 
     let hot_x = get_x(hot_spot_idx, n);
     let hot_y_pt = get_y_t(max_t, t_min_scale, t_max_scale);
+    let hot_x_pct = (hot_spot_idx as f64 / denom) * 100.0;
+    let hot_y_pct = ((hot_y_pt - PAD_TOP) / PLOT_H) * 100.0;
 
-    let hot_label_y = if hot_y_pt - 8.0 < PAD_TOP + 4.0 {
-        (hot_y_pt + 14.0).min(PAD_TOP + PLOT_H - 4.0)
+    let hot_label_v_cls = if hot_y_pct < 28.0 {
+        "mt-2.5"
     } else {
-        hot_y_pt - 8.0
+        "-translate-y-full -mt-2"
     };
 
-    let (text_anchor, hot_label_x) = if hot_x < PAD_LEFT + 55.0 {
-        ("start", (hot_x + 6.0).max(PAD_LEFT + 4.0))
-    } else if hot_x > PAD_LEFT + PLOT_W - 55.0 {
-        ("end", (hot_x - 6.0).min(PAD_LEFT + PLOT_W - 4.0))
+    let hot_label_h_cls = if hot_x_pct < 18.0 {
+        "ml-2"
+    } else if hot_x_pct > 82.0 {
+        "-translate-x-full -ml-2"
     } else {
-        ("middle", hot_x)
+        "-translate-x-1/2"
     };
 
     let is_scale_expanded = t_max_scale > DEFAULT_T_MAX + 5.0;
+    let container_cls = if props.in_modal {
+        "select-none flex flex-col"
+    } else {
+        "jf-card p-2 sm:p-3 mx-1.5 sm:mx-2 mb-1.5 sm:mb-2 select-none flex flex-col"
+    };
+    let plot_height_cls = if props.in_modal {
+        "h-48 sm:h-56"
+    } else {
+        "h-24 sm:h-28 xl:h-32"
+    };
 
     html! {
-        <div class="jf-card p-2 sm:p-3 mx-1.5 sm:mx-2 mb-1.5 sm:mb-2 select-none flex flex-col">
-            <div class="jf-ct !mb-1.5">
-                <span>{ "PERFIL AXIAL PFR (20 CELDAS)" }</span>
-                <small>{ "AXIAL" }</small>
-            </div>
-            <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1 sm:mb-2 px-0.5 sm:px-1">
+        <div class={container_cls}>
+            {
+                if !props.in_modal {
+                    html! {
+                        <div class="jf-ct !mb-1.5">
+                            <span>{ "PERFIL AXIAL PFR (20 CELDAS)" }</span>
+                            <small>{ "AXIAL" }</small>
+                        </div>
+                    }
+                } else {
+                    html! {}
+                }
+            }
+            <div class="flex flex-wrap items-center justify-between gap-1 text-xs mb-1.5 sm:mb-2 px-0.5 sm:px-1">
                 <div class="flex flex-wrap items-center gap-1.5 sm:gap-2.5 min-w-0">
                     <span class="font-mono font-semibold text-[11px] sm:text-[11.5px] text-[var(--ink)] tracking-wide truncate">
                         { format!("Punto Caliente en z = {:.2} L", z_hot_spot) }
@@ -170,167 +248,120 @@ pub fn pfr_axial_chart(props: &PfrAxialChartProps) -> Html {
                 </div>
             </div>
 
-            <div class="w-full">
-                <svg
-                    viewBox={format!("0 0 {CHART_WIDTH} {CHART_HEIGHT}")}
-                    preserveAspectRatio="none"
-                    class="w-full h-20 sm:h-24 xl:h-28 block overflow-visible"
-                >
-                    <defs>
-                        <linearGradient id="pfr-temp-grad" x1="0" y1="0" x2="0" y2="1">
-                            <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" />
-                            <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
-                        </linearGradient>
-                    </defs>
+            <div class="w-full flex flex-col">
+                <div class="flex items-stretch w-full">
+                    <div class="w-10 sm:w-11 shrink-0 flex flex-col justify-between items-end pr-2 py-0.5 text-[10px] sm:text-[11px] font-mono font-semibold text-[#8ab0b3] leading-none tabular-nums">
+                        <span>{ format!("{:.0} K", t_max_scale) }</span>
+                        <span>{ format!("{:.0} K", t_mid_scale) }</span>
+                        <span>{ format!("{:.0} K", t_min_scale) }</span>
+                    </div>
 
-                    <rect
-                        x={format!("{:.1}", PAD_LEFT)}
-                        y={format!("{:.1}", PAD_TOP)}
-                        width={format!("{:.1}", PLOT_W)}
-                        height={format!("{:.1}", PLOT_H)}
-                        fill="rgba(8, 13, 20, 0.78)"
-                        stroke="#1c3038"
-                        stroke-width="1.2"
-                        rx="6"
-                    />
+                    <div class={classes!("relative", "flex-1", "min-w-0", plot_height_cls, "rounded-md", "border", "border-[#1c3038]", "bg-[#080d14]/80")}>
+                        <svg
+                            viewBox={format!("{PAD_LEFT} {PAD_TOP} {PLOT_W} {PLOT_H}")}
+                            preserveAspectRatio="none"
+                            class="absolute inset-0 w-full h-full block rounded-md overflow-hidden"
+                        >
+                            <defs>
+                                <linearGradient id="pfr-temp-grad" x1="0" y1="0" x2="0" y2="1">
+                                    <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.22" />
+                                    <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" />
+                                </linearGradient>
+                            </defs>
 
-                    <line
-                        x1={format!("{:.1}", PAD_LEFT)}
-                        y1={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
-                        x2={format!("{:.1}", PAD_LEFT + PLOT_W)}
-                        y2={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
-                        stroke="#1c3038"
-                        stroke-dasharray="4 4"
-                        stroke-width="1.1"
-                    />
-
-                    <text
-                        x={format!("{:.1}", PAD_LEFT - 8.0)}
-                        y={format!("{:.1}", PAD_TOP + 6.0)}
-                        text-anchor="end"
-                        fill="#8ab0b3"
-                        font-size="11.5"
-                        font-weight="600"
-                    >
-                        { format!("{:.0} K", t_max_scale) }
-                    </text>
-                    <text
-                        x={format!("{:.1}", PAD_LEFT - 8.0)}
-                        y={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale) + 4.0)}
-                        text-anchor="end"
-                        fill="#8ab0b3"
-                        font-size="11.5"
-                        font-weight="600"
-                    >
-                        { format!("{:.0} K", t_mid_scale) }
-                    </text>
-                    <text
-                        x={format!("{:.1}", PAD_LEFT - 8.0)}
-                        y={format!("{:.1}", PAD_TOP + PLOT_H)}
-                        text-anchor="end"
-                        fill="#8ab0b3"
-                        font-size="11.5"
-                        font-weight="600"
-                    >
-                        { format!("{:.0} K", t_min_scale) }
-                    </text>
-
-                    <text
-                        x={format!("{:.1}", PAD_LEFT)}
-                        y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
-                        text-anchor="start"
-                        fill="#8ab0b3"
-                        font-size="11.5"
-                        font-weight="600"
-                    >
-                        { "z = 0.0 L (Entrada)" }
-                    </text>
-                    <text
-                        x={format!("{:.1}", PAD_LEFT + PLOT_W / 2.0)}
-                        y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
-                        text-anchor="middle"
-                        fill="#8ab0b3"
-                        font-size="11.5"
-                        font-weight="600"
-                    >
-                        { "z = 0.5 L (Centro)" }
-                    </text>
-                    <text
-                        x={format!("{:.1}", PAD_LEFT + PLOT_W)}
-                        y={format!("{:.1}", PAD_TOP + PLOT_H + 17.0)}
-                        text-anchor="end"
-                        fill="#8ab0b3"
-                        font-size="11.5"
-                        font-weight="600"
-                    >
-                        { "z = 1.0 L (Salida)" }
-                    </text>
-
-                    {
-                        if !axial_t.is_empty() {
-                            let area_path = format!(
-                                "{} L {:.2} {:.2} L {:.2} {:.2} Z",
-                                path_t,
-                                PAD_LEFT + PLOT_W,
-                                PAD_TOP + PLOT_H,
-                                PAD_LEFT,
-                                PAD_TOP + PLOT_H
-                            );
-                            html! {
-                                <path d={area_path} fill="url(#pfr-temp-grad)" />
-                            }
-                        } else {
-                            html! {}
-                        }
-                    }
-
-                    <path d={path_t} fill="none" stroke="#38bdf8" stroke-width="2.5" />
-
-                    <line
-                        x1={format!("{:.2}", hot_x)}
-                        y1={format!("{:.2}", hot_y_pt)}
-                        x2={format!("{:.2}", hot_x)}
-                        y2={format!("{:.2}", PAD_TOP + PLOT_H)}
-                        stroke="#38bdf8"
-                        stroke-dasharray="3 3"
-                        stroke-width="1.5"
-                        opacity="0.85"
-                    />
-
-                    { for axial_t.iter().enumerate().map(|(i, &t)| {
-                        let is_hot = i == hot_spot_idx;
-                        html! {
-                            <circle
-                                key={i}
-                                cx={format!("{:.2}", get_x(i, n))}
-                                cy={format!("{:.2}", get_y_t(t, t_min_scale, t_max_scale))}
-                                r={if is_hot { "5.5" } else { "2.8" }}
-                                fill={if is_hot { "#38bdf8" } else { "#0284c7" }}
-                                stroke={if is_hot { "#080d14" } else { "none" }}
-                                stroke-width="1.8"
+                            <line
+                                x1={format!("{:.1}", PAD_LEFT)}
+                                y1={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
+                                x2={format!("{:.1}", PAD_LEFT + PLOT_W)}
+                                y2={format!("{:.1}", get_y_t(t_mid_scale, t_min_scale, t_max_scale))}
+                                stroke="#1c3038"
+                                stroke-dasharray="4 4"
+                                stroke-width="1.1"
+                                vector-effect="non-scaling-stroke"
                             />
-                        }
-                    }) }
 
-                    <circle
-                        cx={format!("{:.2}", hot_x)}
-                        cy={format!("{:.2}", hot_y_pt)}
-                        r="10.0"
-                        fill="#38bdf8"
-                        fill-opacity="0.22"
-                    />
+                            {
+                                if !axial_t.is_empty() {
+                                    let area_path = format!(
+                                        "{} L {:.2} {:.2} L {:.2} {:.2} Z",
+                                        path_t,
+                                        PAD_LEFT + PLOT_W,
+                                        PAD_TOP + PLOT_H,
+                                        PAD_LEFT,
+                                        PAD_TOP + PLOT_H
+                                    );
+                                    html! {
+                                        <path d={area_path} fill="url(#pfr-temp-grad)" />
+                                    }
+                                } else {
+                                    html! {}
+                                }
+                            }
 
-                    <text
-                        x={format!("{:.2}", hot_label_x)}
-                        y={format!("{:.2}", hot_label_y)}
-                        text-anchor={text_anchor}
-                        fill="#e8f4f3"
-                        font-size="12"
-                        font-weight="700"
-                    >
-                        { format!("PUNTO CALIENTE ({:.1} K)", max_t) }
-                    </text>
-                </svg>
+                            <path
+                                d={path_t}
+                                fill="none"
+                                stroke="#38bdf8"
+                                stroke-width="2.2"
+                                vector-effect="non-scaling-stroke"
+                            />
+
+                            <line
+                                x1={format!("{:.2}", hot_x)}
+                                y1={format!("{:.2}", hot_y_pt)}
+                                x2={format!("{:.2}", hot_x)}
+                                y2={format!("{:.2}", PAD_TOP + PLOT_H)}
+                                stroke="#38bdf8"
+                                stroke-dasharray="3 3"
+                                stroke-width="1.4"
+                                opacity="0.85"
+                                vector-effect="non-scaling-stroke"
+                            />
+                        </svg>
+
+                        <span
+                            class="absolute -translate-x-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-[#38bdf8]/25 pointer-events-none"
+                            style={format!("left: {hot_x_pct:.2}%; top: {hot_y_pct:.2}%;")}
+                        />
+
+                        { for axial_t.iter().enumerate().map(|(i, &t)| {
+                            let is_hot = i == hot_spot_idx;
+                            let x_pct = (i as f64 / denom) * 100.0;
+                            let y_pct = ((get_y_t(t, t_min_scale, t_max_scale) - PAD_TOP) / PLOT_H) * 100.0;
+                            html! {
+                                <span
+                                    key={i}
+                                    class={classes!(
+                                        "absolute", "-translate-x-1/2", "-translate-y-1/2", "rounded-full", "pointer-events-none",
+                                        if is_hot {
+                                            "w-2.5 h-2.5 bg-[#38bdf8] ring-2 ring-[#080d14] z-10"
+                                        } else {
+                                            "w-1.5 h-1.5 bg-[#0284c7]"
+                                        }
+                                    )}
+                                    style={format!("left: {x_pct:.2}%; top: {y_pct:.2}%;")}
+                                />
+                            }
+                        }) }
+
+                        <span
+                            class={classes!(
+                                "absolute", "z-20", "text-[10px]", "sm:text-[11px]", "font-mono", "font-bold",
+                                "text-[#e8f4f3]", "whitespace-nowrap", "pointer-events-none",
+                                hot_label_h_cls, hot_label_v_cls
+                            )}
+                            style={format!("left: {hot_x_pct:.2}%; top: {hot_y_pct:.2}%;")}
+                        >
+                            { format!("PUNTO CALIENTE ({:.1} K)", max_t) }
+                        </span>
+                    </div>
+                </div>
+
+                <div class="pl-10 sm:pl-11 flex items-center justify-between text-[10px] sm:text-[11px] font-mono font-semibold text-[#8ab0b3] mt-1.5">
+                    <span>{ "z = 0.0 L (Entrada)" }</span>
+                    <span>{ "z = 0.5 L (Centro)" }</span>
+                    <span>{ "z = 1.0 L (Salida)" }</span>
+                </div>
             </div>
         </div>
     }
