@@ -496,12 +496,7 @@ mod tests {
         assert!(rewind_resp.snapshot.is_some());
         client.apply_telemetry_response(rewind_resp);
         assert_eq!(client.epoch, 2);
-        assert!(
-            client
-                .history
-                .iter()
-                .all(|s| s.sim_time_s <= 2.0 + 1e-9)
-        );
+        assert!(client.history.iter().all(|s| s.sim_time_s <= 2.0 + 1e-9));
 
         let history_len_before_stale = client.history.len();
         client.apply_telemetry_response(stale_resp);

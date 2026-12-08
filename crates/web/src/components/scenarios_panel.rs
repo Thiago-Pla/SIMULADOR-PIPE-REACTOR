@@ -1,4 +1,6 @@
-use common::protocol::dto::{BatchOpDto, BatchPhaseDto, PerturbationKind, ReactorType, ScenarioKind};
+use common::protocol::dto::{
+    BatchOpDto, BatchPhaseDto, PerturbationKind, ReactorType, ScenarioKind,
+};
 use yew::prelude::*;
 
 use crate::components::batch_panel::BatchPanel;
