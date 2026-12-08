@@ -25,6 +25,8 @@ pub struct ScenariosPanelProps {
     pub on_batch_op: Callback<BatchOpDto>,
     #[prop_or_default]
     pub is_lobby: bool,
+    #[prop_or(false)]
+    pub read_only: bool,
     #[prop_or_default]
     pub on_close_drawer: Option<Callback<()>>,
 }
@@ -36,6 +38,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
     let on_open_pfr_axial = props.on_open_pfr_axial.clone();
     let on_apply_scenario = props.on_apply_scenario.clone();
     let on_apply_disturbance = props.on_apply_disturbance.clone();
+    let is_read_only = props.read_only;
 
     html! {
         <aside class="w-full h-full flex flex-col gap-2.5 p-2.5 sm:p-3 bg-[#080d14]/70 backdrop-blur-md text-xs text-[var(--ink)] select-none overflow-y-auto">
@@ -75,6 +78,7 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                     html! {
                         <BatchPanel
                             current_phase={props.batch_phase}
+                            read_only={is_read_only}
                             on_batch_op={props.on_batch_op.clone()}
                         />
                     }
@@ -89,36 +93,51 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
                 <div class="flex flex-col gap-1.5">
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_scenario.clone();
-                            Callback::from(move |_| cb.emit(ScenarioKind::Startup))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(ScenarioKind::Startup);
+                                }
+                            })
                         }}
                         class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
-                        title="Arranque en frío a 300 K hasta régimen permanente"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Arranque en frío a 300 K hasta régimen permanente" }}
                     >
                         <span class="font-semibold text-[var(--ink)]">{ "Arranque en Frío" }</span>
                         <span class="jf-tag">{ "300 K" }</span>
                     </button>
 
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_scenario.clone();
-                            Callback::from(move |_| cb.emit(ScenarioKind::Servo))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(ScenarioKind::Servo);
+                                }
+                            })
                         }}
                         class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
-                        title="Evaluación de seguimiento de consigna (setpoint)"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Evaluación de seguimiento de consigna (setpoint)" }}
                     >
                         <span class="font-semibold text-[var(--ink)]">{ "Control Servo (SP)" }</span>
                         <span class="jf-tag">{ "340 K" }</span>
                     </button>
 
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_scenario;
-                            Callback::from(move |_| cb.emit(ScenarioKind::Regulatory))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(ScenarioKind::Regulatory);
+                                }
+                            })
                         }}
                         class="jf-btn w-full flex items-center justify-between !text-[10.5px] !normal-case !tracking-normal text-left"
-                        title="Rechazo de perturbación en caudal y temperatura de alimentación"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Rechazo de perturbación en caudal y temperatura de alimentación" }}
                     >
                         <span class="font-semibold text-[var(--ink)]">{ "Regulatorio (Carga)" }</span>
                         <span class="jf-tag hot">{ "350 K" }</span>
@@ -166,45 +185,65 @@ pub fn scenarios_panel(props: &ScenariosPanelProps) -> Html {
                 </div>
                 <div class="grid grid-cols-2 gap-1.5 text-[10.5px]">
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_disturbance.clone();
-                            Callback::from(move |_| cb.emit(PerturbationKind::FeedTempStep { delta_t0_k: 10.0 }))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(PerturbationKind::FeedTempStep { delta_t0_k: 10.0 });
+                                }
+                            })
                         }}
                         class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
-                        title="Inyectar +10 K a temperatura de entrada T0"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Inyectar +10 K a temperatura de entrada T0" }}
                     >
                         { "+10 K (T₀)" }
                     </button>
 
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_disturbance.clone();
-                            Callback::from(move |_| cb.emit(PerturbationKind::FeedFlowStep { delta_f: 0.003 }))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(PerturbationKind::FeedFlowStep { delta_f: 0.003 });
+                                }
+                            })
                         }}
                         class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
-                        title="Aumentar caudal de alimentación un 30%"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Aumentar caudal de alimentación un 30%" }}
                     >
                         { "+30% Caudal" }
                     </button>
 
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_disturbance.clone();
-                            Callback::from(move |_| cb.emit(PerturbationKind::FeedConcStep { delta_ca0: 300.0, delta_cb0: 0.0 }))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(PerturbationKind::FeedConcStep { delta_ca0: 300.0, delta_cb0: 0.0 });
+                                }
+                            })
                         }}
                         class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
-                        title="Pico de concentración +0.3 M (300 mol/m³)"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Pico de concentración +0.3 M (300 mol/m³)" }}
                     >
                         { "+0.3 M Conc. A" }
                     </button>
 
                     <button
+                        disabled={is_read_only}
                         onclick={{
                             let cb = on_apply_disturbance;
-                            Callback::from(move |_| cb.emit(PerturbationKind::JacketTempStep { delta_tj0_k: 8.0 }))
+                            Callback::from(move |_| {
+                                if !is_read_only {
+                                    cb.emit(PerturbationKind::JacketTempStep { delta_tj0_k: 8.0 });
+                                }
+                            })
                         }}
                         class="jf-btn !px-1.5 !py-2 text-center !text-[10px]"
-                        title="Falla temporal en camisa de refrigeración (+8 K)"
+                        title={if is_read_only { "Solo lectura (Visualizador)" } else { "Falla temporal en camisa de refrigeración (+8 K)" }}
                     >
                         { "+8 K Camisa" }
                     </button>

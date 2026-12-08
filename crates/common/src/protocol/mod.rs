@@ -16,16 +16,36 @@ mod tests {
         let req = CreateRoomRequest {
             reactor_type: ReactorType::Cstr,
             seed: 12345,
+            guest_policy: GuestAccessPolicy::ViewerOnly,
         };
         let json = req.to_json();
         let parsed = CreateRoomRequest::from_json(&json).unwrap();
         assert_eq!(req, parsed);
 
+        let legacy_json = Json::Obj(vec![
+            ("reactor_type".to_string(), Json::string("pfr")),
+            ("seed".to_string(), Json::from_u64(7)),
+        ]);
+        let parsed_legacy = CreateRoomRequest::from_json(&legacy_json).unwrap();
+        assert_eq!(
+            parsed_legacy.guest_policy,
+            GuestAccessPolicy::EditorOrViewer
+        );
+
         let res = CreateRoomResponse {
             room_id: "room-abc-123".to_string(),
+            creator_token: Some("ct-deadbeef01234567".to_string()),
         };
         let parsed_res = CreateRoomResponse::from_json(&res.to_json()).unwrap();
         assert_eq!(res, parsed_res);
+
+        let info = RoomInfoResponse {
+            room_id: "room-abc-123".to_string(),
+            reactor_type: ReactorType::Batch,
+            guest_policy: GuestAccessPolicy::ViewerOnly,
+        };
+        let parsed_info = RoomInfoResponse::from_json(&info.to_json()).unwrap();
+        assert_eq!(info, parsed_info);
     }
 
     #[test]
@@ -33,9 +53,60 @@ mod tests {
         let req = JoinRoomRequest {
             user_name: "Docente".to_string(),
             role: Role::Teacher,
+            access_mode: AccessMode::Viewer,
+            creator_token: Some("ct-0011223344556677".to_string()),
         };
         let parsed = JoinRoomRequest::from_json(&req.to_json()).unwrap();
         assert_eq!(req, parsed);
+
+        let legacy_req_json = Json::Obj(vec![
+            ("user_name".to_string(), Json::string("Alumno")),
+            ("role".to_string(), Json::string("student")),
+        ]);
+        let parsed_legacy = JoinRoomRequest::from_json(&legacy_req_json).unwrap();
+        assert_eq!(parsed_legacy.access_mode, AccessMode::Editor);
+        assert_eq!(parsed_legacy.creator_token, None);
+    }
+
+    #[test]
+    fn test_access_mode_and_guest_policy_validation() {
+        assert_eq!(
+            AccessMode::from_json(&Json::string("editor")).unwrap(),
+            AccessMode::Editor
+        );
+        assert_eq!(
+            AccessMode::from_json(&Json::string("viewer")).unwrap(),
+            AccessMode::Viewer
+        );
+        assert_eq!(
+            AccessMode::from_json(&Json::string("visualizador")).unwrap(),
+            AccessMode::Viewer
+        );
+        assert!(matches!(
+            AccessMode::from_json(&Json::string("admin")),
+            Err(ProtocolError::InvalidValue(_))
+        ));
+        assert!(matches!(
+            AccessMode::from_json(&Json::Bool(true)),
+            Err(ProtocolError::InvalidFieldType(_))
+        ));
+
+        assert_eq!(
+            GuestAccessPolicy::from_json(&Json::string("editor_or_viewer")).unwrap(),
+            GuestAccessPolicy::EditorOrViewer
+        );
+        assert_eq!(
+            GuestAccessPolicy::from_json(&Json::string("viewer_only")).unwrap(),
+            GuestAccessPolicy::ViewerOnly
+        );
+        assert!(matches!(
+            GuestAccessPolicy::from_json(&Json::string("invalid")),
+            Err(ProtocolError::InvalidValue(_))
+        ));
+        assert!(matches!(
+            GuestAccessPolicy::from_json(&Json::from_u64(1)),
+            Err(ProtocolError::InvalidFieldType(_))
+        ));
     }
 
     #[test]
@@ -118,6 +189,7 @@ mod tests {
         let active_user = ActiveUserDto {
             user_name: "Alumno1".to_string(),
             role: Role::Student,
+            access_mode: AccessMode::Viewer,
             last_control: Some("valve".to_string()),
         };
 
@@ -132,6 +204,7 @@ mod tests {
         let snapshot = RoomSnapshot {
             room_id: "test-room".to_string(),
             reactor_type: ReactorType::Pfr,
+            guest_policy: GuestAccessPolicy::ViewerOnly,
             batch_phase: None,
             epoch: 1,
             latest_seq_id: 10,
@@ -154,6 +227,8 @@ mod tests {
 
         let join_res = JoinRoomResponse {
             snapshot: snapshot.clone(),
+            assigned_user_name: "Alumno1".to_string(),
+            assigned_access: AccessMode::Viewer,
         };
         let parsed_join = JoinRoomResponse::from_json(&join_res.to_json()).unwrap();
         assert_eq!(join_res, parsed_join);

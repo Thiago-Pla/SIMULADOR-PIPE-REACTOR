@@ -75,6 +75,74 @@ impl FromJson for Role {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AccessMode {
+    #[default]
+    Editor,
+    Viewer,
+}
+
+impl ToJson for AccessMode {
+    fn to_json(&self) -> Json {
+        match self {
+            AccessMode::Editor => Json::string("editor"),
+            AccessMode::Viewer => Json::string("viewer"),
+        }
+    }
+}
+
+impl FromJson for AccessMode {
+    fn from_json(json: &Json) -> Result<Self, ProtocolError> {
+        match json {
+            Json::Str(s) => match s.as_str() {
+                "editor" => Ok(AccessMode::Editor),
+                "viewer" | "visualizador" => Ok(AccessMode::Viewer),
+                other => Err(ProtocolError::InvalidValue(format!(
+                    "Modo de acceso desconocido: '{}'",
+                    other
+                ))),
+            },
+            _ => Err(ProtocolError::InvalidFieldType(
+                "Se esperaba un string para access_mode".to_string(),
+            )),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GuestAccessPolicy {
+    #[default]
+    EditorOrViewer,
+    ViewerOnly,
+}
+
+impl ToJson for GuestAccessPolicy {
+    fn to_json(&self) -> Json {
+        match self {
+            GuestAccessPolicy::EditorOrViewer => Json::string("editor_or_viewer"),
+            GuestAccessPolicy::ViewerOnly => Json::string("viewer_only"),
+        }
+    }
+}
+
+impl FromJson for GuestAccessPolicy {
+    fn from_json(json: &Json) -> Result<Self, ProtocolError> {
+        match json {
+            Json::Str(s) => match s.as_str() {
+                "editor_or_viewer" => Ok(GuestAccessPolicy::EditorOrViewer),
+                "viewer_only" => Ok(GuestAccessPolicy::ViewerOnly),
+                other => Err(ProtocolError::InvalidValue(format!(
+                    "Política de invitados desconocida: '{}'",
+                    other
+                ))),
+            },
+            _ => Err(ProtocolError::InvalidFieldType(
+                "Se esperaba un string para guest_policy".to_string(),
+            )),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SimSpeed {
     Paused,
@@ -293,6 +361,7 @@ impl FromJson for PerturbationKind {
 pub struct CreateRoomRequest {
     pub reactor_type: ReactorType,
     pub seed: u64,
+    pub guest_policy: GuestAccessPolicy,
 }
 
 impl ToJson for CreateRoomRequest {
@@ -300,6 +369,7 @@ impl ToJson for CreateRoomRequest {
         Json::Obj(vec![
             ("reactor_type".to_string(), self.reactor_type.to_json()),
             ("seed".to_string(), Json::from_u64(self.seed)),
+            ("guest_policy".to_string(), self.guest_policy.to_json()),
         ])
     }
 }
@@ -310,18 +380,34 @@ impl FromJson for CreateRoomRequest {
         let reactor_type_json = field(obj, "reactor_type")?;
         let reactor_type = ReactorType::from_json(reactor_type_json)?;
         let seed = get_u64(obj, "seed")?;
-        Ok(CreateRoomRequest { reactor_type, seed })
+        let guest_policy = match opt_field(obj, "guest_policy") {
+            None | Some(Json::Null) => GuestAccessPolicy::EditorOrViewer,
+            Some(j) => GuestAccessPolicy::from_json(j)?,
+        };
+        Ok(CreateRoomRequest {
+            reactor_type,
+            seed,
+            guest_policy,
+        })
     }
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct CreateRoomResponse {
     pub room_id: String,
+    pub creator_token: Option<String>,
 }
 
 impl ToJson for CreateRoomResponse {
     fn to_json(&self) -> Json {
-        Json::Obj(vec![("room_id".to_string(), Json::string(&self.room_id))])
+        let token_json = self
+            .creator_token
+            .as_deref()
+            .map_or(Json::Null, Json::string);
+        Json::Obj(vec![
+            ("room_id".to_string(), Json::string(&self.room_id)),
+            ("creator_token".to_string(), token_json),
+        ])
     }
 }
 
@@ -329,7 +415,45 @@ impl FromJson for CreateRoomResponse {
     fn from_json(json: &Json) -> Result<Self, ProtocolError> {
         let obj = as_object(json)?;
         let room_id = get_str(obj, "room_id")?;
-        Ok(CreateRoomResponse { room_id })
+        let creator_token = get_opt_str(obj, "creator_token")?;
+        Ok(CreateRoomResponse {
+            room_id,
+            creator_token,
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RoomInfoResponse {
+    pub room_id: String,
+    pub reactor_type: ReactorType,
+    pub guest_policy: GuestAccessPolicy,
+}
+
+impl ToJson for RoomInfoResponse {
+    fn to_json(&self) -> Json {
+        Json::Obj(vec![
+            ("room_id".to_string(), Json::string(&self.room_id)),
+            ("reactor_type".to_string(), self.reactor_type.to_json()),
+            ("guest_policy".to_string(), self.guest_policy.to_json()),
+        ])
+    }
+}
+
+impl FromJson for RoomInfoResponse {
+    fn from_json(json: &Json) -> Result<Self, ProtocolError> {
+        let obj = as_object(json)?;
+        let room_id = get_str(obj, "room_id")?;
+        let reactor_type = ReactorType::from_json(field(obj, "reactor_type")?)?;
+        let guest_policy = match opt_field(obj, "guest_policy") {
+            None | Some(Json::Null) => GuestAccessPolicy::EditorOrViewer,
+            Some(j) => GuestAccessPolicy::from_json(j)?,
+        };
+        Ok(RoomInfoResponse {
+            room_id,
+            reactor_type,
+            guest_policy,
+        })
     }
 }
 
@@ -542,13 +666,21 @@ impl FromJson for CommandPayload {
 pub struct JoinRoomRequest {
     pub user_name: String,
     pub role: Role,
+    pub access_mode: AccessMode,
+    pub creator_token: Option<String>,
 }
 
 impl ToJson for JoinRoomRequest {
     fn to_json(&self) -> Json {
+        let token_json = self
+            .creator_token
+            .as_deref()
+            .map_or(Json::Null, Json::string);
         Json::Obj(vec![
             ("user_name".to_string(), Json::string(&self.user_name)),
             ("role".to_string(), self.role.to_json()),
+            ("access_mode".to_string(), self.access_mode.to_json()),
+            ("creator_token".to_string(), token_json),
         ])
     }
 }
@@ -559,7 +691,17 @@ impl FromJson for JoinRoomRequest {
         let user_name = get_str(obj, "user_name")?;
         let role_json = field(obj, "role")?;
         let role = Role::from_json(role_json)?;
-        Ok(JoinRoomRequest { user_name, role })
+        let access_mode = match opt_field(obj, "access_mode") {
+            None | Some(Json::Null) => AccessMode::Editor,
+            Some(j) => AccessMode::from_json(j)?,
+        };
+        let creator_token = get_opt_str(obj, "creator_token")?;
+        Ok(JoinRoomRequest {
+            user_name,
+            role,
+            access_mode,
+            creator_token,
+        })
     }
 }
 
@@ -567,6 +709,7 @@ impl FromJson for JoinRoomRequest {
 pub struct ActiveUserDto {
     pub user_name: String,
     pub role: Role,
+    pub access_mode: AccessMode,
     pub last_control: Option<String>,
 }
 
@@ -575,6 +718,7 @@ impl ToJson for ActiveUserDto {
         let mut fields = vec![
             ("user_name".to_string(), Json::string(&self.user_name)),
             ("role".to_string(), self.role.to_json()),
+            ("access_mode".to_string(), self.access_mode.to_json()),
         ];
         if let Some(ctrl) = &self.last_control {
             fields.push(("last_control".to_string(), Json::string(ctrl)));
@@ -591,10 +735,15 @@ impl FromJson for ActiveUserDto {
         let user_name = get_str(obj, "user_name")?;
         let role_json = field(obj, "role")?;
         let role = Role::from_json(role_json)?;
+        let access_mode = match opt_field(obj, "access_mode") {
+            None | Some(Json::Null) => AccessMode::Editor,
+            Some(j) => AccessMode::from_json(j)?,
+        };
         let last_control = get_opt_str(obj, "last_control")?;
         Ok(ActiveUserDto {
             user_name,
             role,
+            access_mode,
             last_control,
         })
     }
@@ -749,6 +898,7 @@ impl FromJson for TelemetrySample {
 pub struct RoomSnapshot {
     pub room_id: String,
     pub reactor_type: ReactorType,
+    pub guest_policy: GuestAccessPolicy,
     pub batch_phase: Option<BatchPhaseDto>,
     pub epoch: u64,
     pub latest_seq_id: u64,
@@ -776,6 +926,7 @@ impl ToJson for RoomSnapshot {
         Json::Obj(vec![
             ("room_id".to_string(), Json::string(&self.room_id)),
             ("reactor_type".to_string(), self.reactor_type.to_json()),
+            ("guest_policy".to_string(), self.guest_policy.to_json()),
             (
                 "batch_phase".to_string(),
                 self.batch_phase
@@ -811,6 +962,10 @@ impl FromJson for RoomSnapshot {
         let obj = as_object(json)?;
         let room_id = get_str(obj, "room_id")?;
         let reactor_type = ReactorType::from_json(field(obj, "reactor_type")?)?;
+        let guest_policy = match opt_field(obj, "guest_policy") {
+            None | Some(Json::Null) => GuestAccessPolicy::EditorOrViewer,
+            Some(j) => GuestAccessPolicy::from_json(j)?,
+        };
         let batch_phase = match opt_field(obj, "batch_phase") {
             None | Some(Json::Null) => None,
             Some(j) => Some(BatchPhaseDto::from_json(j)?),
@@ -863,6 +1018,7 @@ impl FromJson for RoomSnapshot {
         Ok(RoomSnapshot {
             room_id,
             reactor_type,
+            guest_policy,
             batch_phase,
             epoch,
             latest_seq_id,
@@ -888,11 +1044,23 @@ impl FromJson for RoomSnapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub struct JoinRoomResponse {
     pub snapshot: RoomSnapshot,
+    pub assigned_user_name: String,
+    pub assigned_access: AccessMode,
 }
 
 impl ToJson for JoinRoomResponse {
     fn to_json(&self) -> Json {
-        Json::Obj(vec![("snapshot".to_string(), self.snapshot.to_json())])
+        Json::Obj(vec![
+            ("snapshot".to_string(), self.snapshot.to_json()),
+            (
+                "assigned_user_name".to_string(),
+                Json::string(&self.assigned_user_name),
+            ),
+            (
+                "assigned_access".to_string(),
+                self.assigned_access.to_json(),
+            ),
+        ])
     }
 }
 
@@ -900,7 +1068,16 @@ impl FromJson for JoinRoomResponse {
     fn from_json(json: &Json) -> Result<Self, ProtocolError> {
         let obj = as_object(json)?;
         let snapshot = RoomSnapshot::from_json(field(obj, "snapshot")?)?;
-        Ok(JoinRoomResponse { snapshot })
+        let assigned_user_name = get_opt_str(obj, "assigned_user_name")?.unwrap_or_default();
+        let assigned_access = match opt_field(obj, "assigned_access") {
+            None | Some(Json::Null) => AccessMode::Editor,
+            Some(j) => AccessMode::from_json(j)?,
+        };
+        Ok(JoinRoomResponse {
+            snapshot,
+            assigned_user_name,
+            assigned_access,
+        })
     }
 }
 

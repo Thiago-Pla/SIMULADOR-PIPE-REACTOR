@@ -1,11 +1,14 @@
 use std::collections::VecDeque;
+use std::hash::{Hash, Hasher};
 
 use common::csv::to_csv;
 use common::protocol::dto::{
-    ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload, CreateRoomRequest,
-    JoinRoomRequest, JoinRoomResponse, PerturbationKind, ReactorType, Role, RoomControlState,
-    RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed, TelemetryResponse, TelemetrySample,
+    AccessMode, ActiveUserDto, BatchOpDto, BatchOpRequest, BatchPhaseDto, CommandPayload,
+    CreateRoomRequest, GuestAccessPolicy, JoinRoomRequest, JoinRoomResponse, PerturbationKind,
+    ReactorType, Role, RoomControlState, RoomEvent, RoomSnapshot, ScenarioKind, SimSpeed,
+    TelemetryResponse, TelemetrySample,
 };
+use fnv::FnvHasher;
 use simulator_core::instrumentation::{Pcg32, Sensor, Valve};
 use simulator_core::model::{BatchModel, CstrModel, PfrModel, ReactorParams};
 use simulator_core::pid::{ControlMode, PidConfig};
@@ -514,9 +517,20 @@ pub fn flows_from_feed(f: f64, ca0: f64, cb0: f64) -> (f64, f64) {
     }
 }
 
+fn generate_creator_token(room_id: &str, seed: u64) -> String {
+    let mut hasher = FnvHasher::default();
+    room_id.hash(&mut hasher);
+    seed.hash(&mut hasher);
+    let mut rng = Pcg32::new(hasher.finish(), 1);
+    format!("ct-{:08x}{:08x}", rng.next_u32(), rng.next_u32())
+}
+
 pub struct Sala {
     pub room_id: String,
     pub reactor_type: ReactorType,
+    pub guest_policy: GuestAccessPolicy,
+    pub creator_token: String,
+    pub creator_user_name: Option<String>,
     pub reactor: RoomReactor,
     pub feed_flows: (f64, f64),
     pub log: TelemetryLog,
@@ -532,10 +546,14 @@ impl Sala {
         let reactor = RoomReactor::new(req.reactor_type, req.seed);
         let inp = reactor.inputs();
         let feed_flows = flows_from_feed(inp.f, inp.ca0, inp.cb0);
+        let creator_token = generate_creator_token(&room_id, req.seed);
 
         Self {
             room_id,
             reactor_type: req.reactor_type,
+            guest_policy: req.guest_policy,
+            creator_token,
+            creator_user_name: None,
             reactor,
             feed_flows,
             log: TelemetryLog::new(DEFAULT_TELEMETRY_CAPACITY),
@@ -621,6 +639,7 @@ impl Sala {
         RoomSnapshot {
             room_id: self.room_id.clone(),
             reactor_type: self.reactor_type,
+            guest_policy: self.guest_policy,
             batch_phase: self.reactor.current_batch_phase().map(to_batch_phase_dto),
             epoch: self.log.current_epoch(),
             latest_seq_id: self.log.last_assigned_seq_id(),
@@ -643,26 +662,108 @@ impl Sala {
     }
 
     pub fn join(&mut self, req: JoinRoomRequest) -> JoinRoomResponse {
+        let trimmed = req.user_name.trim();
+        let base_name = if trimmed.is_empty() {
+            "Operador 1".to_string()
+        } else {
+            trimmed.to_string()
+        };
+
+        let is_creator = req
+            .creator_token
+            .as_deref()
+            .is_some_and(|tok| !tok.is_empty() && tok == self.creator_token);
+
+        let assigned_access = if is_creator {
+            AccessMode::Editor
+        } else {
+            match self.guest_policy {
+                GuestAccessPolicy::EditorOrViewer => req.access_mode,
+                GuestAccessPolicy::ViewerOnly => AccessMode::Viewer,
+            }
+        };
+
+        let assigned_user_name = if is_creator {
+            self.creator_user_name = Some(base_name.clone());
+            base_name
+        } else if self.creator_user_name.as_deref() == Some(base_name.as_str()) {
+            let mut suffix = 2_u32;
+            loop {
+                let candidate = format!("{base_name} ({suffix})");
+                let collides_creator =
+                    self.creator_user_name.as_deref() == Some(candidate.as_str());
+                let collides_different_mode = self
+                    .users
+                    .iter()
+                    .any(|u| u.user_name == candidate && u.access_mode != assigned_access);
+                if !collides_creator && !collides_different_mode {
+                    break candidate;
+                }
+                suffix += 1;
+            }
+        } else {
+            base_name
+        };
+
         let role_desc = match req.role {
             Role::Teacher => "Docente",
             Role::Student => "Operador",
         };
-        let desc = format!("ingresó a la sala como {}", role_desc);
-        self.push_event(Some(&req.user_name), Some(req.role), desc);
+        let access_desc = match assigned_access {
+            AccessMode::Editor => "Editor",
+            AccessMode::Viewer => "Visualizador",
+        };
+        let desc = format!("ingresó a la sala como {} ({})", role_desc, access_desc);
+        self.push_event(Some(&assigned_user_name), Some(req.role), desc);
 
-        if let Some(user) = self.users.iter_mut().find(|u| u.user_name == req.user_name) {
+        if let Some(user) = self
+            .users
+            .iter_mut()
+            .find(|u| u.user_name == assigned_user_name)
+        {
             user.role = req.role;
+            user.access_mode = assigned_access;
         } else {
             self.users.push(ActiveUserDto {
-                user_name: req.user_name,
+                user_name: assigned_user_name.clone(),
                 role: req.role,
+                access_mode: assigned_access,
                 last_control: None,
             });
         }
 
         JoinRoomResponse {
             snapshot: self.snapshot(),
+            assigned_user_name,
+            assigned_access,
         }
+    }
+
+    fn ensure_can_edit(&self, user_name: Option<&str>) -> Result<(), String> {
+        if let Some(name) = user_name {
+            if let Some(user) = self.users.iter().find(|u| u.user_name == name) {
+                if user.access_mode == AccessMode::Viewer {
+                    return Err(format!(
+                        "FORBIDDEN: El usuario '{}' está en modo Visualizador (solo lectura)",
+                        name
+                    ));
+                }
+                return Ok(());
+            }
+            if self.guest_policy == GuestAccessPolicy::ViewerOnly {
+                return Err(format!(
+                    "FORBIDDEN: La sala solo permite edición al creador; '{}' no tiene permisos de Editor",
+                    name
+                ));
+            }
+            return Ok(());
+        }
+        if self.guest_policy == GuestAccessPolicy::ViewerOnly {
+            return Err(
+                "FORBIDDEN: Esta sala restringe la edición; se requiere usuario Editor".to_string(),
+            );
+        }
+        Ok(())
     }
 
     pub fn tick(&mut self) -> Vec<TelemetrySample> {
@@ -747,6 +848,7 @@ impl Sala {
         user_name: Option<&str>,
         cmd: CommandPayload,
     ) -> Result<(), String> {
+        self.ensure_can_edit(user_name)?;
         match cmd {
             CommandPayload::SetValveManual { opening_pct, .. } => {
                 if !opening_pct.is_finite() || opening_pct < 0.0 || opening_pct > 100.0 {
@@ -941,6 +1043,7 @@ impl Sala {
         user_name: Option<&str>,
         req: BatchOpRequest,
     ) -> Result<BatchPhaseDto, String> {
+        self.ensure_can_edit(user_name)?;
         let op = match req.op {
             BatchOpDto::Charge => BatchOp::Charge,
             BatchOpDto::StartReaction => BatchOp::StartReaction,
@@ -1100,12 +1203,26 @@ mod tests {
     use super::*;
     use common::protocol::dto::Role;
 
+    fn make_req(reactor_type: ReactorType, seed: u64) -> CreateRoomRequest {
+        CreateRoomRequest {
+            reactor_type,
+            seed,
+            guest_policy: GuestAccessPolicy::EditorOrViewer,
+        }
+    }
+
+    fn make_join(user_name: &str, role: Role) -> JoinRoomRequest {
+        JoinRoomRequest {
+            user_name: user_name.to_string(),
+            role,
+            access_mode: AccessMode::Editor,
+            creator_token: None,
+        }
+    }
+
     #[test]
     fn test_cstr_room_creation() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 42,
-        };
+        let req = make_req(ReactorType::Cstr, 42);
         let sala = Sala::new("sala-cstr".to_string(), req);
         assert_eq!(sala.room_id, "sala-cstr");
         assert_eq!(sala.reactor_type, ReactorType::Cstr);
@@ -1118,10 +1235,7 @@ mod tests {
 
     #[test]
     fn test_batch_room_creation() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Batch,
-            seed: 123,
-        };
+        let req = make_req(ReactorType::Batch, 123);
         let sala = Sala::new("sala-batch".to_string(), req);
         assert_eq!(sala.reactor_type, ReactorType::Batch);
         assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
@@ -1129,10 +1243,7 @@ mod tests {
 
     #[test]
     fn test_pfr_room_creation() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Pfr,
-            seed: 999,
-        };
+        let req = make_req(ReactorType::Pfr, 999);
         let sala = Sala::new("sala-pfr".to_string(), req);
         assert_eq!(sala.reactor_type, ReactorType::Pfr);
         assert_eq!(sala.reactor.current_batch_phase(), None);
@@ -1140,10 +1251,7 @@ mod tests {
 
     #[test]
     fn test_user_join_and_snapshot_generation() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 777,
-        };
+        let req = make_req(ReactorType::Cstr, 777);
         let mut sala = Sala::new("sala-test".to_string(), req);
 
         // Snapshot inicial con valores por defecto del reactor y seq_id = 0
@@ -1157,36 +1265,24 @@ mod tests {
         assert!(snap0.active_users.is_empty());
 
         // Primer usuario se une
-        let join_res = sala.join(JoinRoomRequest {
-            user_name: "alumno_1".to_string(),
-            role: Role::Student,
-        });
+        let join_res = sala.join(make_join("alumno_1", Role::Student));
         assert_eq!(join_res.snapshot.active_users.len(), 1);
         assert_eq!(join_res.snapshot.active_users[0].user_name, "alumno_1");
         assert_eq!(join_res.snapshot.active_users[0].role, Role::Student);
 
         // Mismo usuario se vuelve a unir con rol actualizado (no duplica)
-        let join_res2 = sala.join(JoinRoomRequest {
-            user_name: "alumno_1".to_string(),
-            role: Role::Teacher,
-        });
+        let join_res2 = sala.join(make_join("alumno_1", Role::Teacher));
         assert_eq!(join_res2.snapshot.active_users.len(), 1);
         assert_eq!(join_res2.snapshot.active_users[0].role, Role::Teacher);
 
         // Segundo usuario se une
-        let join_res3 = sala.join(JoinRoomRequest {
-            user_name: "alumno_2".to_string(),
-            role: Role::Student,
-        });
+        let join_res3 = sala.join(make_join("alumno_2", Role::Student));
         assert_eq!(join_res3.snapshot.active_users.len(), 2);
     }
 
     #[test]
     fn test_tick_advances_simulation_clock_and_samples() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 1234,
-        };
+        let req = make_req(ReactorType::Cstr, 1234);
         let mut sala = Sala::new("sala-tick".to_string(), req);
 
         // con SimSpeed::Paused no debe avanzar el tiempo ni generar muestras
@@ -1221,10 +1317,7 @@ mod tests {
 
     #[test]
     fn test_pfr_tick_includes_axial_profiles() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Pfr,
-            seed: 4321,
-        };
+        let req = make_req(ReactorType::Pfr, 4321);
         let mut sala = Sala::new("sala-pfr-tick".to_string(), req);
         sala.speed = SimSpeed::X1;
 
@@ -1239,15 +1332,9 @@ mod tests {
 
     #[test]
     fn test_apply_valid_commands_and_audit() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 555,
-        };
+        let req = make_req(ReactorType::Cstr, 555);
         let mut sala = Sala::new("sala-cmd".to_string(), req);
-        sala.join(JoinRoomRequest {
-            user_name: "alumno".to_string(),
-            role: Role::Student,
-        });
+        sala.join(make_join("alumno", Role::Student));
 
         // comando valvula manual
         let cmd_valve = CommandPayload::SetValveManual {
@@ -1301,10 +1388,7 @@ mod tests {
 
     #[test]
     fn test_reject_invalid_commands_without_mutating_state() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 888,
-        };
+        let req = make_req(ReactorType::Cstr, 888);
         let mut sala = Sala::new("sala".to_string(), req);
 
         // estado inicial
@@ -1401,15 +1485,9 @@ mod tests {
 
     #[test]
     fn test_batch_operations_machine_and_rejections() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Batch,
-            seed: 321,
-        };
+        let req = make_req(ReactorType::Batch, 321);
         let mut sala = Sala::new("sala-batch-ops".to_string(), req);
-        sala.join(JoinRoomRequest {
-            user_name: "quimico".to_string(),
-            role: Role::Student,
-        });
+        sala.join(make_join("quimico", Role::Student));
 
         assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
 
@@ -1479,10 +1557,7 @@ mod tests {
         assert_eq!(sala.reactor.ca_concentration(), sala.reactor.inputs().ca0);
 
         // CSTR no debe aceptar BatchOp
-        let cstr_req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 111,
-        };
+        let cstr_req = make_req(ReactorType::Cstr, 111);
         let mut sala_cstr = Sala::new("sala-cstr".to_string(), cstr_req);
         let err_cstr = sala_cstr.apply_batch_op(
             None,
@@ -1496,10 +1571,7 @@ mod tests {
 
     #[test]
     fn test_telemetry_since_recent_samples_and_snapshot_fallback() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 123,
-        };
+        let req = make_req(ReactorType::Cstr, 123);
         let mut sala = Sala::new("sala".to_string(), req);
         sala.speed = SimSpeed::X5;
         sala.tick();
@@ -1524,10 +1596,7 @@ mod tests {
 
     #[test]
     fn test_rewind_increments_epoch_and_syncs_history() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 456,
-        };
+        let req = make_req(ReactorType::Cstr, 456);
         let mut sala = Sala::new("sala".to_string(), req);
         sala.speed = SimSpeed::X50;
         sala.tick();
@@ -1547,10 +1616,7 @@ mod tests {
 
     #[test]
     fn test_export_csv_output() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 789,
-        };
+        let req = make_req(ReactorType::Cstr, 789);
         let mut sala = Sala::new("sala".to_string(), req);
         sala.speed = SimSpeed::X1;
         sala.tick();
@@ -1564,16 +1630,10 @@ mod tests {
 
     #[test]
     fn test_room_events_lifo_and_capacity_limit() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Cstr,
-            seed: 123,
-        };
+        let req = make_req(ReactorType::Cstr, 123);
         let mut sala = Sala::new("sala-events".to_string(), req);
 
-        sala.join(JoinRoomRequest {
-            user_name: "Docente1".to_string(),
-            role: Role::Teacher,
-        });
+        sala.join(make_join("Docente1", Role::Teacher));
         assert_eq!(sala.events.len(), 1);
         assert_eq!(sala.events[0].user_name, "Docente1");
         assert_eq!(sala.events[0].role, Role::Teacher);
@@ -1600,15 +1660,9 @@ mod tests {
 
     #[test]
     fn test_batch_phase_restored_on_rewind() {
-        let req = CreateRoomRequest {
-            reactor_type: ReactorType::Batch,
-            seed: 777,
-        };
+        let req = make_req(ReactorType::Batch, 777);
         let mut sala = Sala::new("sala".to_string(), req);
-        sala.join(JoinRoomRequest {
-            user_name: "Operador".to_string(),
-            role: Role::Student,
-        });
+        sala.join(make_join("Operador", Role::Student));
 
         assert_eq!(sala.reactor.current_batch_phase(), Some(BatchPhase::Idle));
 
@@ -1830,6 +1884,7 @@ mod tests {
             CreateRoomRequest {
                 reactor_type: ReactorType::Cstr,
                 seed: 42,
+                guest_policy: GuestAccessPolicy::default(),
             },
         );
         sala.speed = SimSpeed::Paused;
@@ -1895,6 +1950,7 @@ mod tests {
         let req = CreateRoomRequest {
             reactor_type: ReactorType::Cstr,
             seed: 42,
+            guest_policy: GuestAccessPolicy::default(),
         };
         let mut sala = Sala::new("sala-rewind-seq".to_string(), req);
         sala.speed = SimSpeed::X10;
@@ -1929,6 +1985,7 @@ mod tests {
         let req = CreateRoomRequest {
             reactor_type: ReactorType::Cstr,
             seed: 42,
+            guest_policy: GuestAccessPolicy::default(),
         };
         let mut sala = Sala::new("sala-future".to_string(), req);
         sala.speed = SimSpeed::X10;
@@ -1941,5 +1998,134 @@ mod tests {
         assert!((restored - 1.0).abs() < 1e-9);
         assert_eq!(sala.log.current_epoch(), epoch_before);
         assert_eq!(sala.events.len(), events_before);
+    }
+
+    #[test]
+    fn test_creator_always_editor_and_viewer_only_policy_enforced() {
+        let mut sala = Sala::new(
+            "RX-9001".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Batch,
+                seed: 42,
+                guest_policy: GuestAccessPolicy::ViewerOnly,
+            },
+        );
+        let token = sala.creator_token.clone();
+
+        // El creador entra siempre como Editor aunque pidiera Viewer
+        let creator_join = sala.join(JoinRoomRequest {
+            user_name: "Operador 1".to_string(),
+            role: Role::Teacher,
+            access_mode: AccessMode::Viewer,
+            creator_token: Some(token),
+        });
+        assert_eq!(creator_join.assigned_access, AccessMode::Editor);
+        assert_eq!(creator_join.assigned_user_name, "Operador 1");
+
+        // Invitado en sala ViewerOnly pide Editor, pero recibe Viewer y su nombre se desambigua si coincide con el creador
+        let guest_join = sala.join(JoinRoomRequest {
+            user_name: "Operador 1".to_string(),
+            role: Role::Student,
+            access_mode: AccessMode::Editor,
+            creator_token: None,
+        });
+        assert_eq!(guest_join.assigned_access, AccessMode::Viewer);
+        assert_eq!(guest_join.assigned_user_name, "Operador 1 (2)");
+
+        let events_before = sala.events.len();
+        let initial_speed = sala.speed;
+
+        // Todos los comandos deben rechazarse con FORBIDDEN para el visualizador
+        let err_speed = sala.apply_command(
+            Some("Operador 1 (2)"),
+            CommandPayload::SetSimSpeed {
+                speed: SimSpeed::X10,
+            },
+        );
+        assert!(err_speed.unwrap_err().starts_with("FORBIDDEN:"));
+        assert_eq!(sala.speed, initial_speed);
+
+        let err_rewind = sala.apply_command(
+            Some("Operador 1 (2)"),
+            CommandPayload::Rewind {
+                target_sim_time_s: 0.0,
+            },
+        );
+        assert!(err_rewind.unwrap_err().starts_with("FORBIDDEN:"));
+
+        let err_batch = sala.apply_batch_op(
+            Some("Operador 1 (2)"),
+            BatchOpRequest {
+                op: BatchOpDto::Charge,
+                client_seq: 1,
+            },
+        );
+        assert!(err_batch.unwrap_err().starts_with("FORBIDDEN:"));
+        assert_eq!(sala.events.len(), events_before);
+
+        // El creador sí puede operar
+        assert!(
+            sala.apply_batch_op(
+                Some("Operador 1"),
+                BatchOpRequest {
+                    op: BatchOpDto::Charge,
+                    client_seq: 2,
+                },
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn test_editor_or_viewer_policy_allows_both_guest_modes() {
+        let mut sala = Sala::new(
+            "RX-9002".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Cstr,
+                seed: 7,
+                guest_policy: GuestAccessPolicy::EditorOrViewer,
+            },
+        );
+
+        let viewer_join = sala.join(JoinRoomRequest {
+            user_name: "InvitadoVisor".to_string(),
+            role: Role::Student,
+            access_mode: AccessMode::Viewer,
+            creator_token: None,
+        });
+        assert_eq!(viewer_join.assigned_access, AccessMode::Viewer);
+
+        let editor_join = sala.join(JoinRoomRequest {
+            user_name: "InvitadoEditor".to_string(),
+            role: Role::Student,
+            access_mode: AccessMode::Editor,
+            creator_token: None,
+        });
+        assert_eq!(editor_join.assigned_access, AccessMode::Editor);
+
+        let initial_sp = sala.reactor.pid_setpoint_k();
+        let err_viewer = sala.apply_command(
+            Some("InvitadoVisor"),
+            CommandPayload::SetPidMode {
+                auto: true,
+                setpoint_k: 345.0,
+                client_seq: 1,
+            },
+        );
+        assert!(err_viewer.unwrap_err().starts_with("FORBIDDEN:"));
+        assert_eq!(sala.reactor.pid_setpoint_k(), initial_sp);
+
+        assert!(
+            sala.apply_command(
+                Some("InvitadoEditor"),
+                CommandPayload::SetPidMode {
+                    auto: true,
+                    setpoint_k: 345.0,
+                    client_seq: 2,
+                },
+            )
+            .is_ok()
+        );
+        assert_eq!(sala.reactor.pid_setpoint_k(), 345.0);
     }
 }

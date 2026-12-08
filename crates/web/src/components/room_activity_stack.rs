@@ -1,4 +1,4 @@
-use common::protocol::dto::{ActiveUserDto, Role, RoomEvent};
+use common::protocol::dto::{AccessMode, ActiveUserDto, Role, RoomEvent};
 use yew::prelude::*;
 
 #[derive(Properties, PartialEq)]
@@ -20,6 +20,22 @@ const fn role_badge_info(role: Role) -> (&'static str, &'static str) {
 
 fn render_role_badge(role: Role) -> Html {
     let (label, color_classes) = role_badge_info(role);
+    html! {
+        <span class={color_classes}>
+            { label }
+        </span>
+    }
+}
+
+const fn access_badge_info(mode: AccessMode) -> (&'static str, &'static str) {
+    match mode {
+        AccessMode::Editor => ("Editor", "jf-tag"),
+        AccessMode::Viewer => ("Visor", "jf-tag idle"),
+    }
+}
+
+fn render_access_badge(mode: AccessMode) -> Html {
+    let (label, color_classes) = access_badge_info(mode);
     html! {
         <span class={color_classes}>
             { label }
@@ -108,6 +124,7 @@ pub fn room_activity_stack(props: &RoomActivityStackProps) -> Html {
                                                     </span>
                                                 }
                                                 { render_role_badge(user.role) }
+                                                { render_access_badge(user.access_mode) }
                                             </div>
                                         </div>
                                     }

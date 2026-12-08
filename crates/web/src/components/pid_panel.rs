@@ -62,6 +62,8 @@ pub struct PidPanelProps {
     pub ca_tank: f64,
     #[prop_or(4000.0)]
     pub cb_tank: f64,
+    #[prop_or(false)]
+    pub read_only: bool,
 
     #[prop_or_default]
     pub on_toggle_mode: Callback<bool>,
@@ -107,6 +109,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
     let focused_field = use_state(|| None::<PidField>);
 
     let is_auto = props.auto;
+    let is_read_only = props.read_only;
     let temp_c = props.setpoint_k - 273.15;
     let valve_pct = props.manual_valve_pct.clamp(0.0, 100.0);
 
@@ -128,9 +131,14 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                 <div class="flex items-center justify-between">
                     <span class="jf-tiny">{ "Modo de Control Térmico" }</span>
                     <button
+                        disabled={is_read_only}
                         onclick={
                             let cb = props.on_toggle_mode.clone();
-                            move |_| cb.emit(!is_auto)
+                            move |_| {
+                                if !is_read_only {
+                                    cb.emit(!is_auto);
+                                }
+                            }
                         }
                         class={classes!(
                             "jf-btn", "!px-2.5", "!py-1", "!text-[10px]",
@@ -153,10 +161,14 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         min="300"
                         max="360"
                         step="0.5"
+                        disabled={is_read_only}
                         value={format!("{:.1}", props.setpoint_k)}
                         oninput={
                             let cb = props.on_setpoint_change.clone();
                             move |e: InputEvent| {
+                                if is_read_only {
+                                    return;
+                                }
                                 let Some(target) = e.target() else { return };
                                 let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                 if let Ok(val) = input.value().parse::<f64>() {
@@ -209,12 +221,12 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         min="0"
                         max="100"
                         step="1"
-                        disabled={is_auto}
+                        disabled={is_auto || is_read_only}
                         value={format!("{:.1}", props.manual_valve_pct)}
                         oninput={
                             let cb = props.on_manual_valve_change.clone();
                             move |e: InputEvent| {
-                                if !is_auto {
+                                if !is_auto && !is_read_only {
                                     let Some(target) = e.target() else { return };
                                     let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                     if let Ok(val) = input.value().parse::<f64>() {
@@ -239,6 +251,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 step="0.1"
                                 min="0.1"
                                 max="30"
+                                disabled={is_read_only}
                                 value={
                                     if *focused_field == Some(PidField::Kp) {
                                         (*kp_text).clone()
@@ -272,6 +285,9 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                     let focused_field = focused_field.clone();
                                     let params = (props.kp, props.ti, props.td);
                                     move |e: InputEvent| {
+                                        if is_read_only {
+                                            return;
+                                        }
                                         let Some(target) = e.target() else { return };
                                         let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                         let raw = input.value();
@@ -284,7 +300,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                         }
                                     }
                                 }
-                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5"
+                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
 
@@ -295,6 +311,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 step="1"
                                 min="1"
                                 max="300"
+                                disabled={is_read_only}
                                 value={
                                     if *focused_field == Some(PidField::Ti) {
                                         (*ti_text).clone()
@@ -328,6 +345,9 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                     let focused_field = focused_field.clone();
                                     let params = (props.kp, props.ti, props.td);
                                     move |e: InputEvent| {
+                                        if is_read_only {
+                                            return;
+                                        }
                                         let Some(target) = e.target() else { return };
                                         let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                         let raw = input.value();
@@ -340,7 +360,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                         }
                                     }
                                 }
-                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5"
+                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
 
@@ -351,6 +371,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                 step="0.5"
                                 min="0"
                                 max="60"
+                                disabled={is_read_only}
                                 value={
                                     if *focused_field == Some(PidField::Td) {
                                         (*td_text).clone()
@@ -384,6 +405,9 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                     let focused_field = focused_field.clone();
                                     let params = (props.kp, props.ti, props.td);
                                     move |e: InputEvent| {
+                                        if is_read_only {
+                                            return;
+                                        }
                                         let Some(target) = e.target() else { return };
                                         let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                         let raw = input.value();
@@ -396,7 +420,7 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                                         }
                                     }
                                 }
-                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5"
+                                class="w-full font-bold text-xs tabular-nums bg-transparent border-b border-[var(--line)] focus:outline-none focus:border-[var(--coral)] text-[var(--ink)] pt-0.5 disabled:opacity-50 disabled:cursor-not-allowed"
                             />
                         </div>
                     </div>
@@ -424,11 +448,15 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         min="0"
                         max="20"
                         step="0.1"
+                        disabled={is_read_only}
                         value={format!("{:.1}", fa_ls)}
                         oninput={
                             let cb = props.on_feed_change.clone();
                             let current_fb = props.flow_b;
                             move |e: InputEvent| {
+                                if is_read_only {
+                                    return;
+                                }
                                 let Some(target) = e.target() else { return };
                                 let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                 if let Ok(val_ls) = input.value().parse::<f64>() {
@@ -457,11 +485,15 @@ pub fn pid_panel(props: &PidPanelProps) -> Html {
                         min="0"
                         max="20"
                         step="0.1"
+                        disabled={is_read_only}
                         value={format!("{:.1}", fb_ls)}
                         oninput={
                             let cb = props.on_feed_change.clone();
                             let current_fa = props.flow_a;
                             move |e: InputEvent| {
+                                if is_read_only {
+                                    return;
+                                }
                                 let Some(target) = e.target() else { return };
                                 let Ok(input) = target.dyn_into::<HtmlInputElement>() else { return };
                                 if let Ok(val_ls) = input.value().parse::<f64>() {

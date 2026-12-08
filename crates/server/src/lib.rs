@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use common::json::Json;
 use common::protocol::dto::{
-    BatchOpRequest, CommandPayload, CreateRoomRequest, CreateRoomResponse, JoinRoomRequest,
-    ReactorType,
+    BatchOpRequest, CommandPayload, CreateRoomRequest, CreateRoomResponse, GuestAccessPolicy,
+    JoinRoomRequest, ReactorType, RoomInfoResponse,
 };
 use common::protocol::{FromJson, ToJson};
 use room::Sala;
@@ -34,6 +34,7 @@ pub fn new_shared_rooms() -> SharedRooms {
         CreateRoomRequest {
             reactor_type: ReactorType::Cstr,
             seed: 42,
+            guest_policy: GuestAccessPolicy::EditorOrViewer,
         },
     );
     map.insert("A1B2".to_string(), default_room);
@@ -131,12 +132,13 @@ pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
         }
 
         return match (req.method, action) {
+            (HttpMethod::Get, "" | "info") => handle_get_room_info(&room_id, rooms),
             (HttpMethod::Post, "join") => handle_join_room(&room_id, req, rooms),
             (HttpMethod::Get, "telemetry") => handle_get_telemetry(&room_id, req, rooms),
             (HttpMethod::Post, "command") => handle_post_command(&room_id, req, rooms),
             (HttpMethod::Post, "batch_op") => handle_post_batch_op(&room_id, req, rooms),
             (HttpMethod::Get, "export") => handle_get_export(&room_id, rooms),
-            (_, "join" | "telemetry" | "command" | "batch_op" | "export") => {
+            (_, "" | "info" | "join" | "telemetry" | "command" | "batch_op" | "export") => {
                 HttpResponse::method_not_allowed("Método HTTP no válido para este endpoint")
             }
             _ => HttpResponse::not_found(&format!("Endpoint desconocido: {}", req.path)),
@@ -166,10 +168,39 @@ fn handle_create_room(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
     }
 
     let sala = Sala::new(room_id.clone(), create_req);
+    let creator_token = Some(sala.creator_token.clone());
     guard.insert(room_id.clone(), sala);
 
-    let resp = CreateRoomResponse { room_id };
+    let resp = CreateRoomResponse {
+        room_id,
+        creator_token,
+    };
     HttpResponse::created_json(resp.to_json().to_string())
+}
+
+fn handle_get_room_info(room_id: &str, rooms: &SharedRooms) -> HttpResponse {
+    let Ok(guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    let info = RoomInfoResponse {
+        room_id: sala.room_id.clone(),
+        reactor_type: sala.reactor_type,
+        guest_policy: sala.guest_policy,
+    };
+    HttpResponse::ok_json(info.to_json().to_string())
+}
+
+fn command_error_response(msg: &str) -> HttpResponse {
+    if let Some(detail) = msg.strip_prefix("FORBIDDEN:") {
+        HttpResponse::forbidden(detail.trim())
+    } else {
+        HttpResponse::bad_request(msg)
+    }
 }
 
 fn handle_join_room(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
@@ -251,7 +282,7 @@ fn handle_post_command(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) ->
 
     match sala.apply_command(user_name.as_deref(), cmd) {
         Ok(()) => HttpResponse::ok_json(STATUS_OK_JSON.to_string()),
-        Err(msg) => HttpResponse::bad_request(&msg),
+        Err(msg) => command_error_response(&msg),
     }
 }
 
@@ -283,7 +314,7 @@ fn handle_post_batch_op(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -
             ]);
             HttpResponse::ok_json(body.to_string())
         }
-        Err(msg) => HttpResponse::bad_request(&msg),
+        Err(msg) => command_error_response(&msg),
     }
 }
 
@@ -531,5 +562,149 @@ mod tests {
         assert_eq!((ctrl.kp, ctrl.ti, ctrl.td), (5.5, 18.0, 2.5));
         assert!((ctrl.flow_a - 0.015).abs() < 1e-9);
         assert!((ctrl.flow_b - 0.005).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_viewer_only_room_info_and_403_enforcement() {
+        let rooms = new_shared_rooms();
+
+        let create_body = r#"{"reactor_type":"batch","seed":77,"guest_policy":"viewer_only"}"#;
+        let create_req = parse_raw_req(&format!(
+            "POST /api/rooms HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            create_body.len(),
+            create_body
+        ));
+        let create_resp = route_request(&create_req, &rooms);
+        assert_eq!(create_resp.status_code, 201);
+        let created = CreateRoomResponse::from_json(&Json::parse(&create_resp.body).expect("JSON"))
+            .expect("CreateRoomResponse");
+        let token = created.creator_token.expect("creator_token presente");
+
+        let info_req = parse_raw_req(&format!(
+            "GET /api/rooms/{}/info HTTP/1.1\r\n\r\n",
+            created.room_id
+        ));
+        let info_resp = route_request(&info_req, &rooms);
+        assert_eq!(info_resp.status_code, 200);
+        let info = RoomInfoResponse::from_json(&Json::parse(&info_resp.body).expect("JSON"))
+            .expect("RoomInfoResponse");
+        assert_eq!(info.guest_policy, GuestAccessPolicy::ViewerOnly);
+        assert_eq!(info.reactor_type, ReactorType::Batch);
+
+        let creator_join_body = format!(
+            r#"{{"user_name":"Creador","role":"teacher","access_mode":"viewer","creator_token":"{token}"}}"#
+        );
+        let creator_join_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            creator_join_body.len(),
+            creator_join_body
+        ));
+        let creator_join_resp = route_request(&creator_join_req, &rooms);
+        assert_eq!(creator_join_resp.status_code, 200);
+        let creator_dto =
+            JoinRoomResponse::from_json(&Json::parse(&creator_join_resp.body).expect("JSON"))
+                .expect("JoinRoomResponse");
+        assert_eq!(
+            creator_dto.assigned_access,
+            common::protocol::dto::AccessMode::Editor
+        );
+
+        let guest_join_body = r#"{"user_name":"Invitado","role":"student","access_mode":"editor"}"#;
+        let guest_join_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            guest_join_body.len(),
+            guest_join_body
+        ));
+        let guest_join_resp = route_request(&guest_join_req, &rooms);
+        assert_eq!(guest_join_resp.status_code, 200);
+        let guest_dto =
+            JoinRoomResponse::from_json(&Json::parse(&guest_join_resp.body).expect("JSON"))
+                .expect("JoinRoomResponse");
+        assert_eq!(
+            guest_dto.assigned_access,
+            common::protocol::dto::AccessMode::Viewer
+        );
+
+        let viewer_cmd = r#"{"command":"set_sim_speed","speed":"x10"}"#;
+        let viewer_cmd_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command?user=Invitado HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            viewer_cmd.len(),
+            viewer_cmd
+        ));
+        let viewer_cmd_resp = route_request(&viewer_cmd_req, &rooms);
+        assert_eq!(viewer_cmd_resp.status_code, 403);
+
+        let viewer_batch = r#"{"op":"charge","client_seq":1}"#;
+        let viewer_batch_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/batch_op?user=Invitado HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            viewer_batch.len(),
+            viewer_batch
+        ));
+        let viewer_batch_resp = route_request(&viewer_batch_req, &rooms);
+        assert_eq!(viewer_batch_resp.status_code, 403);
+
+        let creator_batch_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/batch_op?user=Creador HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            viewer_batch.len(),
+            viewer_batch
+        ));
+        let creator_batch_resp = route_request(&creator_batch_req, &rooms);
+        assert_eq!(creator_batch_resp.status_code, 200);
+    }
+
+    #[test]
+    fn test_editor_or_viewer_room_http_permissions() {
+        let rooms = new_shared_rooms();
+
+        let create_body = r#"{"reactor_type":"cstr","seed":11,"guest_policy":"editor_or_viewer"}"#;
+        let create_req = parse_raw_req(&format!(
+            "POST /api/rooms HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            create_body.len(),
+            create_body
+        ));
+        let created = CreateRoomResponse::from_json(
+            &Json::parse(&route_request(&create_req, &rooms).body).expect("JSON"),
+        )
+        .expect("CreateRoomResponse");
+
+        let join_viewer = r#"{"user_name":"Ana","role":"student","access_mode":"viewer"}"#;
+        let join_viewer_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            join_viewer.len(),
+            join_viewer
+        ));
+        assert_eq!(route_request(&join_viewer_req, &rooms).status_code, 200);
+
+        let join_editor = r#"{"user_name":"Beto","role":"student","access_mode":"editor"}"#;
+        let join_editor_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            join_editor.len(),
+            join_editor
+        ));
+        assert_eq!(route_request(&join_editor_req, &rooms).status_code, 200);
+
+        let cmd = r#"{"command":"set_valve_manual","opening_pct":55.0,"client_seq":1}"#;
+        let cmd_ana = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command?user=Ana HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            cmd.len(),
+            cmd
+        ));
+        assert_eq!(route_request(&cmd_ana, &rooms).status_code, 403);
+
+        let cmd_beto = parse_raw_req(&format!(
+            "POST /api/rooms/{}/command?user=Beto HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            cmd.len(),
+            cmd
+        ));
+        assert_eq!(route_request(&cmd_beto, &rooms).status_code, 200);
     }
 }
