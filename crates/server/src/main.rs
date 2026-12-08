@@ -1,22 +1,23 @@
+const ENV_HOST_KEY: &str = "HOST";
 const ENV_PORT_KEY: &str = "PORT";
+const DEFAULT_HOST: &str = "0.0.0.0";
 const DEFAULT_PORT: &str = "3000";
-const BIND_HOST: &str = "0.0.0.0";
 
-fn resolve_port() -> String {
-    match std::env::var(ENV_PORT_KEY) {
+fn resolve_env_or(key: &str, default: &str) -> String {
+    match std::env::var(key) {
         Ok(val) if !val.trim().is_empty() => val.trim().to_string(),
-        _ => DEFAULT_PORT.to_string(),
+        _ => default.to_string(),
     }
 }
 
 fn main() {
-    let port = resolve_port();
-    let addr = format!("{BIND_HOST}:{port}");
-    println!("Servidor PipeSplash HTTP/1.1 escuchando en http://{addr}");
-    println!("Sala por defecto activa: #A1B2");
+    let host = resolve_env_or(ENV_HOST_KEY, DEFAULT_HOST);
+    let port = resolve_env_or(ENV_PORT_KEY, DEFAULT_PORT);
+    let addr = format!("{host}:{port}");
+    println!("Servidor HTTP/1.1 en http://{addr}");
 
     if let Err(err) = server::run_server(&addr) {
-        eprintln!("Error fatal en el servidor HTTP: {err}");
+        eprintln!("Error en el servidor: {err}");
         std::process::exit(1);
     }
 }
