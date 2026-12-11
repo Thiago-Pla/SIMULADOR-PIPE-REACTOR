@@ -172,22 +172,112 @@ curl http://localhost:3000/api/rooms/A1B2/export
 
 ## Ejecución con Docker
 
-Si preferís probar el proyecto completo (modo local y salas online) **sin instalar Rust ni `trunk`** en tu máquina, podés levantar el backend y el frontend directamente con Docker Compose desde la raíz del repositorio:
+La aplicación puede compilarse, configurarse y ejecutarse de forma completamente reproducible usando **únicamente Docker y Docker Compose**, sin instalar Rust, Cargo, Trunk ni otras dependencias en el sistema.
+
+### Requisitos previos (Docker)
+
+- **Docker** y **Docker Compose v2** (`docker compose`)
+- Herramientas básicas de Linux (`cp`, `curl`, `bash` para el smoke test)
+
+### Arquitectura de contenedores
+
+El compose levanta dos servicios conectados por la red interna `pipesplash-net`:
+
+- **`backend`** ([Dockerfile.server](Dockerfile.server)): compila `crates/server` en multi-stage con `rust:1.98.1-slim-bookworm` (`--locked`) y corre el binario final sobre `debian:12.11-slim` con el usuario sin privilegios `pipesplash` (UID `10001`), escuchando en `0.0.0.0:3000`.
+- **`frontend`** ([Dockerfile.web](Dockerfile.web)): compila `crates/web` a WASM con `rust:1.98.1-slim-bookworm` y `trunk v0.22.1` (`--locked`), y sirve los archivos estáticos sobre `nginxinc/nginx-unprivileged:1.27.5-alpine3.21` corriendo con el usuario no-root `nginx` en el puerto interno `8080`.
+
+Nginx hace de proxy inverso para `/api/*` y `/health` hacia `http://backend:${SERVER_PORT}` usando la red interna de Compose (sin `localhost` entre contenedores), así que desde el navegador siempre entrás por la dirección del host. El `frontend` espera a que `backend` pase su healthcheck (`condition: service_healthy`) antes de arrancar.
+
+### Configuración, construcción y ejecución
 
 ```bash
+cp .env.example .env
 docker compose up --build
 ```
 
-Una vez compiladas las imágenes, los servicios quedan disponibles localmente en:
+En segundo plano:
 
-- **Simulador Web (Nginx + WASM):** `http://localhost:8080`
-- **Servidor de salas (HTTP/1.1):** `http://localhost:3000`
+```bash
+docker compose up --build -d
+```
 
-Para correrlo en segundo plano agregá `-d` (`docker compose up --build -d`), y para detener y limpiar los contenedores junto con la red creada ejecutá:
+Para construir desde cero sin caché:
+
+```bash
+docker compose build --no-cache
+```
+
+### Variables de entorno
+
+Las variables están en [.env.example](.env.example):
+
+| Variable | Default | Qué configura |
+|---|---|---|
+| `FRONTEND_PORT` | `8080` | Puerto en tu máquina para entrar a la web. |
+| `BACKEND_PORT` | `3000` | Puerto en tu máquina para pegarle directo a la API del server. |
+| `SERVER_HOST` | `0.0.0.0` | Host donde escucha el server adentro del contenedor. |
+| `SERVER_PORT` | `3000` | Puerto interno del server en la red de Docker. |
+| `PIPESPLASH_API_URL` | *(vacío)* | URL base de la API para el WASM. Vacío usa rutas relativas `/api/...` vía Nginx; si lo cambiás, poné una URL accesible desde el navegador (ej. `http://localhost:3000`). |
+
+Los archivos `.env` están ignorados en [.gitignore](.gitignore) y [.dockerignore](.dockerignore) para que no se suban al repo ni entren a las imágenes.
+
+### Puertos y acceso
+
+Con los valores por defecto:
+
+- **Simulador web:** `http://localhost:8080` (configurable con `FRONTEND_PORT`, puerto interno `8080`)
+- **API vía proxy de Nginx:** `http://localhost:8080/api/...` y `http://localhost:8080/health`
+- **API directa del backend:** `http://localhost:3000` y `http://localhost:3000/health` (configurable con `BACKEND_PORT`, puerto interno `SERVER_PORT`)
+
+### Volúmenes, datos e inicialización
+
+PipeSplash trabaja en memoria y no usa base de datos externa, así que **no usa volúmenes persistentes ni migraciones manuales** (si querés guardar una corrida, podés bajar el CSV desde la interfaz o `GET /api/rooms/:id/export`).
+
+Cada vez que arranca `backend`, crea automáticamente y de forma idempotente la sala inicial `#A1B2` (CSTR, semilla `42`).
+
+### Estado y logs
+
+Ver estado y healthchecks (`backend` chequea `/health` con `curl` y `frontend` chequea `/healthz` con `wget`):
+
+```bash
+docker compose ps
+```
+
+Ver logs (`stdout`/`stderr`):
+
+```bash
+docker compose logs
+docker compose logs -f backend
+docker compose logs -f frontend
+```
+
+### Detener y limpiar
+
+Para parar los contenedores y borrar la red:
 
 ```bash
 docker compose down
 ```
+
+Para borrar también volúmenes e imágenes locales generadas:
+
+```bash
+docker compose down -v --rmi local
+```
+
+### Prueba de humo
+
+El script [scripts/smoke_test.sh](scripts/smoke_test.sh) levanta el compose, espera los healthchecks, prueba el frontend, el proxy interno, la sala `A1B2`, crear una sala y unirse, muestra el resultado y baja los contenedores al terminar:
+
+```bash
+./scripts/smoke_test.sh
+./scripts/smoke_test.sh --no-cache
+./scripts/smoke_test.sh --keep
+```
+
+### Credenciales
+
+No hace falta usuario ni contraseña ni secretos para usar la app: elegís nombre y rol en el Lobby y podés entrar directo a la sala demo **`A1B2`** o crear una nueva.
 
 <details>
 <summary><strong>Opcional: levantar contenedores individuales por separado</strong></summary>
@@ -201,7 +291,7 @@ docker run --rm -p 3000:3000 pipesplash-server
 
 # Solo el frontend web conectado al backend local (puerto 8080)
 docker build -f Dockerfile.web --build-arg PIPESPLASH_API_URL=http://localhost:3000 -t pipesplash-web .
-docker run --rm -p 8080:80 pipesplash-web
+docker run --rm -p 8080:8080 pipesplash-web
 ```
 
 </details>
@@ -240,7 +330,7 @@ cargo fmt --all
 cargo fmt --all -- --check
 
 # 3. Análisis estático con Clippy (trata cualquier warning como error)
-cargo clippy --workspace --all-targets -- -D warnings
+cargo clippy --workspace --all-targets --all-features -- -D warnings
 
 # 4. Compilar todos los crates del workspace
 cargo build --workspace

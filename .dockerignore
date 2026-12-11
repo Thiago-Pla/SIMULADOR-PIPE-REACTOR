@@ -1,9 +1,11 @@
 target/
+node_modules/
 crates/web/dist/
 .git/
 .github/
 .gitignore
 docs/
+scripts/
 README.md
 Makefile
 LICENSE
@@ -19,3 +21,5 @@ Thumbs.db
 .idea/
 .env
 .env.*
+*.pem
+*.key

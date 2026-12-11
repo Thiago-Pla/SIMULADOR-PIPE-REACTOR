@@ -4,9 +4,18 @@ services:
       context: .
       dockerfile: Dockerfile.server
     ports:
-      - "3000:3000"
+      - "${BACKEND_PORT:-3000}:${SERVER_PORT:-3000}"
     environment:
-      PORT: "3000"
+      HOST: "${SERVER_HOST:-0.0.0.0}"
+      PORT: "${SERVER_PORT:-3000}"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:${SERVER_PORT:-3000}/health >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - pipesplash-net
     restart: unless-stopped
 
   frontend:
@@ -14,9 +23,25 @@ services:
       context: .
       dockerfile: Dockerfile.web
       args:
-        PIPESPLASH_API_URL: http://localhost:3000
+        PIPESPLASH_API_URL: "${PIPESPLASH_API_URL:-}"
     ports:
-      - "8080:80"
+      - "${FRONTEND_PORT:-8080}:8080"
+    environment:
+      BACKEND_HOST: "backend"
+      BACKEND_INTERNAL_PORT: "${SERVER_PORT:-3000}"
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - pipesplash-net
     restart: unless-stopped
+
+networks:
+  pipesplash-net:
+    driver: bridge
