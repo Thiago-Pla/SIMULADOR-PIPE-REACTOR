@@ -336,192 +336,195 @@ pub fn app() -> Html {
         use_effect_with(
             (mode, online, room_code, current_user_name),
             move |&(m, is_http, ref r_id, ref u_name)| {
-            let mut interval_holder = None;
-            if m == ModoVista::Operando {
-                let r_id_owned = r_id.clone();
-                let poll_in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
-                let current_user_name = u_name.clone();
-                let interval = gloo_timers::callback::Interval::new(200, move || {
-                    if is_http {
-                        if poll_in_flight.get() {
-                            return;
-                        }
-                        poll_in_flight.set(true);
-                        let poll_flag = poll_in_flight.clone();
-                        let (since, ep) = {
-                            let client = client_state_ref.borrow();
-                            (client.latest_seq_id, client.epoch)
-                        };
-                        let pending_before = *pending_commands_ref.borrow();
-                        let seq_before = *local_edit_seq_ref.borrow();
-                        let r_id_req = r_id_owned.clone();
-                        let current_user_name = current_user_name.clone();
-                        let client_state_ref = client_state_ref.clone();
-                        let pending_commands_ref = pending_commands_ref.clone();
-                        let local_edit_seq_ref = local_edit_seq_ref.clone();
-                        let history_state = history_state.clone();
-                        let latest_sample = latest_sample.clone();
-                        let latest_snapshot = latest_snapshot.clone();
-                        let active_users = active_users.clone();
-                        let recent_events = recent_events.clone();
-                        let feed_flows = feed_flows.clone();
-                        let sim_time = sim_time.clone();
-                        let speed_state = speed_state.clone();
-                        let pid_auto_state = pid_auto_state.clone();
-                        let pid_sp_state = pid_sp_state.clone();
-                        let pid_params_state = pid_params_state.clone();
-                        let manual_valve_state = manual_valve_state.clone();
-                        let access_mode_state = access_mode_state.clone();
+                let mut interval_holder = None;
+                if m == ModoVista::Operando {
+                    let r_id_owned = r_id.clone();
+                    let poll_in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
+                    let current_user_name = u_name.clone();
+                    let interval = gloo_timers::callback::Interval::new(200, move || {
+                        if is_http {
+                            if poll_in_flight.get() {
+                                return;
+                            }
+                            poll_in_flight.set(true);
+                            let poll_flag = poll_in_flight.clone();
+                            let (since, ep) = {
+                                let client = client_state_ref.borrow();
+                                (client.latest_seq_id, client.epoch)
+                            };
+                            let pending_before = *pending_commands_ref.borrow();
+                            let seq_before = *local_edit_seq_ref.borrow();
+                            let r_id_req = r_id_owned.clone();
+                            let current_user_name = current_user_name.clone();
+                            let client_state_ref = client_state_ref.clone();
+                            let pending_commands_ref = pending_commands_ref.clone();
+                            let local_edit_seq_ref = local_edit_seq_ref.clone();
+                            let history_state = history_state.clone();
+                            let latest_sample = latest_sample.clone();
+                            let latest_snapshot = latest_snapshot.clone();
+                            let active_users = active_users.clone();
+                            let recent_events = recent_events.clone();
+                            let feed_flows = feed_flows.clone();
+                            let sim_time = sim_time.clone();
+                            let speed_state = speed_state.clone();
+                            let pid_auto_state = pid_auto_state.clone();
+                            let pid_sp_state = pid_sp_state.clone();
+                            let pid_params_state = pid_params_state.clone();
+                            let manual_valve_state = manual_valve_state.clone();
+                            let access_mode_state = access_mode_state.clone();
 
-                        spawn_local(async move {
-                            let fetch_result = Transport::fetch_telemetry_http(
-                                api_base_url(),
-                                &r_id_req,
-                                since,
-                                ep,
-                                Some(&current_user_name),
-                            )
-                            .await;
-                            poll_flag.set(false);
-                            if let Ok(resp) = fetch_result {
-                                let mut client = client_state_ref.borrow_mut();
-                                if resp.epoch < client.epoch {
-                                    return;
+                            spawn_local(async move {
+                                let fetch_result = Transport::fetch_telemetry_http(
+                                    api_base_url(),
+                                    &r_id_req,
+                                    since,
+                                    ep,
+                                    Some(&current_user_name),
+                                )
+                                .await;
+                                poll_flag.set(false);
+                                if let Ok(resp) = fetch_result {
+                                    let mut client = client_state_ref.borrow_mut();
+                                    if resp.epoch < client.epoch {
+                                        return;
+                                    }
+                                    let had_snapshot = resp.snapshot.clone();
+                                    let had_control = resp.control_state.clone();
+                                    let had_new_samples = !resp.samples.is_empty();
+
+                                    client.apply_telemetry_response(resp);
+
+                                    let can_sync_controls = pending_before == 0
+                                        && *pending_commands_ref.borrow() == 0
+                                        && *local_edit_seq_ref.borrow() == seq_before;
+
+                                    if can_sync_controls {
+                                        speed_state.set(client.speed);
+                                    }
+                                    active_users.set(client.active_users.clone());
+                                    recent_events.set(client.recent_events.clone());
+
+                                    if let Some(active) = client
+                                        .active_users
+                                        .iter()
+                                        .find(|u| u.user_name == current_user_name)
+                                    {
+                                        access_mode_state.set(active.access_mode);
+                                    }
+
+                                    if let Some(snap) = had_snapshot {
+                                        pid_auto_state.set(snap.pid_auto);
+                                        pid_sp_state.set(snap.pid_sp_k);
+                                        pid_params_state.set((snap.kp, snap.ti, snap.td));
+                                        manual_valve_state.set(snap.latest_sample.valve_cmd_pct);
+                                        if let Some(ref ctrl) = had_control {
+                                            feed_flows.set((ctrl.flow_a, ctrl.flow_b));
+                                        } else {
+                                            feed_flows
+                                                .set(flows_from_feed(snap.f, snap.ca0, snap.cb0));
+                                        }
+                                        sim_time.set(snap.sim_time_s);
+                                        latest_sample.set(Some(snap.latest_sample.clone()));
+                                        latest_snapshot.set(client.snapshot.clone());
+                                    } else {
+                                        if had_new_samples
+                                            && let Some(last) = client.latest_sample().cloned()
+                                        {
+                                            sim_time.set(last.sim_time_s);
+                                            latest_sample.set(Some(last.clone()));
+                                            if had_control.is_none() {
+                                                if *access_mode_state == AccessMode::Viewer {
+                                                    pid_sp_state.set(last.pid_sp);
+                                                    manual_valve_state.set(last.valve_cmd_pct);
+                                                } else if *pid_auto_state {
+                                                    manual_valve_state.set(last.valve_cmd_pct);
+                                                }
+                                            }
+                                        }
+
+                                        if (can_sync_controls
+                                            || *access_mode_state == AccessMode::Viewer)
+                                            && let Some(ctrl) = had_control
+                                        {
+                                            pid_auto_state.set(ctrl.pid_auto);
+                                            pid_sp_state.set(ctrl.pid_sp_k);
+                                            pid_params_state.set((ctrl.kp, ctrl.ti, ctrl.td));
+                                            manual_valve_state.set(ctrl.valve_cmd_pct);
+                                            feed_flows.set((ctrl.flow_a, ctrl.flow_b));
+                                            latest_snapshot.set(client.snapshot.clone());
+
+                                            if !had_new_samples {
+                                                let base_sample = (*latest_sample)
+                                                    .clone()
+                                                    .or_else(|| client.latest_sample().cloned());
+                                                if let Some(mut sample) = base_sample {
+                                                    sample.ca = ctrl.ca;
+                                                    sample.cb = ctrl.cb;
+                                                    sample.t_real = ctrl.t_real;
+                                                    sample.t_measured = ctrl.t_measured;
+                                                    sample.tj = ctrl.tj;
+                                                    sample.valve_cmd_pct = ctrl.valve_cmd_pct;
+                                                    sample.pid_sp = ctrl.pid_sp_k;
+                                                    sample.stiffness_warning =
+                                                        ctrl.stiffness_warning;
+                                                    sample.batch_phase = ctrl.batch_phase;
+                                                    latest_sample.set(Some(sample));
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    history_state.set(client.recent_history(CHART_HISTORY_WINDOW));
                                 }
+                            });
+                        } else {
+                            let mut s = sala.borrow_mut();
+                            let _ = s.tick();
+                            let _ = s.tick();
+                            let t_now = s.reactor.simulation_time_seconds();
+                            sim_time.set(t_now);
+
+                            let (since, ep) = {
+                                let client = client_state_ref.borrow();
+                                (client.latest_seq_id, client.epoch)
+                            };
+                            let resp = s.telemetry_since(since, ep);
+                            if !resp.samples.is_empty() || resp.snapshot.is_some() {
                                 let had_snapshot = resp.snapshot.clone();
-                                let had_control = resp.control_state.clone();
-                                let had_new_samples = !resp.samples.is_empty();
-
+                                let mut client = client_state_ref.borrow_mut();
                                 client.apply_telemetry_response(resp);
-
-                                let can_sync_controls = pending_before == 0
-                                    && *pending_commands_ref.borrow() == 0
-                                    && *local_edit_seq_ref.borrow() == seq_before;
-
-                                if can_sync_controls {
-                                    speed_state.set(client.speed);
-                                }
-                                active_users.set(client.active_users.clone());
-                                recent_events.set(client.recent_events.clone());
-
-                                if let Some(active) = client
-                                    .active_users
-                                    .iter()
-                                    .find(|u| u.user_name == current_user_name)
-                                {
-                                    access_mode_state.set(active.access_mode);
-                                }
-
                                 if let Some(snap) = had_snapshot {
                                     pid_auto_state.set(snap.pid_auto);
                                     pid_sp_state.set(snap.pid_sp_k);
                                     pid_params_state.set((snap.kp, snap.ti, snap.td));
                                     manual_valve_state.set(snap.latest_sample.valve_cmd_pct);
-                                    if let Some(ref ctrl) = had_control {
-                                        feed_flows.set((ctrl.flow_a, ctrl.flow_b));
-                                    } else {
-                                        feed_flows.set(flows_from_feed(snap.f, snap.ca0, snap.cb0));
-                                    }
-                                    sim_time.set(snap.sim_time_s);
+                                    feed_flows.set(s.feed_flows);
+                                    active_users.set(snap.active_users.clone());
+                                    recent_events.set(snap.recent_events.clone());
                                     latest_sample.set(Some(snap.latest_sample.clone()));
-                                    latest_snapshot.set(client.snapshot.clone());
-                                } else {
-                                    if had_new_samples
-                                        && let Some(last) = client.latest_sample().cloned()
-                                    {
-                                        sim_time.set(last.sim_time_s);
-                                        latest_sample.set(Some(last.clone()));
-                                        if had_control.is_none() {
-                                            if *access_mode_state == AccessMode::Viewer {
-                                                pid_sp_state.set(last.pid_sp);
-                                                manual_valve_state.set(last.valve_cmd_pct);
-                                            } else if *pid_auto_state {
-                                                manual_valve_state.set(last.valve_cmd_pct);
-                                            }
-                                        }
+                                    latest_snapshot.set(Some(snap));
+                                } else if let Some(last) = client.latest_sample().cloned() {
+                                    if *pid_auto_state {
+                                        manual_valve_state.set(last.valve_cmd_pct);
                                     }
-
-                                    if (can_sync_controls
-                                        || *access_mode_state == AccessMode::Viewer)
-                                        && let Some(ctrl) = had_control
-                                    {
-                                        pid_auto_state.set(ctrl.pid_auto);
-                                        pid_sp_state.set(ctrl.pid_sp_k);
-                                        pid_params_state.set((ctrl.kp, ctrl.ti, ctrl.td));
-                                        manual_valve_state.set(ctrl.valve_cmd_pct);
-                                        feed_flows.set((ctrl.flow_a, ctrl.flow_b));
-                                        latest_snapshot.set(client.snapshot.clone());
-
-                                        if !had_new_samples {
-                                            let base_sample = (*latest_sample)
-                                                .clone()
-                                                .or_else(|| client.latest_sample().cloned());
-                                            if let Some(mut sample) = base_sample {
-                                                sample.ca = ctrl.ca;
-                                                sample.cb = ctrl.cb;
-                                                sample.t_real = ctrl.t_real;
-                                                sample.t_measured = ctrl.t_measured;
-                                                sample.tj = ctrl.tj;
-                                                sample.valve_cmd_pct = ctrl.valve_cmd_pct;
-                                                sample.pid_sp = ctrl.pid_sp_k;
-                                                sample.stiffness_warning = ctrl.stiffness_warning;
-                                                sample.batch_phase = ctrl.batch_phase;
-                                                latest_sample.set(Some(sample));
-                                            }
-                                        }
-                                    }
+                                    latest_sample.set(Some(last));
+                                    let snap = s.snapshot();
+                                    active_users.set(snap.active_users.clone());
+                                    recent_events.set(snap.recent_events.clone());
+                                    latest_snapshot.set(Some(snap));
                                 }
-
                                 history_state.set(client.recent_history(CHART_HISTORY_WINDOW));
                             }
-                        });
-                    } else {
-                        let mut s = sala.borrow_mut();
-                        let _ = s.tick();
-                        let _ = s.tick();
-                        let t_now = s.reactor.simulation_time_seconds();
-                        sim_time.set(t_now);
-
-                        let (since, ep) = {
-                            let client = client_state_ref.borrow();
-                            (client.latest_seq_id, client.epoch)
-                        };
-                        let resp = s.telemetry_since(since, ep);
-                        if !resp.samples.is_empty() || resp.snapshot.is_some() {
-                            let had_snapshot = resp.snapshot.clone();
-                            let mut client = client_state_ref.borrow_mut();
-                            client.apply_telemetry_response(resp);
-                            if let Some(snap) = had_snapshot {
-                                pid_auto_state.set(snap.pid_auto);
-                                pid_sp_state.set(snap.pid_sp_k);
-                                pid_params_state.set((snap.kp, snap.ti, snap.td));
-                                manual_valve_state.set(snap.latest_sample.valve_cmd_pct);
-                                feed_flows.set(s.feed_flows);
-                                active_users.set(snap.active_users.clone());
-                                recent_events.set(snap.recent_events.clone());
-                                latest_sample.set(Some(snap.latest_sample.clone()));
-                                latest_snapshot.set(Some(snap));
-                            } else if let Some(last) = client.latest_sample().cloned() {
-                                if *pid_auto_state {
-                                    manual_valve_state.set(last.valve_cmd_pct);
-                                }
-                                latest_sample.set(Some(last));
-                                let snap = s.snapshot();
-                                active_users.set(snap.active_users.clone());
-                                recent_events.set(snap.recent_events.clone());
-                                latest_snapshot.set(Some(snap));
-                            }
-                            history_state.set(client.recent_history(CHART_HISTORY_WINDOW));
                         }
-                    }
-                });
-                interval_holder = Some(interval);
-            }
+                    });
+                    interval_holder = Some(interval);
+                }
 
-            move || {
-                drop(interval_holder);
-            }
-        });
+                move || {
+                    drop(interval_holder);
+                }
+            },
+        );
     }
 
     {

@@ -141,9 +141,10 @@ pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
             (HttpMethod::Post, "command") => handle_post_command(&room_id, req, rooms),
             (HttpMethod::Post, "batch_op") => handle_post_batch_op(&room_id, req, rooms),
             (HttpMethod::Get, "export") => handle_get_export(&room_id, rooms),
-            (_, "" | "info" | "join" | "leave" | "telemetry" | "command" | "batch_op" | "export") => {
-                HttpResponse::method_not_allowed("Método HTTP no válido para este endpoint")
-            }
+            (
+                _,
+                "" | "info" | "join" | "leave" | "telemetry" | "command" | "batch_op" | "export",
+            ) => HttpResponse::method_not_allowed("Método HTTP no válido para este endpoint"),
             _ => HttpResponse::not_found(&format!("Endpoint desconocido: {}", req.path)),
         };
     }
