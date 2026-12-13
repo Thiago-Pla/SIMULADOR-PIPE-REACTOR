@@ -336,61 +336,63 @@ pub fn app() -> Html {
         use_effect_with(
             (mode, online, room_code, current_user_name),
             move |&(m, is_http, ref r_id, ref u_name)| {
-                let mut interval_holder = None;
-                if m == ModoVista::Operando {
-                    let r_id_owned = r_id.clone();
-                    let poll_in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
-                    let current_user_name = u_name.clone();
-                    let interval = gloo_timers::callback::Interval::new(200, move || {
-                        if is_http {
-                            if poll_in_flight.get() {
-                                return;
-                            }
-                            poll_in_flight.set(true);
-                            let poll_flag = poll_in_flight.clone();
-                            let (since, ep) = {
-                                let client = client_state_ref.borrow();
-                                (client.latest_seq_id, client.epoch)
-                            };
-                            let pending_before = *pending_commands_ref.borrow();
-                            let seq_before = *local_edit_seq_ref.borrow();
-                            let r_id_req = r_id_owned.clone();
-                            let current_user_name = current_user_name.clone();
-                            let client_state_ref = client_state_ref.clone();
-                            let pending_commands_ref = pending_commands_ref.clone();
-                            let local_edit_seq_ref = local_edit_seq_ref.clone();
-                            let history_state = history_state.clone();
-                            let latest_sample = latest_sample.clone();
-                            let latest_snapshot = latest_snapshot.clone();
-                            let active_users = active_users.clone();
-                            let recent_events = recent_events.clone();
-                            let feed_flows = feed_flows.clone();
-                            let sim_time = sim_time.clone();
-                            let speed_state = speed_state.clone();
-                            let pid_auto_state = pid_auto_state.clone();
-                            let pid_sp_state = pid_sp_state.clone();
-                            let pid_params_state = pid_params_state.clone();
-                            let manual_valve_state = manual_valve_state.clone();
-                            let access_mode_state = access_mode_state.clone();
+            let mut interval_holder = None;
+            if m == ModoVista::Operando {
+                let r_id_owned = r_id.clone();
+                let poll_in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
+                let current_user_name = u_name.clone();
+                let interval = gloo_timers::callback::Interval::new(200, move || {
+                    if is_http {
+                        if poll_in_flight.get() {
+                            return;
+                        }
+                        poll_in_flight.set(true);
+                        let poll_flag = poll_in_flight.clone();
+                        let (since, ep) = {
+                            let client = client_state_ref.borrow();
+                            (client.latest_seq_id, client.epoch)
+                        };
+                        let pending_before = *pending_commands_ref.borrow();
+                        let seq_before = *local_edit_seq_ref.borrow();
+                        let r_id_req = r_id_owned.clone();
+                        let current_user_name = current_user_name.clone();
+                        let client_state_ref = client_state_ref.clone();
+                        let pending_commands_ref = pending_commands_ref.clone();
+                        let local_edit_seq_ref = local_edit_seq_ref.clone();
+                        let history_state = history_state.clone();
+                        let latest_sample = latest_sample.clone();
+                        let latest_snapshot = latest_snapshot.clone();
+                        let active_users = active_users.clone();
+                        let recent_events = recent_events.clone();
+                        let feed_flows = feed_flows.clone();
+                        let sim_time = sim_time.clone();
+                        let speed_state = speed_state.clone();
+                        let pid_auto_state = pid_auto_state.clone();
+                        let pid_sp_state = pid_sp_state.clone();
+                        let pid_params_state = pid_params_state.clone();
+                        let manual_valve_state = manual_valve_state.clone();
+                        let access_mode_state = access_mode_state.clone();
 
-                            spawn_local(async move {
-                                let fetch_result = Transport::fetch_telemetry_http(
-                                    api_base_url(),
-                                    &r_id_req,
-                                    since,
-                                    ep,
-                                    Some(&current_user_name),
-                                )
-                                .await;
-                                poll_flag.set(false);
-                                if let Ok(resp) = fetch_result {
-                                    let mut client = client_state_ref.borrow_mut();
-                                    if resp.epoch < client.epoch {
-                                        return;
-                                    }
-                                    let had_snapshot = resp.snapshot.clone();
-                                    let had_control = resp.control_state.clone();
-                                    let had_new_samples = !resp.samples.is_empty();
+                        spawn_local(async move {
+                            let fetch_result = Transport::fetch_telemetry_http(
+                                api_base_url(),
+                                &r_id_req,
+                                since,
+                                ep,
+                                Some(&current_user_name),
+                            )
+                            .await;
+                            poll_flag.set(false);
+                            if let Ok(resp) = fetch_result {
+                                let mut client = client_state_ref.borrow_mut();
+                                if resp.epoch < client.epoch {
+                                    return;
+                                }
+                                let had_snapshot = resp.snapshot.clone();
+                                let had_control = resp.control_state.clone();
+                                let had_new_samples = !resp.samples.is_empty();
+
+                                client.apply_telemetry_response(resp);
 
                                     client.apply_telemetry_response(resp);
 
@@ -522,6 +524,81 @@ pub fn app() -> Html {
 
                 move || {
                     drop(interval_holder);
+                }
+            },
+        );
+    }
+
+    {
+        let mode = *mode;
+        let online = *is_online;
+        let room_code = (*room_id_state).clone();
+        let user_name = user.0.clone();
+
+        use_effect_with(
+            (mode, online, room_code, user_name),
+            move |&(m, is_http, ref r_id, ref u_name)| {
+                let win_opt = web_sys::window();
+                let listeners = if m == ModoVista::Operando && is_http && !u_name.trim().is_empty()
+                {
+                    win_opt.as_ref().map(|win| {
+                        let sent_leave = std::rc::Rc::new(std::cell::Cell::new(false));
+
+                        let r_id_pagehide = r_id.clone();
+                        let u_name_pagehide = u_name.clone();
+                        let sent_pagehide = sent_leave.clone();
+                        let on_pagehide =
+                            Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+                                if !sent_pagehide.replace(true) {
+                                    let _ = Transport::leave_room_beacon(
+                                        api_base_url(),
+                                        &r_id_pagehide,
+                                        &u_name_pagehide,
+                                    );
+                                }
+                            });
+
+                        let r_id_beforeunload = r_id.clone();
+                        let u_name_beforeunload = u_name.clone();
+                        let sent_beforeunload = sent_leave;
+                        let on_beforeunload =
+                            Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+                                if !sent_beforeunload.replace(true) {
+                                    let _ = Transport::leave_room_beacon(
+                                        api_base_url(),
+                                        &r_id_beforeunload,
+                                        &u_name_beforeunload,
+                                    );
+                                }
+                            });
+
+                        let _ = win.add_event_listener_with_callback(
+                            "pagehide",
+                            on_pagehide.as_ref().unchecked_ref(),
+                        );
+                        let _ = win.add_event_listener_with_callback(
+                            "beforeunload",
+                            on_beforeunload.as_ref().unchecked_ref(),
+                        );
+
+                        (on_pagehide, on_beforeunload)
+                    })
+                } else {
+                    None
+                };
+
+                move || {
+                    if let (Some(win), Some((on_pagehide, on_beforeunload))) = (win_opt, listeners)
+                    {
+                        let _ = win.remove_event_listener_with_callback(
+                            "pagehide",
+                            on_pagehide.as_ref().unchecked_ref(),
+                        );
+                        let _ = win.remove_event_listener_with_callback(
+                            "beforeunload",
+                            on_beforeunload.as_ref().unchecked_ref(),
+                        );
+                    }
                 }
             },
         );
