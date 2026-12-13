@@ -118,23 +118,16 @@ export class ReactorScene {
     this._tmpCol2 = new THREE.Color();
     this._tmpCol3 = new THREE.Color();
 
-    // Detección adaptativa de capacidad de dispositivo (móviles / gama baja)
-    const initW = container.clientWidth || window.innerWidth || 800;
-    const initH = container.clientHeight || window.innerHeight || 600;
-    const hwCores = typeof navigator !== 'undefined' ? (navigator.hardwareConcurrency || 8) : 8;
-    const devMem = typeof navigator !== 'undefined' ? (navigator.deviceMemory || 8) : 8;
-    this._isLowPower = initW < 768 || hwCores <= 4 || devMem <= 4;
-    const maxDpr = this._isLowPower ? 1.0 : 1.5;
-    this._currentDpr = Math.min(window.devicePixelRatio || 1, maxDpr);
-
     // Inicializar WebGL Renderer
     const renderer = (this.renderer = new THREE.WebGLRenderer({
       canvas,
       alpha: true,
-      antialias: !this._isLowPower,
-      powerPreference: this._isLowPower ? 'default' : 'high-performance',
+      antialias: true,
+      powerPreference: 'high-performance',
     }));
-    renderer.setPixelRatio(this._currentDpr);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    const initW = container.clientWidth || window.innerWidth || 800;
+    const initH = container.clientHeight || window.innerHeight || 600;
     this.viewportW = initW;
     this.viewportH = initH;
     this.aspect = initW / Math.max(initH, 1);
@@ -180,8 +173,6 @@ export class ReactorScene {
     this.clock = new THREE.Clock();
     this._disposed = false;
     this._pausedByVisibility = false;
-    this._avgFrameMs = 16.6;
-    this._slowFrames = 0;
 
     this._loop = (now) => {
       if (this._disposed || this._pausedByVisibility) {
@@ -189,22 +180,7 @@ export class ReactorScene {
         return;
       }
       this.animId = requestAnimationFrame(this._loop);
-      const rawDt = this.clock.getDelta();
-      const frameMs = rawDt * 1000.0;
-      if (frameMs > 1.0 && frameMs < 250.0) {
-        this._avgFrameMs = this._avgFrameMs * 0.92 + frameMs * 0.08;
-        if (this._avgFrameMs > 40.0) {
-          this._slowFrames += 1;
-          if (this._slowFrames >= 90 && this._currentDpr > 0.75) {
-            this._currentDpr = Math.max(0.75, +(this._currentDpr - 0.25).toFixed(2));
-            this.renderer.setPixelRatio(this._currentDpr);
-            this._slowFrames = 0;
-          }
-        } else {
-          this._slowFrames = 0;
-        }
-      }
-      this._tick(Math.min(rawDt, 0.08), now);
+      this._tick(Math.min(this.clock.getDelta(), 0.08), now);
     };
 
     if (typeof document !== 'undefined') {

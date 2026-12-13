@@ -49,11 +49,21 @@ impl Transport {
         room_id: &str,
         since_seq: u64,
         client_epoch: u64,
+        user_name: Option<&str>,
     ) -> Result<TelemetryResponse, String> {
         use common::protocol::FromJson;
-        let path = format!(
-            "{API_ROOMS_BASE_PATH}/{room_id}/telemetry?since={since_seq}&epoch={client_epoch}"
-        );
+        let clean_user = user_name.map(str::trim).filter(|u| !u.is_empty());
+        let path = match clean_user {
+            Some(user) => {
+                let encoded = encode_query_component(user);
+                format!(
+                    "{API_ROOMS_BASE_PATH}/{room_id}/telemetry?since={since_seq}&epoch={client_epoch}&user={encoded}"
+                )
+            }
+            None => format!(
+                "{API_ROOMS_BASE_PATH}/{room_id}/telemetry?since={since_seq}&epoch={client_epoch}"
+            ),
+        };
         let url = build_api_url(base_url, &path);
         let response = gloo_net::http::Request::get(&url)
             .send()
@@ -193,6 +203,50 @@ impl Transport {
 
         JoinRoomResponse::from_json(&json)
             .map_err(|err| format!("Failed to decode JoinRoomResponse: {err:?}"))
+    }
+
+    #[must_use]
+    pub fn leave_room_url(base_url: &str, room_id: &str, user_name: &str) -> String {
+        let encoded_room = encode_query_component(room_id);
+        let encoded_user = encode_query_component(user_name.trim());
+        let path = format!("{API_ROOMS_BASE_PATH}/{encoded_room}/leave?user={encoded_user}");
+        build_api_url(base_url, &path)
+    }
+
+    pub async fn leave_room_http(
+        base_url: &str,
+        room_id: &str,
+        user_name: &str,
+    ) -> Result<(), String> {
+        let clean_user = user_name.trim();
+        if clean_user.is_empty() {
+            return Ok(());
+        }
+        let url = Self::leave_room_url(base_url, room_id, clean_user);
+        let response = gloo_net::http::Request::post(&url)
+            .send()
+            .await
+            .map_err(|err| format!("Failed to send leave room request: {err}"))?;
+
+        if response.ok() {
+            Ok(())
+        } else {
+            Err(format!(
+                "Leave room request failed with status: {}",
+                response.status()
+            ))
+        }
+    }
+
+    pub fn leave_room_beacon(base_url: &str, room_id: &str, user_name: &str) -> bool {
+        let clean_user = user_name.trim();
+        if clean_user.is_empty() {
+            return false;
+        }
+        let url = Self::leave_room_url(base_url, room_id, clean_user);
+        web_sys::window()
+            .and_then(|win| win.navigator().send_beacon(&url).ok())
+            .unwrap_or(false)
     }
 
     pub async fn fetch_room_info_http(
