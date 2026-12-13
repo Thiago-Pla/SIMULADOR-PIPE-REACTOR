@@ -1,4 +1,4 @@
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::hash::{Hash, Hasher};
 
 use common::csv::to_csv;
@@ -539,6 +539,8 @@ pub struct Sala {
     pub rewound_to_sim_time_s: Option<f64>,
     pub events: VecDeque<RoomEvent>,
     pub next_event_id: u64,
+    user_last_seen_tick: HashMap<String, u64>,
+    presence_clock: u64,
 }
 
 impl Sala {
@@ -562,6 +564,8 @@ impl Sala {
             rewound_to_sim_time_s: None,
             events: VecDeque::with_capacity(MAX_ROOM_EVENTS),
             next_event_id: 1,
+            user_last_seen_tick: HashMap::new(),
+            presence_clock: 0,
         }
     }
 
@@ -732,11 +736,72 @@ impl Sala {
             });
         }
 
+        self.user_last_seen_tick
+            .insert(assigned_user_name.clone(), self.presence_clock);
+
         JoinRoomResponse {
             snapshot: self.snapshot(),
             assigned_user_name,
             assigned_access,
         }
+    }
+
+    pub fn leave(&mut self, user_name: &str) -> bool {
+        let trimmed = user_name.trim();
+        if trimmed.is_empty() {
+            return false;
+        }
+        let Some(pos) = self.users.iter().position(|u| u.user_name == trimmed) else {
+            return false;
+        };
+        let removed = self.users.remove(pos);
+        self.user_last_seen_tick.remove(&removed.user_name);
+        self.push_event(
+            Some(&removed.user_name),
+            Some(removed.role),
+            "salió de la sala".to_string(),
+        );
+        true
+    }
+
+    pub fn touch_user(&mut self, user_name: &str) {
+        let trimmed = user_name.trim();
+        if !trimmed.is_empty() && self.users.iter().any(|u| u.user_name == trimmed) {
+            self.user_last_seen_tick
+                .insert(trimmed.to_string(), self.presence_clock);
+        }
+    }
+
+    pub fn advance_presence_clock(&mut self, max_idle_ticks: u64) -> Vec<String> {
+        self.presence_clock = self.presence_clock.saturating_add(1);
+        let now = self.presence_clock;
+        let stale_users: Vec<String> = self
+            .users
+            .iter()
+            .filter(|u| {
+                let last_seen = self
+                    .user_last_seen_tick
+                    .get(&u.user_name)
+                    .copied()
+                    .unwrap_or(0);
+                now.saturating_sub(last_seen) > max_idle_ticks
+            })
+            .map(|u| u.user_name.clone())
+            .collect();
+
+        for name in &stale_users {
+            if let Some(pos) = self.users.iter().position(|u| u.user_name == *name) {
+                let removed = self.users.remove(pos);
+                self.user_last_seen_tick.remove(&removed.user_name);
+                self.push_event(
+                    Some(&removed.user_name),
+                    Some(removed.role),
+                    "se desconectó de la sala".to_string(),
+                );
+            }
+        }
+
+        stale_users
     }
 
     fn ensure_can_edit(&self, user_name: Option<&str>) -> Result<(), String> {
@@ -1185,6 +1250,7 @@ impl Sala {
         if let Some(user) = self.users.iter_mut().find(|u| u.user_name == name) {
             user.last_control = Some(action.to_string());
         }
+        self.touch_user(name);
     }
 }
 
@@ -2127,5 +2193,81 @@ mod tests {
             .is_ok()
         );
         assert_eq!(sala.reactor.pid_setpoint_k(), 345.0);
+    }
+
+    #[test]
+    fn test_leave_removes_user_immediately_and_is_idempotent() {
+        let mut sala = Sala::new(
+            "RX-9003".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Cstr,
+                seed: 12,
+                guest_policy: GuestAccessPolicy::EditorOrViewer,
+            },
+        );
+
+        sala.join(JoinRoomRequest {
+            user_name: "Ana".to_string(),
+            role: Role::Student,
+            access_mode: AccessMode::Editor,
+            creator_token: None,
+        });
+        sala.join(JoinRoomRequest {
+            user_name: "Beto".to_string(),
+            role: Role::Teacher,
+            access_mode: AccessMode::Editor,
+            creator_token: None,
+        });
+        assert_eq!(sala.users.len(), 2);
+
+        assert!(sala.leave("Ana"));
+        assert_eq!(sala.users.len(), 1);
+        assert_eq!(sala.users[0].user_name, "Beto");
+        assert!(
+            sala.events
+                .front()
+                .is_some_and(|e| e.user_name == "Ana" && e.description == "salió de la sala")
+        );
+
+        let event_count = sala.events.len();
+        assert!(!sala.leave("Ana"));
+        assert_eq!(sala.events.len(), event_count);
+    }
+
+    #[test]
+    fn test_presence_clock_prunes_inactive_users_only() {
+        let mut sala = Sala::new(
+            "RX-9004".to_string(),
+            CreateRoomRequest {
+                reactor_type: ReactorType::Cstr,
+                seed: 13,
+                guest_policy: GuestAccessPolicy::EditorOrViewer,
+            },
+        );
+
+        sala.join(JoinRoomRequest {
+            user_name: "Activo".to_string(),
+            role: Role::Student,
+            access_mode: AccessMode::Editor,
+            creator_token: None,
+        });
+        sala.join(JoinRoomRequest {
+            user_name: "Inactivo".to_string(),
+            role: Role::Student,
+            access_mode: AccessMode::Viewer,
+            creator_token: None,
+        });
+
+        for _ in 0..2 {
+            sala.touch_user("Activo");
+            let removed = sala.advance_presence_clock(2);
+            assert!(removed.is_empty());
+        }
+
+        sala.touch_user("Activo");
+        let removed = sala.advance_presence_clock(2);
+        assert_eq!(removed, vec!["Inactivo".to_string()]);
+        assert_eq!(sala.users.len(), 1);
+        assert_eq!(sala.users[0].user_name, "Activo");
     }
 }

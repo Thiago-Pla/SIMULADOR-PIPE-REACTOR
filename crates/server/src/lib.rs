@@ -23,6 +23,7 @@ const HEALTH_PATH: &str = "/health";
 const ROOMS_PATH: &str = "/api/rooms";
 const ROOMS_PREFIX: &str = "/api/rooms/";
 const STATUS_OK_JSON: &str = r#"{"status":"ok"}"#;
+const USER_PRESENCE_TIMEOUT_TICKS: u64 = 100;
 
 static ROOM_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -55,6 +56,7 @@ pub fn spawn_clock_thread(rooms: SharedRooms) -> thread::JoinHandle<()> {
             if let Ok(mut guard) = rooms.lock() {
                 for sala in guard.values_mut() {
                     let _ = sala.tick();
+                    let _ = sala.advance_presence_clock(USER_PRESENCE_TIMEOUT_TICKS);
                 }
             }
         }
@@ -134,11 +136,12 @@ pub fn route_request(req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
         return match (req.method, action) {
             (HttpMethod::Get, "" | "info") => handle_get_room_info(&room_id, rooms),
             (HttpMethod::Post, "join") => handle_join_room(&room_id, req, rooms),
+            (HttpMethod::Post, "leave") => handle_leave_room(&room_id, req, rooms),
             (HttpMethod::Get, "telemetry") => handle_get_telemetry(&room_id, req, rooms),
             (HttpMethod::Post, "command") => handle_post_command(&room_id, req, rooms),
             (HttpMethod::Post, "batch_op") => handle_post_batch_op(&room_id, req, rooms),
             (HttpMethod::Get, "export") => handle_get_export(&room_id, rooms),
-            (_, "" | "info" | "join" | "telemetry" | "command" | "batch_op" | "export") => {
+            (_, "" | "info" | "join" | "leave" | "telemetry" | "command" | "batch_op" | "export") => {
                 HttpResponse::method_not_allowed("Método HTTP no válido para este endpoint")
             }
             _ => HttpResponse::not_found(&format!("Endpoint desconocido: {}", req.path)),
@@ -225,6 +228,29 @@ fn handle_join_room(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> Ht
     HttpResponse::ok_json(join_resp.to_json().to_string())
 }
 
+fn handle_leave_room(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
+    let parsed_json = if req.body.trim().is_empty() {
+        Json::Null
+    } else {
+        Json::parse(&req.body).unwrap_or(Json::Null)
+    };
+
+    let Some(user_name) = extract_user_name(req, &parsed_json) else {
+        return HttpResponse::bad_request("Falta el nombre de usuario para salir de la sala");
+    };
+
+    let Ok(mut guard) = rooms.lock() else {
+        return HttpResponse::bad_request("Error interno de bloqueo de salas");
+    };
+
+    let Some(sala) = guard.get_mut(room_id) else {
+        return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
+    };
+
+    let _ = sala.leave(&user_name);
+    HttpResponse::ok_json(STATUS_OK_JSON.to_string())
+}
+
 fn handle_get_telemetry(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -> HttpResponse {
     let since_seq = req
         .query_param("since")
@@ -237,13 +263,17 @@ fn handle_get_telemetry(room_id: &str, req: &HttpRequest, rooms: &SharedRooms) -
         return HttpResponse::bad_request("El parámetro 'since' debe ser un entero u64");
     };
 
-    let Ok(guard) = rooms.lock() else {
+    let Ok(mut guard) = rooms.lock() else {
         return HttpResponse::bad_request("Error interno de bloqueo de salas");
     };
 
-    let Some(sala) = guard.get(room_id) else {
+    let Some(sala) = guard.get_mut(room_id) else {
         return HttpResponse::not_found(&format!("La sala '{room_id}' no existe"));
     };
+
+    if let Some(user_name) = extract_user_name(req, &Json::Null) {
+        sala.touch_user(&user_name);
+    }
 
     let current_epoch = sala.log.current_epoch();
     let client_epoch = match req.query_param("epoch") {
@@ -706,5 +736,73 @@ mod tests {
             cmd
         ));
         assert_eq!(route_request(&cmd_beto, &rooms).status_code, 200);
+    }
+
+    #[test]
+    fn test_leave_room_endpoint_removes_user_with_query_or_json_body() {
+        let rooms = new_shared_rooms();
+
+        let create_body = r#"{"reactor_type":"cstr","seed":55}"#;
+        let create_req = parse_raw_req(&format!(
+            "POST /api/rooms HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            create_body.len(),
+            create_body
+        ));
+        let created = CreateRoomResponse::from_json(
+            &Json::parse(&route_request(&create_req, &rooms).body).expect("JSON"),
+        )
+        .expect("CreateRoomResponse");
+
+        let join_ana = r#"{"user_name":"Ana","role":"student","access_mode":"editor"}"#;
+        let join_ana_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            join_ana.len(),
+            join_ana
+        ));
+        assert_eq!(route_request(&join_ana_req, &rooms).status_code, 200);
+
+        let join_beto = r#"{"user_name":"Beto","role":"teacher","access_mode":"editor"}"#;
+        let join_beto_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/join HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            join_beto.len(),
+            join_beto
+        ));
+        assert_eq!(route_request(&join_beto_req, &rooms).status_code, 200);
+
+        // Beacon-style empty body POST with ?user=Ana
+        let leave_ana_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/leave?user=Ana HTTP/1.1\r\nContent-Length: 0\r\n\r\n",
+            created.room_id
+        ));
+        assert_eq!(route_request(&leave_ana_req, &rooms).status_code, 200);
+
+        let tel_req = parse_raw_req(&format!(
+            "GET /api/rooms/{}/telemetry?since=0&epoch=1&user=Beto HTTP/1.1\r\n\r\n",
+            created.room_id
+        ));
+        let tel_dto = TelemetryResponse::from_json(
+            &Json::parse(&route_request(&tel_req, &rooms).body).expect("JSON"),
+        )
+        .expect("DTO");
+        assert_eq!(tel_dto.active_users.len(), 1);
+        assert_eq!(tel_dto.active_users[0].user_name, "Beto");
+
+        // JSON-body POST leave for Beto
+        let leave_beto_body = r#"{"user_name":"Beto"}"#;
+        let leave_beto_req = parse_raw_req(&format!(
+            "POST /api/rooms/{}/leave HTTP/1.1\r\nContent-Length: {}\r\n\r\n{}",
+            created.room_id,
+            leave_beto_body.len(),
+            leave_beto_body
+        ));
+        assert_eq!(route_request(&leave_beto_req, &rooms).status_code, 200);
+
+        let tel_after = TelemetryResponse::from_json(
+            &Json::parse(&route_request(&tel_req, &rooms).body).expect("JSON"),
+        )
+        .expect("DTO");
+        assert!(tel_after.active_users.is_empty());
     }
 }

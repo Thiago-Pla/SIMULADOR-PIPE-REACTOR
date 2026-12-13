@@ -157,6 +157,7 @@ pub fn app() -> Html {
     let show_van_heerden = use_state(|| false);
     let show_pfr_axial = use_state(|| false);
     let show_activity_panel = use_state(|| false);
+    let show_leave_online_confirm = use_state(|| false);
     let user = use_state(|| ("Operador 1".to_string(), Role::Student));
     let access_mode = use_state(|| AccessMode::Editor);
     let is_read_only = *access_mode == AccessMode::Viewer;
@@ -332,12 +333,14 @@ pub fn app() -> Html {
         let online = *is_online;
         let room_code = (*room_id_state).clone();
 
-        use_effect_with((mode, online, room_code), move |&(m, is_http, ref r_id)| {
+        use_effect_with(
+            (mode, online, room_code, current_user_name),
+            move |&(m, is_http, ref r_id, ref u_name)| {
             let mut interval_holder = None;
             if m == ModoVista::Operando {
                 let r_id_owned = r_id.clone();
                 let poll_in_flight = std::rc::Rc::new(std::cell::Cell::new(false));
-                let current_user_name = current_user_name.clone();
+                let current_user_name = u_name.clone();
                 let interval = gloo_timers::callback::Interval::new(200, move || {
                     if is_http {
                         if poll_in_flight.get() {
@@ -376,6 +379,7 @@ pub fn app() -> Html {
                                 &r_id_req,
                                 since,
                                 ep,
+                                Some(&current_user_name),
                             )
                             .await;
                             poll_flag.set(false);
@@ -518,6 +522,81 @@ pub fn app() -> Html {
                 drop(interval_holder);
             }
         });
+    }
+
+    {
+        let mode = *mode;
+        let online = *is_online;
+        let room_code = (*room_id_state).clone();
+        let user_name = user.0.clone();
+
+        use_effect_with(
+            (mode, online, room_code, user_name),
+            move |&(m, is_http, ref r_id, ref u_name)| {
+                let win_opt = web_sys::window();
+                let listeners = if m == ModoVista::Operando && is_http && !u_name.trim().is_empty()
+                {
+                    win_opt.as_ref().map(|win| {
+                        let sent_leave = std::rc::Rc::new(std::cell::Cell::new(false));
+
+                        let r_id_pagehide = r_id.clone();
+                        let u_name_pagehide = u_name.clone();
+                        let sent_pagehide = sent_leave.clone();
+                        let on_pagehide =
+                            Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+                                if !sent_pagehide.replace(true) {
+                                    let _ = Transport::leave_room_beacon(
+                                        api_base_url(),
+                                        &r_id_pagehide,
+                                        &u_name_pagehide,
+                                    );
+                                }
+                            });
+
+                        let r_id_beforeunload = r_id.clone();
+                        let u_name_beforeunload = u_name.clone();
+                        let sent_beforeunload = sent_leave;
+                        let on_beforeunload =
+                            Closure::<dyn FnMut(web_sys::Event)>::new(move |_: web_sys::Event| {
+                                if !sent_beforeunload.replace(true) {
+                                    let _ = Transport::leave_room_beacon(
+                                        api_base_url(),
+                                        &r_id_beforeunload,
+                                        &u_name_beforeunload,
+                                    );
+                                }
+                            });
+
+                        let _ = win.add_event_listener_with_callback(
+                            "pagehide",
+                            on_pagehide.as_ref().unchecked_ref(),
+                        );
+                        let _ = win.add_event_listener_with_callback(
+                            "beforeunload",
+                            on_beforeunload.as_ref().unchecked_ref(),
+                        );
+
+                        (on_pagehide, on_beforeunload)
+                    })
+                } else {
+                    None
+                };
+
+                move || {
+                    if let (Some(win), Some((on_pagehide, on_beforeunload))) = (win_opt, listeners)
+                    {
+                        let _ = win.remove_event_listener_with_callback(
+                            "pagehide",
+                            on_pagehide.as_ref().unchecked_ref(),
+                        );
+                        let _ = win.remove_event_listener_with_callback(
+                            "beforeunload",
+                            on_beforeunload.as_ref().unchecked_ref(),
+                        );
+                    }
+                }
+            },
+        );
     }
 
     let on_select_reactor = {
@@ -846,10 +925,50 @@ pub fn app() -> Html {
         let mode = mode.clone();
         let zoom_state = zoom_state.clone();
         let cutaway_state = cutaway_state.clone();
+        let show_leave_online_confirm = show_leave_online_confirm.clone();
+        let online = *is_online;
         Callback::from(move |()| {
+            if online {
+                show_leave_online_confirm.set(true);
+            } else {
+                zoom_state.set(1.0);
+                cutaway_state.set(false);
+                mode.set(ModoVista::Galeria);
+            }
+        })
+    };
+
+    let on_cancel_leave_online = {
+        let show_leave_online_confirm = show_leave_online_confirm.clone();
+        Callback::from(move |_| {
+            show_leave_online_confirm.set(false);
+        })
+    };
+
+    let on_confirm_leave_online = {
+        let mode = mode.clone();
+        let is_online = is_online.clone();
+        let room_id_state = room_id_state.clone();
+        let show_leave_online_confirm = show_leave_online_confirm.clone();
+        let show_activity_panel = show_activity_panel.clone();
+        let zoom_state = zoom_state.clone();
+        let cutaway_state = cutaway_state.clone();
+        let current_room_id = (*room_id_state).clone();
+        let current_user_name = user.0.clone();
+        Callback::from(move |_| {
+            show_leave_online_confirm.set(false);
+            show_activity_panel.set(false);
+            is_online.set(false);
+            room_id_state.set("LOCAL".to_string());
             zoom_state.set(1.0);
             cutaway_state.set(false);
             mode.set(ModoVista::Galeria);
+
+            let r_id = current_room_id.clone();
+            let u_name = current_user_name.clone();
+            spawn_local(async move {
+                let _ = Transport::leave_room_http(api_base_url(), &r_id, &u_name).await;
+            });
         })
     };
 
@@ -1786,6 +1905,54 @@ pub fn app() -> Html {
                             axial_ca={pfr_axial_ca}
                             axial_t={pfr_axial_t}
                         />
+                    }
+                } else {
+                    html! {}
+                }
+            }
+
+            {
+                if *show_leave_online_confirm && *is_online && *mode == ModoVista::Operando {
+                    let stop_prop = Callback::from(|e: MouseEvent| e.stop_propagation());
+                    html! {
+                        <div
+                            onclick={on_cancel_leave_online.clone()}
+                            class="fixed inset-0 z-50 bg-black/70 backdrop-blur-[3px] flex items-center justify-center p-4"
+                        >
+                            <div
+                                onclick={stop_prop}
+                                class="jf-card !bg-[#0c141d]/95 border border-[var(--line)] w-full max-w-sm p-5 shadow-2xl flex flex-col gap-4 text-[var(--ink)]"
+                            >
+                                <div class="flex items-start gap-3">
+                                    <span class="jf-dot !mr-0 mt-1.5 flex-shrink-0" />
+                                    <div class="flex flex-col gap-1">
+                                        <h2 class="text-sm sm:text-base font-bold text-[var(--ink)]">
+                                            { "¿Querés salir de la sala online?" }
+                                        </h2>
+                                        <p class="text-xs text-[var(--mid)] leading-relaxed">
+                                            { format!("Sala #{} · Si confirmás, te desconectarás al instante y volverás al lobby.", *room_id_state) }
+                                        </p>
+                                    </div>
+                                </div>
+
+                                <div class="flex items-center justify-end gap-2 pt-2 border-t border-[var(--line)]">
+                                    <button
+                                        type="button"
+                                        onclick={on_cancel_leave_online}
+                                        class="jf-btn !px-4 !py-1.5 !text-xs font-semibold"
+                                    >
+                                        { "No" }
+                                    </button>
+                                    <button
+                                        type="button"
+                                        onclick={on_confirm_leave_online}
+                                        class="jf-btn on !px-4 !py-1.5 !text-xs font-semibold"
+                                    >
+                                        { "Sí" }
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
                     }
                 } else {
                     html! {}

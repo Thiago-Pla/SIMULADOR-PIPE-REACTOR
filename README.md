@@ -146,7 +146,8 @@ El servidor expone una API REST HTTP/1.1 propia (sin dependencias externas) sobr
 | `GET /health` | Healthcheck liviano que responde `200 OK` (`{"status":"ok"}`). |
 | `POST /api/rooms` | Crea una nueva sala (`reactor_type`: `"cstr"`, `"batch"` o `"pfr"`, y `seed` entero). Devuelve `room_id`. |
 | `POST /api/rooms/:id/join` | Une un usuario a la sala (`user_name` y `role`: `"student"` o `"teacher"`). Devuelve el *snapshot* inicial. |
-| `GET /api/rooms/:id/telemetry?since=0&epoch=0` | Obtiene telemetría incremental y eventos desde una secuencia/época dada. |
+| `POST /api/rooms/:id/leave` | Desconecta a un usuario de la sala (identificado vía JSON `{"user_name":"..."}`, `?user=...` o header `x-user-name`). |
+| `GET /api/rooms/:id/telemetry?since=0&epoch=0&user=...` | Obtiene telemetría incremental, usuarios activos y eventos desde una secuencia/época dada (renueva la presencia del usuario si se incluye `user`). |
 | `POST /api/rooms/:id/command` | Envía un comando de control a la sala (identifica al usuario vía `?user=...` o header `x-user-name`). |
 | `POST /api/rooms/:id/batch_op` | Ejecuta una operación del secuenciador Batch sobre la sala. |
 | `GET /api/rooms/:id/export` | Descarga el historial de telemetría de la sala en formato CSV. |
