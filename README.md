@@ -21,7 +21,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/cstr-room.jpg" alt="Sala de simulación de Reactor CSTR con visor 3D interactivo, telemetría en vivo, lazo PID y corrientes de entrada" width="100%" />
+  <img src="docs/screenshots/batch-room.png" alt="Sala de simulación de Reactor Batch con visor 3D interactivo, telemetría en vivo, lazo PID y estados." width="100%" />
 </p>
 
 ---

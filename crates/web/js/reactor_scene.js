@@ -1,7 +1,3 @@
-// reactor_scene.js — Visor 3D Interactivo y Físicamente Reactivo para PipeSplash (FIUBA)
-// Compatible con Three.js r160 via ES Modules (importmap).
-// Cero asignaciones de memoria por cuadro en el bucle _tick (60 FPS) y liberación RAII completa.
-
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
@@ -10,18 +6,18 @@ const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
 const AXIS_Y = V3(0, 1, 0);
 const AXIS_X = V3(1, 0, 0);
 
-const COLOR_REACTANTS = new THREE.Color('#2563eb'); 
-const COLOR_PRODUCT   = new THREE.Color('#10b981'); 
-const COLOR_SPECIES_A = new THREE.Color('#38bdf8'); 
-const COLOR_SPECIES_B = new THREE.Color('#fbbf24'); 
-const COLOR_HOT       = new THREE.Color('#ef4444'); 
-const COLOR_COOLANT   = new THREE.Color('#0284c7'); 
-const COLOR_WARM_COOL = new THREE.Color('#f59e0b'); 
-const COLOR_RUNAWAY   = new THREE.Color('#ff2200'); 
-const COLOR_LED_OK    = new THREE.Color('#22c55e'); 
-const COLOR_LED_STIFF = new THREE.Color('#f59e0b'); 
-const COLOR_HIGHLIGHT = new THREE.Color('#38bdf8'); 
-const COLOR_BLACK     = new THREE.Color('#000000');
+const COLOR_REACTANTS = new THREE.Color('#2563eb');
+const COLOR_PRODUCT = new THREE.Color('#10b981');
+const COLOR_SPECIES_A = new THREE.Color('#38bdf8');
+const COLOR_SPECIES_B = new THREE.Color('#fbbf24');
+const COLOR_HOT = new THREE.Color('#ef4444');
+const COLOR_COOLANT = new THREE.Color('#0284c7');
+const COLOR_WARM_COOL = new THREE.Color('#f59e0b');
+const COLOR_RUNAWAY = new THREE.Color('#ff2200');
+const COLOR_LED_OK = new THREE.Color('#22c55e');
+const COLOR_LED_STIFF = new THREE.Color('#f59e0b');
+const COLOR_HIGHLIGHT = new THREE.Color('#38bdf8');
+const COLOR_BLACK = new THREE.Color('#000000');
 
 function vesselPts(R, hb, H, ht, n = 16) {
   const p = [];
@@ -542,8 +538,8 @@ export class ReactorScene {
 
   _buildReactors() {
     this.batchGroup = this._buildVessel('batch');
-    this.cstrGroup  = this._buildVessel('cstr');
-    this.pfrGroup   = this._buildPfr();
+    this.cstrGroup = this._buildVessel('cstr');
+    this.pfrGroup = this._buildPfr();
 
     this.scene.add(this.batchGroup);
     this.scene.add(this.cstrGroup);
@@ -576,7 +572,7 @@ export class ReactorScene {
       vesselPart.add(b);
     }
 
-    // Patas de soporte unidas físicamente al cabezal inferior toriesférico con collarines de anclaje
+    // Patas de soporte reactores
     const legU = 0.78;
     const legR = R * legU;
     const cosA = Math.sqrt(1.0 - legU * legU);
@@ -1159,8 +1155,8 @@ export class ReactorScene {
           selectedReactor === 'cstr'
             ? this.cstrGroup
             : selectedReactor === 'batch'
-            ? this.batchGroup
-            : this.pfrGroup;
+              ? this.batchGroup
+              : this.pfrGroup;
         if (activeGrp) activeGrp.position.set(0, 0, 0);
       }
       this.setCutaway(this.cutawayActive);
@@ -1222,18 +1218,18 @@ export class ReactorScene {
 
   applyFrame(f) {
     if (!f) return;
-    this.tgt.conversion  = f.conversion ?? 0.5;
-    this.tgt.theta       = f.theta ?? 0.3;
-    this.tgt.thetaJ      = f.thetaJ ?? 0.15;
-    this.tgt.rateNorm    = f.rateNorm ?? 0.3;
+    this.tgt.conversion = f.conversion ?? 0.5;
+    this.tgt.theta = f.theta ?? 0.3;
+    this.tgt.thetaJ = f.thetaJ ?? 0.15;
+    this.tgt.rateNorm = f.rateNorm ?? 0.3;
     this.tgt.runawayRisk = f.runawayRisk ?? 0.0;
-    this.tgt.boiling     = f.boiling ?? 0.0;
+    this.tgt.boiling = f.boiling ?? 0.0;
     this.tgt.coolantFlow = f.coolantFlow ?? 0.5;
-    this.tgt.feedFlow    = f.feedFlow ?? 1.0;
-    this.tgt.agitator    = f.agitator ?? 1.0;
-    this.tgt.tMeasK      = f.tMeasK ?? 320.0;
-    this.tgt.tSpK        = f.tSpK ?? 320.0;
-    this.tgt.fill        = f.fillTarget ?? 0.82;
+    this.tgt.feedFlow = f.feedFlow ?? 1.0;
+    this.tgt.agitator = f.agitator ?? 1.0;
+    this.tgt.tMeasK = f.tMeasK ?? 320.0;
+    this.tgt.tSpK = f.tSpK ?? 320.0;
+    this.tgt.fill = f.fillTarget ?? 0.82;
 
     this.timeScale = f.timeScale ?? 1.0;
     this.phase = f.phase ?? '';
@@ -1327,17 +1323,17 @@ export class ReactorScene {
     // 1. Suavizado exponencial de magnitudes físicas (5 Hz -> 60 FPS)
     const alpha = 1.0 - Math.exp(-dt / 0.25);
     const c = this.cur, tg = this.tgt;
-    c.conversion  += (tg.conversion  - c.conversion) * alpha;
-    c.theta       += (tg.theta       - c.theta) * alpha;
-    c.thetaJ      += (tg.thetaJ      - c.thetaJ) * alpha;
-    c.rateNorm    += (tg.rateNorm    - c.rateNorm) * alpha;
+    c.conversion += (tg.conversion - c.conversion) * alpha;
+    c.theta += (tg.theta - c.theta) * alpha;
+    c.thetaJ += (tg.thetaJ - c.thetaJ) * alpha;
+    c.rateNorm += (tg.rateNorm - c.rateNorm) * alpha;
     c.runawayRisk += (tg.runawayRisk - c.runawayRisk) * alpha;
-    c.boiling     += (tg.boiling     - c.boiling) * alpha;
+    c.boiling += (tg.boiling - c.boiling) * alpha;
     c.coolantFlow += (tg.coolantFlow - c.coolantFlow) * alpha;
-    c.feedFlow    += (tg.feedFlow    - c.feedFlow) * alpha;
-    c.agitator    += (tg.agitator    - c.agitator) * alpha;
-    c.tMeasK      += (tg.tMeasK      - c.tMeasK) * alpha;
-    c.tSpK        += (tg.tSpK        - c.tSpK) * alpha;
+    c.feedFlow += (tg.feedFlow - c.feedFlow) * alpha;
+    c.agitator += (tg.agitator - c.agitator) * alpha;
+    c.tMeasK += (tg.tMeasK - c.tMeasK) * alpha;
+    c.tSpK += (tg.tSpK - c.tSpK) * alpha;
 
     const isBatchFlowPhase =
       this.selectedReactor === 'batch' && (this.phase === 'charging' || this.phase === 'draining');
@@ -1389,8 +1385,8 @@ export class ReactorScene {
           this.selectedReactor === 'cstr'
             ? 0
             : this.selectedReactor === 'batch'
-            ? twoPi / 3
-            : (twoPi * 2) / 3;
+              ? twoPi / 3
+              : (twoPi * 2) / 3;
         const desired = ((-base % twoPi) + twoPi) % twoPi;
         const cycle = Math.floor(this.carouselAngle / twoPi);
         let target = cycle * twoPi + desired;
@@ -1435,8 +1431,8 @@ export class ReactorScene {
         this.selectedReactor === 'cstr'
           ? this.cstrGroup
           : this.selectedReactor === 'batch'
-          ? this.batchGroup
-          : this.pfrGroup;
+            ? this.batchGroup
+            : this.pfrGroup;
       activeGrp.visible = true;
       activeGrp.position.set(0, 0, 0);
       activeGrp.quaternion.copy(this.spinQuat);
@@ -1485,10 +1481,10 @@ export class ReactorScene {
     // Resaltado visual de todas las piezas interactivas seleccionadas
     const hlVessel = this.highlightedPart === 'vessel' ? 0.38 * pulse : 0.0;
     const hlJacket = this.highlightedPart === 'jacket' ? 0.48 * pulse : 0.0;
-    const hlValve  = this.highlightedPart === 'valve'  ? 0.55 * pulse : 0.0;
+    const hlValve = this.highlightedPart === 'valve' ? 0.55 * pulse : 0.0;
     const hlThermo = this.highlightedPart === 'thermometer' ? 0.55 * pulse : 0.0;
-    const hlAgit   = this.highlightedPart === 'agitator' ? 0.52 * pulse : 0.0;
-    const hlFeed   = this.highlightedPart === 'feed' ? 0.45 * pulse : 0.0;
+    const hlAgit = this.highlightedPart === 'agitator' ? 0.52 * pulse : 0.0;
+    const hlFeed = this.highlightedPart === 'feed' ? 0.45 * pulse : 0.0;
 
     this.mat.liquidCstr.emissive.copy(c.runawayRisk > 0.2 ? COLOR_RUNAWAY : fluidCol);
     this.mat.liquidCstr.emissiveIntensity = c.rateNorm * 0.22 + c.runawayRisk * 0.45 * pulse + hlVessel;
@@ -1570,7 +1566,7 @@ export class ReactorScene {
 
       // Termómetro: columna de mercurio (T_medida) + anillo dorado de consigna (T_sp)
       const normMerc = Math.max(0.05, Math.min(1.2, (c.tMeasK - 290.0) / 70.0));
-      const normSp   = Math.max(0.05, Math.min(1.2, (c.tSpK - 290.0) / 70.0));
+      const normSp = Math.max(0.05, Math.min(1.2, (c.tSpK - 290.0) / 70.0));
       const merc = grp.userData.mercury;
       if (merc) {
         merc.scale.set(1, normMerc, 1);
